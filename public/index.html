@@ -1,5 +1,5 @@
-b!DOCTYPE html>
-bhtml lang="pt-BR">
+<!DOCTYPE html>
+<html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
@@ -8,6 +8,8 @@ bhtml lang="pt-BR">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#0b1628" />
   <title>Nexus: Ruptura · Online</title>
+  <link rel="icon" href="/favicon.ico" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@700;800;900&family=Rajdhani:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -63,13 +65,13 @@ bhtml lang="pt-BR">
         </div>
       </div>
 
-      <!-- PASSO 4: ESCOLHA DO MODO (TABULEIRO / HORIZON) -->
+      <!-- PASSO 4: ESCOLHA DO MODO (NORMAL / TV) -->
       <div id="stepModeBox" class="entry-step cine-step hidden">
-        <h1 class="cine-headline">Como você vai jogar?</h1>
-        <p class="cine-subtext">Tabuleiro na TV/PC ou controle pelo celular.</p>
+        <h1 class="cine-headline">Onde você vai jogar?</h1>
+        <p class="cine-subtext">Jogue normalmente neste aparelho ou use esta tela como TV (tabuleiro).</p>
         <div class="cine-briefing-actions">
-          <button id="btnModeBoard" type="button" class="btn-primary cine-btn-yes">🗺️ Modo Tabuleiro</button>
-          <button id="btnModeHorizon" type="button" class="btn-secondary cine-btn-yes">📱 Modo Horizon</button>
+          <button id="btnModeBoard" type="button" class="btn-primary cine-btn-yes">🎮 Modo Normal</button>
+          <button id="btnModeHorizon" type="button" class="btn-secondary cine-btn-yes">📺 Modo TV</button>
         </div>
         <button type="button" class="btn-text-link" onclick="document.getElementById('btnBriefingBack').click()">Alterar codinome</button>
       </div>
@@ -182,6 +184,9 @@ bhtml lang="pt-BR">
           </button>
           <button id="btnCopyInvite" type="button" class="btn-secondary btn-sm" title="Copiar link completo de convite">
             🔗 Copiar link
+          </button>
+          <button id="btnPairTv" type="button" class="btn-secondary btn-sm" title="Conectar uma TV a esta sala com o código de 4 dígitos">
+            📺 Conectar TV
           </button>
           <button id="btnToggleHorizonLobby" type="button" class="btn-ghost btn-sm horizon-lobby-btn" aria-pressed="false" title="Jogar pelo celular como controle sem ver o tabuleiro">
             📱 Modo Horizon: <span id="hzLobbyStatusText">OFF</span>
@@ -508,6 +513,7 @@ bhtml lang="pt-BR">
           <button id="hzBtnRules" type="button" class="btn-ghost btn-xs">📜 Moduladores</button>
         </div>
         <div class="hz-header-right">
+          <button id="hzBtnPairTv" type="button" class="btn-ghost btn-xs" title="Conectar uma TV a esta sala">📺 TV</button>
           <button id="hzBtnShowBoard" type="button" class="btn-ghost btn-xs" title="Alternar para visualização do tabuleiro">🗺️ Tabuleiro</button>
           <button id="hzBtnLeave" type="button" class="btn-ghost btn-xs btn-danger-outline" title="Sair da partida">🚪 Sair</button>
         </div>
@@ -581,12 +587,13 @@ bhtml lang="pt-BR">
             <button id="hzBtnCataclysm" type="button" class="btn-secondary hz-action-btn hz-cataclysm-btn hidden">🌋 Rolar Cataclisma</button>
             <button id="hzBtnResortPieces" type="button" class="btn-secondary hz-action-btn hidden">💾 Re-sortear Fichas</button>
           </div>
-
-          <button id="hzBtnNextTurn" type="button" class="pass-turn-btn hz-pass-turn-btn">
-            Passar Vez ⏭
-          </button>
         </div>
       </div>
+
+      <!-- Rodapé fixo: Passar Vez sempre visível, fora da área de rolagem -->
+      <button id="hzBtnNextTurn" type="button" class="pass-turn-btn hz-pass-turn-btn">
+        Passar Vez ⏭
+      </button>
     </section>
 
     <!-- HUD DO MODO TELA CHEIA & CELULAR: BARRA LATERAL ESQUERDA (NUNCA COBRE A PARTE INFERIOR DO TABULEIRO) -->
@@ -891,6 +898,35 @@ bhtml lang="pt-BR">
     </div>
 
     <button id="btnSkipMissionIntro" type="button" class="mission-skip-btn">Pular introdução ▸</button>
+  </div>
+
+  <!-- Modal Conectar TV (código de 4 dígitos exibido na TV) -->
+  <div id="pairTvModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="pairTvBackdrop"></div>
+    <div class="modal-dialog pair-tv-dialog">
+      <div class="modal-header">
+        <strong>📺 Conectar TV à Sala</strong>
+        <button id="btnClosePairTv" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
+      </div>
+      <form id="pairTvForm" class="pair-tv-form">
+        <p class="clean-sub-label">Digite o código de 4 caracteres que está aparecendo na tela da TV:</p>
+        <div class="join-inline-form">
+          <input
+            id="inpPairTvCode"
+            type="text"
+            maxlength="4"
+            placeholder="EX: K7M2"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            class="clean-input pair-tv-input"
+            required
+          />
+          <button type="submit" class="btn-primary" style="width:auto;padding:10px 18px">Conectar</button>
+        </div>
+        <p id="pairTvFeedback" class="feedback-msg hidden"></p>
+      </form>
+    </div>
   </div>
 
   <!-- Modal Admin: Gerenciar e Fechar Salas sem precisar entrar -->

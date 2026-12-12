@@ -1288,8 +1288,10 @@
     const hzPanel = document.getElementById("horizonPanel");
     if (app.view !== "game" || !els.gameView) {
       if (hzPanel) hzPanel.classList.add("hidden");
+      document.body.classList.remove("hz-active");
       return;
     }
+    document.body.classList.toggle("hz-active", app.horizonMode);
 
     if (app.horizonMode) {
       app.fullscreenBoard = false;
@@ -1763,6 +1765,7 @@
       app.token = "";
       app.missionIntroPlayedForRoom = null;
       if (els.gameView) els.gameView.classList.remove("horizon-mode", "fullscreen-board-mode");
+    document.body.classList.remove("hz-active");
       updateUrlWithRoom("");
       switchView("entry");
       showEntryStep(3);
@@ -6257,14 +6260,22 @@
       });
     }
 
-    const pickMode = (horizon) => {
-      setHorizonMode(horizon);
-      showEntryStep(3);
-    };
     const btnModeBoard = document.getElementById("btnModeBoard");
     const btnModeHorizon = document.getElementById("btnModeHorizon");
-    if (btnModeBoard) btnModeBoard.addEventListener("click", () => pickMode(false));
-    if (btnModeHorizon) btnModeHorizon.addEventListener("click", () => pickMode(true));
+    if (btnModeBoard) {
+      btnModeBoard.addEventListener("click", () => {
+        setHorizonMode(false);
+        showEntryStep(3);
+      });
+    }
+    if (btnModeHorizon) {
+      btnModeHorizon.addEventListener("click", () => {
+        try {
+          if (location.pathname !== "/tv") history.replaceState(null, "", "/tv");
+        } catch {}
+        initTvMode();
+      });
+    }
 
     els.btnChangeName.addEventListener("click", () => {
       showEntryStep(1);
@@ -6780,8 +6791,11 @@
       });
     }
 
+    bindPairTvModal();
+
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        closePairTvModal();
         closeEventResultPopup();
         closeCardPreview();
         closeUniverseInfoModal();
@@ -6798,8 +6812,17 @@
 
   /* ===== MODO TV: tela só do tabuleiro (espectador, sem controles) ===== */
   let tvPickerTimer = null;
-  async function tvJoin(code) {
+  let tvPairTimer = null;
+  let activeTvPairCode = "";
+
+  function stopTvPickerTimers() {
     if (tvPickerTimer) { clearInterval(tvPickerTimer); tvPickerTimer = null; }
+    if (tvPairTimer) { clearInterval(tvPairTimer); tvPairTimer = null; }
+  }
+
+  async function tvJoin(code) {
+    stopTvPickerTimers();
+    activeTvPairCode = "";
     const picker = document.getElementById("tvPicker");
     if (picker) picker.remove();
     await connectToExistingRoom(code, "📺 TV", true);
@@ -6816,11 +6839,14 @@
     el.className = "tv-picker";
     el.innerHTML = `
       <h1>📺 Nexus · Tela da TV</h1>
-      <p>Escolha a sala para exibir o tabuleiro. Os jogadores controlam pelo celular.</p>
-      <p class="tv-url">Celulares: abra <strong>${location.host}</strong></p>
+      <div class="tv-pair-box">
+        <span class="tv-pair-label">Código desta TV</span>
+        <strong id="tvPairCodeValue" class="tv-pair-code">····</strong>
+        <small>No celular (dentro da sala), toque em <b>📺 Conectar TV</b> e digite este código</small>
+      </div>
       <div id="tvRoomList" class="tv-room-list">Procurando salas...</div>
       <form id="tvCodeForm" class="tv-code-form">
-        <input id="tvCodeInput" placeholder="ou digite o código da sala" autocomplete="off" />
+        <input id="tvCodeInput" placeholder="ou código da sala" autocomplete="off" />
         <button type="submit">Assistir</button>
       </form>`;
     document.body.appendChild(el);
@@ -6829,6 +6855,33 @@
       const code = parseRoomCodeFromInput(el.querySelector("#tvCodeInput").value);
       if (code) tvJoin(code);
     });
+
+    const requestNewPairCode = async () => {
+      try {
+        const res = await apiRequest("/api/tv/pair", { method: "POST", retries: 1, timeoutMs: 6000 });
+        if (res && res.pairCode) {
+          activeTvPairCode = res.pairCode;
+          const codeEl = document.getElementById("tvPairCodeValue");
+          if (codeEl) codeEl.textContent = activeTvPairCode;
+        }
+      } catch {}
+    };
+
+    const checkPairStatus = async () => {
+      if (!activeTvPairCode) return;
+      try {
+        const res = await apiRequest(`/api/tv/pair/${encodeURIComponent(activeTvPairCode)}`, { retries: 0, timeoutMs: 4000 });
+        if (res && res.roomCode) {
+          tvJoin(res.roomCode);
+        }
+      } catch (err) {
+        if (err && err.status === 404) {
+          activeTvPairCode = "";
+          requestNewPairCode();
+        }
+      }
+    };
+
     let autoDone = false;
     const refresh = async () => {
       try {
@@ -6851,8 +6904,84 @@
         if (rooms.length === 1 && !autoDone) { autoDone = true; tvJoin(rooms[0].code); }
       } catch {}
     };
+
+    requestNewPairCode();
     refresh();
+    stopTvPickerTimers();
     tvPickerTimer = setInterval(refresh, 3000);
+    tvPairTimer = setInterval(checkPairStatus, 2500);
+  }
+
+  /* ===== CONECTAR TV PELO CELULAR (modal de pareamento) ===== */
+  function openPairTvModal() {
+    const modal = document.getElementById("pairTvModal");
+    const inp = document.getElementById("inpPairTvCode");
+    const fb = document.getElementById("pairTvFeedback");
+    if (!modal) return;
+    if (fb) { fb.textContent = ""; fb.classList.add("hidden"); fb.classList.remove("success"); }
+    if (inp) inp.value = "";
+    modal.classList.remove("hidden");
+    setTimeout(() => { if (inp) inp.focus(); }, 60);
+  }
+
+  function closePairTvModal() {
+    const modal = document.getElementById("pairTvModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  function bindPairTvModal() {
+    const btnLobby = document.getElementById("btnPairTv");
+    const btnHz = document.getElementById("hzBtnPairTv");
+    const btnClose = document.getElementById("btnClosePairTv");
+    const backdrop = document.getElementById("pairTvBackdrop");
+    const form = document.getElementById("pairTvForm");
+    const inp = document.getElementById("inpPairTvCode");
+    const fb = document.getElementById("pairTvFeedback");
+
+    if (btnLobby) btnLobby.addEventListener("click", openPairTvModal);
+    if (btnHz) btnHz.addEventListener("click", openPairTvModal);
+    if (btnClose) btnClose.addEventListener("click", closePairTvModal);
+    if (backdrop) backdrop.addEventListener("click", closePairTvModal);
+
+    if (inp) {
+      inp.addEventListener("input", () => {
+        inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+      });
+    }
+
+    if (form) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const code = (inp ? inp.value : "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+        if (code.length !== 4) {
+          if (fb) { fb.textContent = "Digite os 4 caracteres exibidos na TV."; fb.classList.remove("hidden", "success"); }
+          return;
+        }
+        if (!app.roomCode || !app.token) {
+          if (fb) { fb.textContent = "Entre em uma sala antes de conectar a TV."; fb.classList.remove("hidden", "success"); }
+          return;
+        }
+        try {
+          await apiRequest(`/api/tv/pair/${encodeURIComponent(code)}/claim`, {
+            method: "POST",
+            body: { roomCode: app.roomCode },
+            retries: 0,
+            timeoutMs: 8000,
+          });
+          if (fb) {
+            fb.textContent = "✅ TV conectada! O tabuleiro vai abrir na TV em instantes.";
+            fb.classList.remove("hidden");
+            fb.classList.add("success");
+          }
+          setTimeout(closePairTvModal, 1400);
+        } catch (err) {
+          if (fb) {
+            fb.textContent = (err && err.message) || "Não foi possível conectar a TV.";
+            fb.classList.remove("hidden", "success");
+          }
+        }
+      });
+    }
   }
 
   async function initTvMode() {
@@ -6867,7 +6996,17 @@
     pollLoop();
   }
 
+  // Altura real visível da tela (corrige navegadores onde 100vh fica atrás da barra de endereço)
+  function syncAppHeight() {
+    const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    if (h) document.documentElement.style.setProperty("--app-h", `${Math.round(h)}px`);
+  }
+
   async function init() {
+    syncAppHeight();
+    window.addEventListener("resize", syncAppHeight);
+    window.addEventListener("orientationchange", () => setTimeout(syncAppHeight, 250));
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", syncAppHeight);
     syncMobileDeviceClass();
     setupAudioUi();
     setupExtraUi();

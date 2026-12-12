@@ -2756,6 +2756,39 @@ function reconstructRoomFromClientSnapshot(code, body) {
   return restored;
 }
 
+// =========================================================================
+// PAREAMENTO DA TV (estilo Netflix/YouTube): a TV mostra um código curto,
+// o celular de um jogador digita esse código e a TV entra na sala sozinha.
+// Fica só em memória: códigos expiram em 30 minutos.
+// =========================================================================
+const tvPairs = new Map(); // pairCode -> { createdAt, roomCode }
+const TV_PAIR_ALPHABET = "ACDEFHJKMNPRTUVWXY34679"; // sem letras/números parecidos (0/O, 1/I, 5/S...)
+const TV_PAIR_TTL_MS = 30 * 60 * 1000;
+
+function cleanupTvPairs() {
+  const now = Date.now();
+  for (const [code, entry] of tvPairs) {
+    if (now - entry.createdAt > TV_PAIR_TTL_MS) tvPairs.delete(code);
+  }
+}
+
+function createTvPairCode() {
+  cleanupTvPairs();
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let code = "";
+    for (let i = 0; i < 4; i++) code += TV_PAIR_ALPHABET[crypto.randomInt(TV_PAIR_ALPHABET.length)];
+    if (!tvPairs.has(code)) {
+      tvPairs.set(code, { createdAt: Date.now(), roomCode: null });
+      return code;
+    }
+  }
+  return null;
+}
+
+function normalizeTvPairCode(raw) {
+  return String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+}
+
 const server = http.createServer(async (req, res) => {
   req.on("error", () => {});
   res.on("error", () => {});
@@ -2848,6 +2881,41 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 1. Listar salas abertas ou criar nova sala
+    // ---- Pareamento da TV ----
+    // TV pede um código novo (POST /api/tv/pair)
+    if (pathname === "/api/tv/pair" && req.method === "POST") {
+      const pairCode = createTvPairCode();
+      if (!pairCode) return sendJson(res, 503, { error: "Não foi possível gerar código agora. Tente de novo." });
+      return sendJson(res, 200, { pairCode, ttlMs: TV_PAIR_TTL_MS });
+    }
+
+    // TV pergunta se algum celular já vinculou o código (GET /api/tv/pair/ABCD)
+    // Celular vincula o código à sala dele (POST /api/tv/pair/ABCD/claim)
+    const tvPairMatch = pathname.match(/^\/api\/tv\/pair\/([A-Za-z0-9]{4})(\/claim)?$/);
+    if (tvPairMatch) {
+      cleanupTvPairs();
+      const pairCode = normalizeTvPairCode(tvPairMatch[1]);
+      const entry = tvPairs.get(pairCode);
+      if (!tvPairMatch[2] && req.method === "GET") {
+        if (!entry) return sendJson(res, 404, { error: "Código expirado.", expired: true });
+        return sendJson(res, 200, { pairCode, roomCode: entry.roomCode || null });
+      }
+      if (tvPairMatch[2] && req.method === "POST") {
+        if (!entry) {
+          return sendJson(res, 404, { error: "Código da TV não encontrado ou expirado. Confira o código na tela da TV." });
+        }
+        const body = await parseJsonBody(req);
+        const token = getBearerToken(req) || String(body.token || "").trim();
+        const room = loadRoom(body.roomCode);
+        if (!room) return sendJson(res, 404, { error: "Sala não encontrada." });
+        const isMember = token && room.players.some((p) => p.token === token);
+        if (!isMember) return sendJson(res, 403, { error: "Só jogadores da sala podem conectar uma TV." });
+        entry.roomCode = room.code;
+        return sendJson(res, 200, { ok: true, roomCode: room.code });
+      }
+      return sendJson(res, 405, { error: "Método não permitido." });
+    }
+
     if (pathname === "/api/rooms" && req.method === "GET") {
       return sendJson(res, 200, { rooms: listOpenRooms() });
     }
@@ -3195,7 +3263,10 @@ const server = http.createServer(async (req, res) => {
     // =========================================================================
     // SERVIDOR DE ARQUIVOS ESTÁTICOS (FRONTEND EM RAM + GZIP + ETAG)
     // =========================================================================
-    let reqPath = pathname === "/" || pathname === "/mesa" ? "/index.html" : pathname;
+    let reqPath =
+      pathname === "/" || pathname === "/mesa" || pathname === "/tv" || pathname === "/TV"
+        ? "/index.html"
+        : pathname;
     let filePath;
     let isExternalChars = false;
     if (reqPath.startsWith("/personagens-ext/")) {
