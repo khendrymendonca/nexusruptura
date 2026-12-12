@@ -63,6 +63,17 @@ bhtml lang="pt-BR">
         </div>
       </div>
 
+      <!-- PASSO 4: ESCOLHA DO MODO (TABULEIRO / HORIZON) -->
+      <div id="stepModeBox" class="entry-step cine-step hidden">
+        <h1 class="cine-headline">Como você vai jogar?</h1>
+        <p class="cine-subtext">Tabuleiro na TV/PC ou controle pelo celular.</p>
+        <div class="cine-briefing-actions">
+          <button id="btnModeBoard" type="button" class="btn-primary cine-btn-yes">🗺️ Modo Tabuleiro</button>
+          <button id="btnModeHorizon" type="button" class="btn-secondary cine-btn-yes">📱 Modo Horizon</button>
+        </div>
+        <button type="button" class="btn-text-link" onclick="document.getElementById('btnBriefingBack').click()">Alterar codinome</button>
+      </div>
+
       <!-- PASSO 3: SALAS DE TREINAMENTO (PORTAS TECNOLÓGICAS) -->
       <div id="stepActionBox" class="entry-step cine-step cine-doors-step hidden">
         <div class="welcome-bar">
@@ -111,6 +122,7 @@ bhtml lang="pt-BR">
                 class="clean-input door-code-input"
               />
               <button type="submit" class="btn-secondary door-submit-btn">Conectar</button>
+              <button type="button" id="btnJoinSpectator" class="btn-ghost door-submit-btn" title="Entrar somente para assistir a partida">👁 Assistir</button>
             </form>
           </div>
         </div>
