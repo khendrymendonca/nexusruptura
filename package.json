@@ -1,0 +1,14 @@
+{
+  "name": "nexus-ruptura-virtual",
+  "version": "1.0.0",
+  "description": "Mesa Virtual Multiplayer 2.5D para Nexus: Ruptura (Arquitetura estilo Zombicide BG-Games)",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "build:exe": "node build-exe.js",
+    "build:exe:lite": "node build-exe.js --no-cloudflared"
+  }
+}

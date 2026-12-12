@@ -1,0 +1,6923 @@
+/**
+ * NEXUS: RUPTURA · ONLINE — Cliente Multiplayer Limpo
+ * - Tela Inicial em 2 etapas (Logo + ONLINE -> Nome -> Abrir nova sala ou Entrar em sala existente)
+ * - Lobby com personagens travados (exclusivos), Universo Inicial fixo em "O Alerta"
+ * - Apenas as artes dos personagens + textos atualizados de Habilidade e Despertar Nexus (sem usar imagens de cartas antigas)
+ * - Persistência contra F5 no localStorage + Sincronização 300ms
+ */
+
+(function () {
+  const TILES = window.NEXUS_TILES || [];
+  const CHARACTERS = window.NEXUS_CHARACTERS || [];
+  const THEMES = window.NEXUS_THEMES || {};
+  const UNIVERSES = window.NEXUS_UNIVERSES || [];
+  const EVENTS_BY_UNIVERSE = window.NEXUS_EVENTS || {};
+
+  const STORAGE_KEY = "nexus_room_identities_v1";
+  const NICKNAME_KEY = "nexus_last_nickname_v1";
+  const INTRO_DONE_KEY = "nexus_intro_done_v1";
+  const HORIZON_MODE_KEY = "nexus_horizon_mode_v1";
+
+  const SVG_DIE_PIPS = {
+    1: [[15, 15]],
+    2: [[8, 8], [22, 22]],
+    3: [[8, 8], [15, 15], [22, 22]],
+    4: [[8, 8], [22, 8], [8, 22], [22, 22]],
+    5: [[8, 8], [22, 8], [15, 15], [8, 22], [22, 22]],
+    6: [[8, 7], [22, 7], [8, 15], [22, 15], [8, 23], [22, 23]],
+  };
+
+  const CUBE_FACES = [
+    { cls: "front",  val: 1 },
+    { cls: "back",   val: 2 },
+    { cls: "right",  val: 3 },
+    { cls: "left",   val: 4 },
+    { cls: "top",    val: 5 },
+    { cls: "bottom", val: 6 },
+  ];
+
+  /* ==========================================================================
+     1. IDENTIDADES SALVAS NO NAVEGADOR (ANTI-F5)
+     ========================================================================== */
+  function readIdentities() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function getRoomIdentity(code) {
+    const clean = String(code || "").toUpperCase().trim();
+    return readIdentities()[clean] || null;
+  }
+
+  function setRoomIdentity(code, identity) {
+    try {
+      const clean = String(code || "").toUpperCase().trim();
+      const all = readIdentities();
+      all[clean] = { ...identity, updatedAt: Date.now() };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+    } catch {}
+  }
+
+  function removeRoomIdentity(code) {
+    try {
+      const clean = String(code || "").toUpperCase().trim();
+      const all = readIdentities();
+      delete all[clean];
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+    } catch {}
+  }
+
+  function parseRoomCodeFromInput(input) {
+    const raw = String(input || "").trim();
+    if (!raw) return "";
+    try {
+      if (raw.includes("room=")) {
+        const u = new URL(raw, location.origin);
+        const c = u.searchParams.get("room");
+        if (c) return c.toUpperCase().replace(/[^A-F0-9]/g, "");
+      }
+    } catch {}
+    return raw.toUpperCase().replace(/[^A-F0-9]/g, "");
+  }
+
+  /* ==========================================================================
+     2. ESTADO LOCAL & CÂMERA
+     ========================================================================== */
+  const app = {
+    view: "entry", // 'entry' | 'lobby' | 'game'
+    nickname: "",
+    roomCode: "",
+    token: "",
+    youId: null,
+    isHost: false,
+    networkInfo: null,
+    revision: -1,
+    room: null,
+    table: null,
+    pollTimer: null,
+    lastActivePlayerId: null,
+    inspectedCharId: "orion",
+    inspectedRightPlayerId: null,
+    lastRupturePromptSeqSeen: 0,
+    lastAnimatedEventSeqSeen: 0,
+    lastUniverseTransitionSeqSeen: 0,
+    musicRevealedTransitionSeq: 0,
+    lastQuakeAnimSeqSeen: 0,
+    lastRuptureAlertSeqSeen: 0,
+    pendingQuakeLaunch: null,
+    rouletteInterval: null,
+    activePointers: new Map(),
+    pinchInitialDist: null,
+    pinchInitialScale: 1,
+
+    cam: {
+      movable: false,
+      tilt: 0,
+      rotation: 0,
+      scale: 0.72,
+      x: 0,
+      y: 0,
+      panning: null,
+    },
+
+    draggingPawn: null,
+
+    customStyle: {
+      bgImage: "assets/bg_multiverso_clean.jpg",
+      bgOverlayOpacity: 0.08,
+      useSpecialTextures: true,
+      showTrailLine: false,
+      showRuptureNumbers: false,
+      hexScale: 1.0,
+      hexOpacity: 0.78,
+      strokeWidth: 3.5,
+    },
+  };
+
+  const els = {};
+
+  function cacheElements() {
+    els.entryView = document.getElementById("entryView");
+    els.lobbyView = document.getElementById("lobbyView");
+    els.gameView = document.getElementById("gameView");
+    els.globalFeedback = document.getElementById("globalFeedback");
+
+    // Passo 1, 2 e 3 da Tela Inicial Cinematográfica
+    els.stepNameForm = document.getElementById("stepNameForm");
+    els.inpNickname = document.getElementById("inpNickname");
+    els.stepBriefingBox = document.getElementById("stepBriefingBox");
+    els.btnBriefingYes = document.getElementById("btnBriefingYes");
+    els.btnBriefingBack = document.getElementById("btnBriefingBack");
+    els.stepActionBox = document.getElementById("stepActionBox");
+    els.lblPlayerGreeting = document.getElementById("lblPlayerGreeting");
+    els.btnChangeName = document.getElementById("btnChangeName");
+    els.btnQuickCreateRoom = document.getElementById("btnQuickCreateRoom");
+    els.joinCodeForm = document.getElementById("joinCodeForm");
+    els.inpRoomCode = document.getElementById("inpRoomCode");
+    els.savedRoomsWrap = document.getElementById("savedRoomsWrap");
+    els.savedRoomsList = document.getElementById("savedRoomsList");
+
+    // Overlay Cinematográfico de Início de Missão
+    els.missionIntroOverlay = document.getElementById("missionIntroOverlay");
+    els.missionStageLoading = document.getElementById("missionStageLoading");
+    els.missionStageBrief = document.getElementById("missionStageBrief");
+    els.missionProgressBar = document.getElementById("missionProgressBar");
+    els.missionIntroTitle = document.getElementById("missionIntroTitle");
+    els.missionIntroAgents = document.getElementById("missionIntroAgents");
+    els.missionIntroLuck = document.getElementById("missionIntroLuck");
+    els.btnSkipMissionIntro = document.getElementById("btnSkipMissionIntro");
+
+    // Lobby
+    els.lobbyCodePill = document.getElementById("lobbyCodePill");
+    els.lobbyInviteCode = document.getElementById("lobbyInviteCode");
+    els.btnCopyRoomCode = document.getElementById("btnCopyRoomCode");
+    els.btnCopyInvite = document.getElementById("btnCopyInvite");
+    els.btnBackToDirectory = document.getElementById("btnBackToDirectory");
+    els.lobbyCharModeBar = document.getElementById("lobbyCharModeBar");
+    els.lobbyCharModeDesc = document.getElementById("lobbyCharModeDesc");
+    els.lobbyCharModeControls = document.getElementById("lobbyCharModeControls");
+    els.btnModeChooseChar = document.getElementById("btnModeChooseChar");
+    els.btnModeRandomChar = document.getElementById("btnModeRandomChar");
+    els.lobbyCharModeGuestBadge = document.getElementById("lobbyCharModeGuestBadge");
+    els.lobbyRandomModeBanner = document.getElementById("lobbyRandomModeBanner");
+    els.lobbyDetailCard = document.getElementById("lobbyDetailCard");
+    els.lobbyListCard = document.getElementById("lobbyListCard");
+    els.lobbyPlayerCount = document.getElementById("lobbyPlayerCount");
+    els.btnAddExtraAgent = document.getElementById("btnAddExtraAgent");
+    els.btnShuffleTurnOrder = document.getElementById("btnShuffleTurnOrder");
+    els.lobbyPlayersList = document.getElementById("lobbyPlayersList");
+    els.lobbyCharactersGrid = document.getElementById("lobbyCharactersGrid");
+    els.lobbyCharDetail = document.getElementById("lobbyCharDetail");
+    els.btnLobbyReady = document.getElementById("btnLobbyReady");
+    els.lobbyGuestWaitNotice = document.getElementById("lobbyGuestWaitNotice");
+    els.btnLobbyStartSimulator = document.getElementById("btnLobbyStartSimulator");
+    els.btnLobbyStartPlaytest = document.getElementById("btnLobbyStartPlaytest");
+
+    // Mesa Topbar & Dados na Mesa
+    els.roundCounterText = document.getElementById("roundCounterText");
+    els.tableRoomCodeLabel = document.getElementById("tableRoomCodeLabel");
+    els.btnTableCopyCode = document.getElementById("btnTableCopyCode");
+    els.btnTableCopyLink = document.getElementById("btnTableCopyLink");
+    els.topTurnOrderBar = document.getElementById("topTurnOrderBar");
+    els.tableDiceTray = document.getElementById("tableDiceTray");
+    els.tableDiceClickArea = document.getElementById("tableDiceClickArea");
+    els.btnToggleDiceCount = document.getElementById("btnToggleDiceCount");
+    els.btnSetDice1 = document.getElementById("btnSetDice1");
+    els.btnSetDice2 = document.getElementById("btnSetDice2");
+    els.btnMobileDiceToggle = document.getElementById("btnMobileDiceToggle");
+    els.btnRollDice = document.getElementById("btnRollDice");
+    els.cubeMoveDie1 = document.getElementById("cubeMoveDie1");
+    els.cubeMoveDie2 = document.getElementById("cubeMoveDie2");
+    els.diceSummaryText = document.getElementById("diceSummaryText");
+    els.diceSumValue = document.getElementById("diceSumValue");
+    els.btnRollEventTop = document.getElementById("btnRollEventTop");
+    els.cubeEventDie1 = document.getElementById("cubeEventDie1");
+    els.cubeEventDie2 = document.getElementById("cubeEventDie2");
+    els.topEventStatusText = document.getElementById("topEventStatusText");
+    els.btnNextTurnSidebar = document.getElementById("btnNextTurnSidebar");
+
+    // Câmera & Menu
+    els.btnCamZoomOut = document.getElementById("btnCamZoomOut");
+    els.btnCamZoomIn = document.getElementById("btnCamZoomIn");
+    els.btnCamTilt = document.getElementById("btnCamTilt");
+    els.btnCamRotateLeft = document.getElementById("btnCamRotateLeft");
+    els.btnCamRotateRight = document.getElementById("btnCamRotateRight");
+    els.btnCamReset = document.getElementById("btnCamReset");
+    els.btnSwitchModeToggle = document.getElementById("btnSwitchModeToggle");
+    els.lblSwitchMode = document.getElementById("lblSwitchMode");
+    els.btnReturnLobby = document.getElementById("btnReturnLobby");
+    els.btnResetPlayers = document.getElementById("btnResetPlayers");
+    els.btnLobbyCloseSession = document.getElementById("btnLobbyCloseSession");
+    els.btnTableCloseSession = document.getElementById("btnTableCloseSession");
+
+    // Tabuleiro
+    els.boardViewport = document.getElementById("boardViewport");
+    els.mesa3d = document.getElementById("mesa3d");
+    els.boardBgLayer = document.getElementById("boardBgLayer");
+    els.boardTintOverlay = document.getElementById("boardTintOverlay");
+    els.boardSvg = document.getElementById("boardSvg");
+    els.standeesLayer = document.getElementById("standeesLayer");
+    els.turnNoticeBanner = document.getElementById("turnNoticeBanner");
+    els.turnNoticeText = document.getElementById("turnNoticeText");
+
+    // Lateral / HUD Esquerdo e Direito
+    els.leftUniverseDock = document.getElementById("leftUniverseDock");
+    els.leftUniverseTitleText = document.getElementById("leftUniverseTitleText");
+    els.leftUniverseBody = document.getElementById("leftUniverseBody");
+    els.btnToggleLeftHud = document.getElementById("btnToggleLeftHud");
+    els.leftUniverseModulatorsList = document.getElementById("leftUniverseModulatorsList");
+    els.universeDescriptionBox = document.getElementById("universeDescriptionBox");
+    els.allPlayersRollsStrip = document.getElementById("allPlayersRollsStrip");
+    els.rightDiceDock = document.getElementById("rightDiceDock");
+    els.universeSelect = document.getElementById("universeSelect");
+    els.btnOpenUniverseInfo = document.getElementById("btnOpenUniverseInfo");
+    els.btnOpenEventsTable = document.getElementById("btnOpenEventsTable");
+    els.universeObjectiveBar = document.getElementById("universeObjectiveBar");
+    els.specialMechanicsWrap = document.getElementById("specialMechanicsWrap");
+    els.meteorTrackSection = document.getElementById("meteorTrackSection");
+    els.meteorStatusLabel = document.getElementById("meteorStatusLabel");
+    els.meteorDestructionInfo = document.getElementById("meteorDestructionInfo");
+    els.btnMeteorPrev = document.getElementById("btnMeteorPrev");
+    els.btnMeteorNext = document.getElementById("btnMeteorNext");
+    els.btnMeteorReset = document.getElementById("btnMeteorReset");
+    els.meteorTrackGrid = document.getElementById("meteorTrackGrid");
+    els.tokensBarSection = document.getElementById("tokensBarSection");
+    els.tokensStatusText = document.getElementById("tokensStatusText");
+    els.btnSpawnTokens = document.getElementById("btnSpawnTokens");
+    els.btnClearTokens = document.getElementById("btnClearTokens");
+    els.eventPanelCard = document.getElementById("eventPanelCard");
+    els.eventUniverseLabel = document.getElementById("eventUniverseLabel");
+    els.eventEffectBox = document.getElementById("eventEffectBox");
+    els.playersCountLabel = document.getElementById("playersCountLabel");
+    els.playersList = document.getElementById("playersList");
+
+    // Modais
+    els.cardPreviewModal = document.getElementById("cardPreviewModal");
+    els.cardPreviewBackdrop = document.getElementById("cardPreviewBackdrop");
+    els.cardPreviewTitle = document.getElementById("cardPreviewTitle");
+    els.cardPreviewImg = document.getElementById("cardPreviewImg");
+    els.cardPreviewAbilityUsage = document.getElementById("cardPreviewAbilityUsage");
+    els.cardPreviewAbilityText = document.getElementById("cardPreviewAbilityText");
+    els.cardPreviewAwakeningUsage = document.getElementById("cardPreviewAwakeningUsage");
+    els.cardPreviewAwakeningText = document.getElementById("cardPreviewAwakeningText");
+    els.btnCloseCardPreview = document.getElementById("btnCloseCardPreview");
+
+    els.heroAbilitiesModal = document.getElementById("heroAbilitiesModal");
+    els.heroAbilitiesBackdrop = document.getElementById("heroAbilitiesBackdrop");
+    els.heroAbilitiesModalTitle = document.getElementById("heroAbilitiesModalTitle");
+    els.heroAbilitiesModalBody = document.getElementById("heroAbilitiesModalBody");
+    els.btnCloseHeroAbilities = document.getElementById("btnCloseHeroAbilities");
+
+    els.universeInfoModal = document.getElementById("universeInfoModal");
+    els.universeInfoBackdrop = document.getElementById("universeInfoBackdrop");
+    els.universeInfoModalTitle = document.getElementById("universeInfoModalTitle");
+    els.universeInfoModalBody = document.getElementById("universeInfoModalBody");
+    els.btnCloseUniverseInfo = document.getElementById("btnCloseUniverseInfo");
+
+    els.eventsTableModal = document.getElementById("eventsTableModal");
+    els.eventsTableBackdrop = document.getElementById("eventsTableBackdrop");
+    els.eventsTableModalTitle = document.getElementById("eventsTableModalTitle");
+    els.btnCloseEventsTable = document.getElementById("btnCloseEventsTable");
+    els.eventsTableModalList = document.getElementById("eventsTableModalList");
+
+    els.btnMobileDrawerToggle = document.getElementById("btnMobileDrawerToggle");
+    els.sidebarEl = document.querySelector("#gameView .sidebar");
+
+    els.useAbilityModal = document.getElementById("useAbilityModal");
+    els.useAbilityBackdrop = document.getElementById("useAbilityBackdrop");
+    els.useAbilityModalTitle = document.getElementById("useAbilityModalTitle");
+    els.btnCloseUseAbility = document.getElementById("btnCloseUseAbility");
+    els.useAbilityModalBody = document.getElementById("useAbilityModalBody");
+
+    els.ruptureRouletteModal = document.getElementById("ruptureRouletteModal");
+    els.ruptureRouletteBackdrop = document.getElementById("ruptureRouletteBackdrop");
+    els.ruptureModalTitle = document.getElementById("ruptureModalTitle");
+    els.ruptureModalSub = document.getElementById("ruptureModalSub");
+    els.btnCloseRuptureModal = document.getElementById("btnCloseRuptureModal");
+    els.modalEventDie1 = document.getElementById("modalEventDie1");
+    els.modalEventDie2 = document.getElementById("modalEventDie2");
+    els.ruptureRollControls = document.getElementById("ruptureRollControls");
+    els.ruptureEventsGrid = document.getElementById("ruptureEventsGrid");
+    els.ruptureResultPanel = document.getElementById("ruptureResultPanel");
+
+    // HUD Inferior do Meteoro Ablon-13
+    els.bottomMeteorHud = document.getElementById("bottomMeteorHud");
+    els.bottomMeteorVal = document.getElementById("bottomMeteorVal");
+    els.bottomMeteorSub = document.getElementById("bottomMeteorSub");
+    els.bottomMeteorBonusBadge = document.getElementById("bottomMeteorBonusBadge");
+    els.bottomMeteorRuptureBadge = document.getElementById("bottomMeteorRuptureBadge");
+    els.btnBottomMeteorPrev = document.getElementById("btnBottomMeteorPrev");
+    els.btnBottomMeteorNext = document.getElementById("btnBottomMeteorNext");
+    els.bottomMeteorSteps = document.getElementById("bottomMeteorSteps");
+
+    // Modal de Animação de Troca de Universo (Hexágono + Regras + Confirmação Coletiva)
+    els.universeTransitionModal = document.getElementById("universeTransitionModal");
+    els.universeTransitionBackdrop = document.getElementById("universeTransitionBackdrop");
+    els.hexRouletteStage = document.getElementById("hexRouletteStage");
+    els.hexRouletteKicker = document.getElementById("hexRouletteKicker");
+    els.hexRouletteSub = document.getElementById("hexRouletteSub");
+    els.hexRouletteWrap = document.getElementById("hexRouletteWrap");
+    els.hexRouletteIcon = document.getElementById("hexRouletteIcon");
+    els.hexRouletteName = document.getElementById("hexRouletteName");
+    els.hexRouletteStatusTag = document.getElementById("hexRouletteStatusTag");
+    els.hexRoulettePoolList = document.getElementById("hexRoulettePoolList");
+    els.universeRulesDialog = document.getElementById("universeRulesDialog");
+    els.universePortalVfx = document.getElementById("universePortalVfx");
+    els.universeTransitionKicker = document.getElementById("universeTransitionKicker");
+    els.universeTransitionTitle = document.getElementById("universeTransitionTitle");
+    els.universeTransitionSubtitle = document.getElementById("universeTransitionSubtitle");
+    els.universeQuakeBanner = document.getElementById("universeQuakeBanner");
+    els.universeTransitionRulesBox = document.getElementById("universeTransitionRulesBox");
+    els.universeConfirmSection = document.getElementById("universeConfirmSection");
+    els.universeConfirmCounter = document.getElementById("universeConfirmCounter");
+    els.universeConfirmPlayersList = document.getElementById("universeConfirmPlayersList");
+    els.btnConfirmUniverseRules = document.getElementById("btnConfirmUniverseRules");
+    els.btnForceConfirmAll = document.getElementById("btnForceConfirmAll");
+    els.universeManualFooter = document.getElementById("universeManualFooter");
+    els.btnApplyDimensionalQuake = document.getElementById("btnApplyDimensionalQuake");
+    els.quakeWaitingNotice = document.getElementById("quakeWaitingNotice");
+    els.btnCloseUniverseTransition = document.getElementById("btnCloseUniverseTransition");
+
+    // Modal Admin de Gerenciamento de Salas
+    els.btnOpenAdminRooms = document.getElementById("btnOpenAdminRooms");
+    els.btnOpenAdminRoomsInline = document.getElementById("btnOpenAdminRoomsInline");
+    els.adminRoomsModal = document.getElementById("adminRoomsModal");
+    els.adminRoomsBackdrop = document.getElementById("adminRoomsBackdrop");
+    els.btnCloseAdminRooms = document.getElementById("btnCloseAdminRooms");
+    els.adminAuthForm = document.getElementById("adminAuthForm");
+    els.inpAdminPassword = document.getElementById("inpAdminPassword");
+    els.adminFeedback = document.getElementById("adminFeedback");
+    els.adminRoomsPanel = document.getElementById("adminRoomsPanel");
+    els.adminRoomsCount = document.getElementById("adminRoomsCount");
+    els.btnAdminRefreshRooms = document.getElementById("btnAdminRefreshRooms");
+    els.btnAdminCloseAllRooms = document.getElementById("btnAdminCloseAllRooms");
+    els.adminPanelFeedback = document.getElementById("adminPanelFeedback");
+    els.adminRoomsList = document.getElementById("adminRoomsList");
+  }
+
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  function setFeedback(msg, isError = false) {
+    if (!els.globalFeedback) return;
+    if (!msg) {
+      els.globalFeedback.classList.add("hidden");
+      return;
+    }
+    els.globalFeedback.textContent = msg;
+    els.globalFeedback.dataset.error = String(isError);
+    els.globalFeedback.classList.remove("hidden");
+  }
+
+  /* ==========================================================================
+     3. API HTTP & COMANDOS
+     ========================================================================== */
+  function waitMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function apiRequest(path, { method = "GET", token = "", data = null, retries = 2, timeoutMs = 10000 } = {}) {
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(path, {
+          method,
+          headers: {
+            Accept: "application/json",
+            ...(data ? { "Content-Type": "application/json" } : {}),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: data ? JSON.stringify(data) : undefined,
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        const rawText = await res.text();
+        let json = null;
+        if (rawText && rawText.trim().length > 0) {
+          try {
+            json = JSON.parse(rawText);
+          } catch {
+            json = null;
+          }
+        }
+
+        // Resposta vazia, truncada ou HTML de proxy/túnel (evita "Unexpected end of JSON input")
+        if (!json || typeof json !== "object") {
+          const isDeadTunnel = res.status === 404 || res.status === 502 || res.status === 530;
+          const netErr = new Error(
+            isDeadTunnel
+              ? "Servidor indisponível neste link (verifique se o servidor está aberto ou se o link do túnel mudou)."
+              : "Resposta incompleta da rede. Tente novamente."
+          );
+          netErr.status = res.status || 0;
+          netErr.isTransient = true;
+          throw netErr;
+        }
+
+        if (!res.ok) {
+          const err = new Error(json.error || "Erro na operação.");
+          err.status = res.status;
+          err.roomClosed = Boolean(json.roomClosed);
+          err.roomMissing = Boolean(json.roomMissing);
+          err.sessionMismatch = Boolean(json.sessionMismatch);
+          err.isTransient = [408, 429, 502, 503, 504].includes(res.status);
+          throw err;
+        }
+
+        return json;
+      } catch (err) {
+        clearTimeout(timeout);
+        if (err && (err.name === "AbortError" || err instanceof TypeError)) {
+          const transient = new Error("Conexão instável com o servidor. Tentando novamente...");
+          transient.isTransient = true;
+          transient.status = 0;
+          lastErr = transient;
+        } else {
+          lastErr = err;
+        }
+
+        if (lastErr && lastErr.isTransient && attempt < retries) {
+          await waitMs(350 * (attempt + 1));
+          continue;
+        }
+        throw lastErr;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    throw lastErr || new Error("Falha de comunicação com o servidor.");
+  }
+
+  async function tryRecoverActiveRoom() {
+    if (!app.roomCode || !app.token) return false;
+    if (app.room && app.table) {
+      try {
+        const rec = await apiRequest(`/api/rooms/${app.roomCode}/recover`, {
+          method: "POST",
+          token: app.token,
+          retries: 1,
+          data: {
+            snapshotRoom: app.room,
+            snapshotTable: app.table,
+            revision: app.revision,
+            playerId: app.youId,
+            token: app.token,
+          },
+        });
+        if (rec && rec.room) {
+          if (rec.token) app.token = rec.token;
+          if (rec.playerId) app.youId = rec.playerId;
+          setRoomIdentity(app.roomCode, {
+            token: app.token,
+            playerId: app.youId,
+            name: app.nickname || "Jogador",
+            roomName: rec.room.roomName,
+          });
+          applyServerPayload(rec, true);
+          return true;
+        }
+      } catch (err) {
+        if (err && err.roomClosed) throw err;
+      }
+    }
+    // Fallback: tenta reconectar via join preservando o playerId/nickname
+    try {
+      const saved = getRoomIdentity(app.roomCode);
+      const joined = await apiRequest(`/api/rooms/${app.roomCode}/join`, {
+        method: "POST",
+        token: app.token || saved?.token || "",
+        retries: 1,
+        data: {
+          nickname: app.nickname || saved?.name || "Jogador",
+          playerId: app.youId || saved?.playerId || undefined,
+          spectator: app.spectator || undefined,
+        },
+      });
+      if (joined && joined.room) {
+        app.token = joined.token;
+        app.youId = joined.playerId || joined.youId || app.youId;
+        setRoomIdentity(app.roomCode, {
+          token: app.token,
+          playerId: app.youId,
+          name: app.nickname || "Jogador",
+          roomName: joined.room.roomName,
+        });
+        applyServerPayload(joined, true);
+        return true;
+      }
+    } catch (err) {
+      if (err && err.roomClosed) throw err;
+    }
+    return false;
+  }
+
+  async function sendCommand(type, payload = {}) {
+    if (!app.roomCode || !app.token) return;
+    if (app.spectator) return; // Espectadores só assistem
+    const cmdId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+    try {
+      const result = await apiRequest(`/api/rooms/${app.roomCode}/command`, {
+        method: "POST",
+        token: app.token,
+        retries: 2,
+        data: { type, cmdId, ...payload },
+      });
+      applyServerPayload(result);
+      return result;
+    } catch (err) {
+      if (err && (err.roomMissing || err.sessionMismatch) && !err.roomClosed) {
+        try {
+          const recovered = await tryRecoverActiveRoom();
+          if (recovered) {
+            const retryRes = await apiRequest(`/api/rooms/${app.roomCode}/command`, {
+              method: "POST",
+              token: app.token,
+              retries: 1,
+              data: { type, cmdId, ...payload },
+            });
+            applyServerPayload(retryRes);
+            return retryRes;
+          }
+        } catch {}
+      }
+      if (err && err.isTransient) {
+        console.warn("[Nexus] Oscilação temporária ao enviar comando:", type, err.message);
+        return;
+      }
+      alert(err.message || "Não foi possível realizar a ação.");
+      throw err;
+    }
+  }
+
+  /* ==========================================================================
+     4. PROJEÇÃO 3D & CÂMERA
+     ========================================================================== */
+  function screenToPlane(matrix, x, y) {
+    const a = matrix.m11 - x * matrix.m14;
+    const b = matrix.m21 - x * matrix.m24;
+    const c = x * matrix.m44 - matrix.m41;
+    const d = matrix.m12 - y * matrix.m14;
+    const e = matrix.m22 - y * matrix.m24;
+    const f = y * matrix.m44 - matrix.m42;
+    const determinant = a * e - b * d;
+    if (Math.abs(determinant) < 1e-10) return null;
+    return {
+      x: (c * e - b * f) / determinant,
+      y: (a * f - c * d) / determinant,
+    };
+  }
+
+  function boardPointFromEvent(event) {
+    const mesa = els.mesa3d;
+    if (!mesa) return { x: 720, y: 405 };
+    const style = getComputedStyle(mesa);
+    const origin = style.transformOrigin.split(" ").map(parseFloat);
+    const parent = mesa.offsetParent || els.boardViewport;
+    const rect = parent.getBoundingClientRect();
+    const point = screenToPlane(
+      new DOMMatrix(style.transform),
+      event.clientX - rect.left - parent.clientLeft - mesa.offsetLeft - origin[0],
+      event.clientY - rect.top - parent.clientTop - mesa.offsetTop - origin[1]
+    );
+    return point
+      ? { x: point.x + origin[0], y: point.y + origin[1] }
+      : { x: mesa.offsetWidth / 2, y: mesa.offsetHeight / 2 };
+  }
+
+  let depthPending = false;
+  function updateDepth() {
+    if (depthPending) return;
+    depthPending = true;
+    requestAnimationFrame(() => {
+      depthPending = false;
+      if (!els.standeesLayer) return;
+      const pieces = [...els.standeesLayer.querySelectorAll(".peca-standee")].map((el) => ({
+        el,
+        y: el.getBoundingClientRect().bottom,
+      }));
+      pieces.sort((a, b) => a.y - b.y || a.el.id.localeCompare(b.el.id));
+      pieces.forEach(({ el }, idx) => {
+        el.style.zIndex = String(20 + idx);
+      });
+    });
+  }
+
+  function applyCameraTransform() {
+    const mesa = els.mesa3d;
+    if (!mesa) return;
+    const { x, y, tilt, scale, rotation } = app.cam;
+    mesa.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px) perspective(1800px) rotateX(${tilt}deg) scale(${scale}) rotate(${rotation}deg)`;
+    mesa.style.setProperty("--piece-facing", `${-rotation}deg`);
+    if (els.btnCamTilt) {
+      els.btnCamTilt.classList.toggle("active", tilt > 0);
+      els.btnCamTilt.textContent = tilt > 0 ? "3D" : "2D";
+    }
+    updateDepth();
+  }
+
+  function resetCameraHome() {
+    if (!els.boardViewport) return;
+    const isFs = Boolean(els.gameView && els.gameView.classList.contains("fullscreen-board-mode"));
+    const vw = els.boardViewport.clientWidth || window.innerWidth;
+    const vh = els.boardViewport.clientHeight || (isFs ? window.innerHeight : window.innerHeight - 48);
+    const padX = isFs ? 8 : 10;
+    const padY = isFs ? 8 : 10;
+    const maxScale = isFs ? 1.65 : 1.55;
+    const fitScale = Math.max(0.24, Math.min(maxScale, Math.min((vw - padX) / 1440, (vh - padY) / 810)));
+    app.cam.scale = Number(fitScale.toFixed(3));
+    app.cam.x = 0;
+    app.cam.y = app.cam.tilt > 0 ? 8 : 0;
+    app.cam.rotation = 0;
+    applyCameraTransform();
+  }
+
+  function zoomCamera(factor) {
+    const next = Math.max(0.28, Math.min(1.65, app.cam.scale * factor));
+    app.cam.x *= next / app.cam.scale;
+    app.cam.y *= next / app.cam.scale;
+    app.cam.scale = next;
+    applyCameraTransform();
+  }
+
+  /* ==========================================================================
+     5. CUBOS DE DADOS 3D
+     ========================================================================== */
+  function buildDieFaceSvg(value, isEvent = false) {
+    const pipCol = isEvent ? "#facc15" : "#ffffff";
+    const coords = SVG_DIE_PIPS[value] || SVG_DIE_PIPS[1];
+    const circles = coords
+      .map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="2.8" fill="${pipCol}" />`)
+      .join("");
+    return `<svg viewBox="0 0 30 30" width="24" height="24" aria-hidden="true">${circles}</svg>`;
+  }
+
+  function init3dCubeElement(sceneEl, isEvent = false) {
+    if (!sceneEl) return;
+    const cube = sceneEl.querySelector(".cube-3d");
+    if (!cube) return;
+    cube.innerHTML = CUBE_FACES.map(
+      (f) => `<div class="cube-face ${f.cls}">${buildDieFaceSvg(f.val, isEvent)}</div>`
+    ).join("");
+  }
+
+  function apply3dCubeRotation(sceneEl, rot) {
+    if (!sceneEl || !rot) return;
+    const cube = sceneEl.querySelector(".cube-3d");
+    if (cube) {
+      cube.style.transform = `rotateX(${rot.x}deg) rotateY(${rot.y}deg)`;
+    }
+  }
+
+  /* ===== Ícones SVG Tech para todos os Universos ===== */
+  const UNIVERSE_TECH_ICONS = {
+    "o-alerta": `<svg class="uni-tech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7"/><circle cx="12" cy="12" r="3"/><path d="M12 6v2M12 16v2M6.8 9l1.7 1M15.5 14l1.7 1M17.2 9l-1.7 1M8.5 14l-1.7 1"/></svg>`,
+    "a-praga": `<svg class="uni-tech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M12 9.5A4.5 4.5 0 1 0 7.7 4.2M14.2 13.3A4.5 4.5 0 1 0 19.5 17.5M9.8 13.3A4.5 4.5 0 1 0 4.5 17.5"/><circle cx="12" cy="12" r="8.5" stroke-dasharray="3 3"/></svg>`,
+    "ablon-13": `<svg class="uni-tech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="15" cy="9" r="4.5"/><path d="M3 21l7.5-7.5M4 15l4-4M9 20l4-4"/><circle cx="15" cy="9" r="8" stroke-dasharray="2.5 3"/></svg>`,
+    "overdrive": `<svg class="uni-tech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>`,
+    "ira-de-gaia": `<svg class="uni-tech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.5 12h4l2-4.5 3 9 2-4.5h6"/></svg>`,
+    "elisia": `<svg class="uni-tech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg>`,
+  };
+
+  function getUniverseTechIcon(uid) {
+    return UNIVERSE_TECH_ICONS[uid] || UNIVERSE_TECH_ICONS["o-alerta"];
+  }
+
+  /* ===== Dado do Cataclisma (Ira de Gaia) — Acrílico Translúcido + Ícones Tech ===== */
+  const GAIA_TECH_ICONS = {
+    terremoto: `<svg class="gaia-tech-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l2-5 3 10 2.5-7 2 4H22"/><path d="M5 19h14" opacity="0.55"/></svg>`,
+    vulcao: `<svg class="gaia-tech-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L10 9h4l6 11H4z"/><path d="M12 9V4M9 5.5L7.5 3.5M15 5.5l1.5-2"/></svg>`,
+    tsunami: `<svg class="gaia-tech-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16c2.5-4.5 5.5-7 9-7 2.2 0 3.5 1.3 3.5 2.8 0 1.4-1.1 2.2-2.3 2.2-1 0-1.7-.6-1.7-1.5"/><path d="M2 19.5c3 0 4.5-1.5 7.5-1.5s4.5 1.5 7.5 1.5 3-1 5-1.5"/></svg>`,
+    tornado: `<svg class="gaia-tech-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M5 9h14M7.5 13h9M9.5 17h5M11.5 20.5h1.5"/></svg>`,
+  };
+
+  const GAIA_FACES = {
+    1: { kind: "terremoto", name: "Terremoto", color: "#fbbf24", tint: "rgba(217, 119, 6, 0.34)" },
+    2: { kind: "vulcao", name: "Erupção Vulcânica", color: "#f87171", tint: "rgba(220, 38, 38, 0.34)" },
+    3: { kind: "vulcao", name: "Erupção Vulcânica", color: "#f87171", tint: "rgba(220, 38, 38, 0.34)" },
+    4: { kind: "tsunami", name: "Tsunami", color: "#38bdf8", tint: "rgba(14, 165, 233, 0.34)" },
+    5: { kind: "tsunami", name: "Tsunami", color: "#38bdf8", tint: "rgba(14, 165, 233, 0.34)" },
+    6: { kind: "tornado", name: "Tornado", color: "#e2e8f0", tint: "rgba(168, 85, 247, 0.34)" },
+  };
+
+  const DUEL_SWORDS_SVG = `<svg class="gaia-tech-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6M16 16l4 4M19 21l2-2"/><path d="M9.5 17.5L21 6V3h-3L6.5 14.5"/><path d="M11 19l-6-6M8 16l-4 4M5 21l-2-2"/></svg>`;
+
+  function initDuelDie() {
+    const scene = document.getElementById("cubeDuelDie");
+    const cube = scene && scene.querySelector(".cube-3d");
+    if (!cube) return;
+    cube.innerHTML = CUBE_FACES.map((f) => {
+      const isSwordFace = f.val === 1 || f.val === 6;
+      const inner = isSwordFace
+        ? `<span class="gaia-ico">${DUEL_SWORDS_SVG}</span>`
+        : buildDieFaceSvg(f.val, true);
+      return `<div class="cube-face ${f.cls} gaia-face duel-face" style="--gaia-tint:rgba(217, 119, 6, 0.36);--gaia-col:#fde047" title="Duelo Elísia (1D6)">${inner}</div>`;
+    }).join("");
+    cube.style.transform = "rotateX(-18deg) rotateY(28deg)";
+
+    const zone = document.getElementById("duelZone");
+    if (zone) {
+      zone.addEventListener("click", openDuelPicker);
+      zone.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          openDuelPicker();
+        }
+      });
+    }
+  }
+
+  function initGaiaDie() {
+    const scene = document.getElementById("cubeCataclysmDie");
+    const cube = scene && scene.querySelector(".cube-3d");
+    if (!cube) return;
+    cube.innerHTML = CUBE_FACES.map((f) => {
+      const g = GAIA_FACES[f.val];
+      const svg = GAIA_TECH_ICONS[g.kind] || "";
+      return `<div class="cube-face ${f.cls} gaia-face" style="--gaia-tint:${g.tint};--gaia-col:${g.color}" title="${g.name}"><span class="gaia-ico">${svg}</span></div>`;
+    }).join("");
+    const click = document.getElementById("cataclysmDieClick");
+    if (click) click.addEventListener("click", () => sendCommand("table.rollCataclysm", {}));
+  }
+
+  function renderCataclysm(t) {
+    const zone = document.getElementById("cataclysmZone");
+    if (!zone) return;
+    const isGaia = t.activeUniverseId === "ira-de-gaia";
+    zone.classList.toggle("hidden", !isGaia);
+    if (!isGaia) return;
+    zone.classList.toggle("pending", Boolean(t.cataclysmPending));
+    const scene = document.getElementById("cubeCataclysmDie");
+    if (t.cataclysmDie) apply3dCubeRotation(scene, t.cataclysmDie.rotation);
+    const status = document.getElementById("cataclysmStatus");
+    const ac = t.activeCataclysm;
+    if (status) {
+      if (t.cataclysmPending) {
+        status.innerHTML = `<span class="cat-pending-tag">ROLE AGORA</span>`;
+      } else if (ac) {
+        const svg = GAIA_TECH_ICONS[ac.kind] || "";
+        status.innerHTML = `<span class="cat-active-chip">${svg}<span>${escapeHtml(ac.title)}</span></span>`;
+      } else {
+        status.textContent = "Fim de rodada";
+      }
+    }
+    zone.title = ac ? `${ac.title}: ${ac.effect}` : "Dado do Cataclisma — role ao fim de cada rodada";
+    // Aviso na tela para TODOS quando um cataclisma é rolado
+    if (app.cataclysmSeqSeen === undefined) app.cataclysmSeqSeen = ac ? ac.seq : 0;
+    if (ac && ac.seq > app.cataclysmSeqSeen) {
+      app.cataclysmSeqSeen = ac.seq;
+      playCataclysmCenterRoll(ac, t.cataclysmDie?.rotation);
+    }
+  }
+
+  function playCataclysmCenterRoll(ac, finalRot) {
+    document.getElementById("cataclysmStageOverlay")?.remove();
+    const overlay = document.createElement("div");
+    overlay.id = "cataclysmStageOverlay";
+    overlay.className = `cataclysm-stage-overlay kind-${ac.kind || "tornado"}`;
+
+    const facesHtml = CUBE_FACES.map((f) => {
+      const g = GAIA_FACES[f.val];
+      const svg = GAIA_TECH_ICONS[g.kind] || "";
+      return `<div class="cube-face ${f.cls} gaia-face" style="--gaia-tint:${g.tint};--gaia-col:${g.color}"><span class="gaia-ico">${svg}</span></div>`;
+    }).join("");
+
+    overlay.innerHTML = `
+      <div class="cataclysm-stage-card">
+        <span class="cataclysm-stage-kicker">IRA DE GAIA · CATACLISMA</span>
+        <div class="cataclysm-stage-die-wrap">
+          <div class="scene-3d scene-cataclysm-big gaia-die">
+            <div class="cube-3d" id="stageCataclysmCube">${facesHtml}</div>
+          </div>
+        </div>
+        <div class="cataclysm-stage-result" id="stageCataclysmResult">
+          <strong>${escapeHtml(ac.title.toUpperCase())}</strong>
+          <span>${escapeHtml(ac.effect)}</span>
+          <small>rolado por ${escapeHtml(ac.rollerName || "Agente")}</small>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const cube = overlay.querySelector("#stageCataclysmCube");
+    const resultBox = overlay.querySelector("#stageCataclysmResult");
+
+    // Começa em um ângulo inicial diferente e gira com suspense até parar no cataclisma sorteado
+    if (cube) {
+      const targetX = finalRot ? finalRot.x : 720;
+      const targetY = finalRot ? finalRot.y : 720;
+      cube.style.transition = "none";
+      cube.style.transform = `rotateX(${targetX - 760}deg) rotateY(${targetY - 900}deg)`;
+      void cube.offsetWidth;
+      cube.style.transition = "transform 1.55s cubic-bezier(0.14, 0.86, 0.24, 1)";
+      cube.style.transform = `rotateX(${targetX}deg) rotateY(${targetY}deg)`;
+    }
+
+    let autoCloseTimer = null;
+    const closeStage = () => {
+      clearTimeout(revealTimer);
+      if (autoCloseTimer) clearTimeout(autoCloseTimer);
+      overlay.classList.add("closing");
+      setTimeout(() => overlay.remove(), 450);
+    };
+
+    const revealTimer = setTimeout(() => {
+      if (resultBox) resultBox.classList.add("revealed");
+      overlay.classList.add("landed");
+      autoCloseTimer = setTimeout(closeStage, 5000);
+    }, 1520);
+
+    overlay.addEventListener("click", () => {
+      if (overlay.classList.contains("landed")) closeStage();
+    });
+  }
+
+  /* ==========================================================================
+     6. TELAS (ENTRY CINEMATOGRÁFICO EM 3 PASSOS -> LOBBY -> GAME)
+     ========================================================================== */
+  function clearMissionIntroTimers() {
+    if (Array.isArray(app.missionIntroTimers)) {
+      app.missionIntroTimers.forEach((id) => clearTimeout(id));
+    }
+    app.missionIntroTimers = [];
+  }
+
+  function closeMissionIntro() {
+    clearMissionIntroTimers();
+    if (!els.missionIntroOverlay || els.missionIntroOverlay.classList.contains("hidden")) return;
+    els.missionIntroOverlay.classList.add("closing");
+    const t = setTimeout(() => {
+      if (els.missionIntroOverlay) {
+        els.missionIntroOverlay.classList.add("hidden");
+        els.missionIntroOverlay.classList.remove("closing");
+      }
+    }, 600);
+    app.missionIntroTimers.push(t);
+  }
+
+  function playMissionIntro() {
+    if (!els.missionIntroOverlay || !app.room) return;
+    clearMissionIntroTimers();
+
+    const activeUniId = (app.table && app.table.activeUniverseId) || "o-alerta";
+    const uni = UNIVERSES.find((u) => u.id === activeUniId) || UNIVERSES[0];
+    const missionName = uni ? uni.name : "O Alerta";
+
+    const chosen = (app.room.players || []).filter((p) => p.hasChosenChar);
+    const orderedPlayers = chosen.length ? chosen : app.room.players || [];
+    const agentList = orderedPlayers.map(
+      (p, idx) => `${idx + 1}º ${p.name}${p.hasChosenChar && p.charName ? ` (${p.charName})` : ""}`
+    );
+    const agentsText = agentList.length ? agentList.join(" · ") : app.nickname || "Agente";
+
+    if (els.missionIntroTitle) els.missionIntroTitle.textContent = `Missão: ${missionName}`;
+    if (els.missionIntroAgents) els.missionIntroAgents.textContent = `Ordem Sorteada: ${agentsText}`;
+    if (els.missionIntroLuck) els.missionIntroLuck.classList.remove("visible");
+
+    if (els.missionStageLoading) {
+      els.missionStageLoading.classList.remove("hidden", "fade-out");
+    }
+    if (els.missionStageBrief) {
+      els.missionStageBrief.classList.add("hidden");
+      els.missionStageBrief.classList.remove("visible");
+    }
+    if (els.missionProgressBar) {
+      els.missionProgressBar.classList.remove("running");
+      void els.missionProgressBar.offsetWidth;
+      els.missionProgressBar.classList.add("running");
+    }
+
+    els.missionIntroOverlay.classList.remove("hidden", "closing");
+
+    app.missionIntroTimers.push(
+      setTimeout(() => {
+        if (els.missionStageLoading) els.missionStageLoading.classList.add("fade-out");
+      }, 2000),
+      setTimeout(() => {
+        if (els.missionStageLoading) els.missionStageLoading.classList.add("hidden");
+        if (els.missionStageBrief) {
+          els.missionStageBrief.classList.remove("hidden");
+          void els.missionStageBrief.offsetWidth;
+          els.missionStageBrief.classList.add("visible");
+        }
+      }, 2400),
+      setTimeout(() => {
+        if (els.missionIntroLuck) els.missionIntroLuck.classList.add("visible");
+      }, 3700),
+      setTimeout(() => {
+        closeMissionIntro();
+      }, 5900)
+    );
+  }
+
+  function isMobileViewport() {
+    return Boolean(
+      window.matchMedia &&
+        window.matchMedia("(max-width: 960px), (pointer: coarse) and (max-height: 580px)").matches
+    );
+  }
+
+  function syncMobileDeviceClass() {
+    const mobile = isMobileViewport();
+    document.body.classList.toggle("is-mobile-device", mobile);
+    return mobile;
+  }
+
+  function setFsSidebarCollapsed(collapsed) {
+    app.fsSidebarCollapsed = Boolean(collapsed);
+    if (els.gameView) {
+      els.gameView.classList.toggle("fs-sidebar-collapsed", app.fsSidebarCollapsed);
+    }
+    const panel = document.getElementById("fsSidebarPanel");
+    const expandBtn = document.getElementById("fsBtnExpandSidebar");
+    const menu = document.getElementById("fsSettingsMenu");
+    if (panel) panel.classList.toggle("hidden", app.fsSidebarCollapsed);
+    if (expandBtn) expandBtn.classList.toggle("hidden", !app.fsSidebarCollapsed);
+    if (app.fsSidebarCollapsed && menu) menu.classList.add("hidden");
+    requestAnimationFrame(() => {
+      resetCameraHome();
+      setTimeout(resetCameraHome, 140);
+    });
+  }
+
+  function requestNativeFullscreen() {
+    const docEl = document.documentElement;
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (!fsEl) {
+      const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+      if (req) {
+        try {
+          const p = req.call(docEl);
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch {}
+      }
+    }
+    if (isMobileViewport() && screen.orientation && typeof screen.orientation.lock === "function") {
+      try {
+        screen.orientation.lock("landscape").catch(() => {});
+      } catch {}
+    }
+  }
+
+  function switchView(viewName) {
+    const prevView = app.view;
+    app.view = viewName;
+    els.entryView.classList.toggle("hidden", viewName !== "entry");
+    els.lobbyView.classList.toggle("hidden", viewName !== "lobby");
+    els.gameView.classList.toggle("hidden", viewName !== "game");
+
+    if (viewName === "entry") {
+      closeRoomEventStream();
+      syncHorizonButtons();
+      renderSavedRoomsList();
+    } else if (viewName === "lobby") {
+      ensureRoomEventStream();
+      syncHorizonButtons();
+    } else if (viewName === "game") {
+      ensureRoomEventStream();
+      if (app.horizonMode) {
+        setHorizonMode(true, true);
+      } else if (isMobileViewport()) {
+        app.cam.movable = true;
+        if (els.btnCamLock) {
+          els.btnCamLock.classList.add("active");
+          els.btnCamLock.textContent = "✋ Móvel";
+        }
+        setFullscreenBoardMode(true, false);
+        if (!app._mobileFsTouchBound) {
+          app._mobileFsTouchBound = true;
+          const tryFsOnce = () => {
+            if (app.view === "game" && isMobileViewport() && !app.horizonMode) {
+              requestNativeFullscreen();
+            }
+          };
+          window.addEventListener("touchend", tryFsOnce, { once: true, passive: true });
+          window.addEventListener("click", tryFsOnce, { once: true });
+        }
+      }
+      if (prevView === "lobby" && app.room && app.missionIntroPlayedForRoom !== app.room.code) {
+        app.missionIntroPlayedForRoom = app.room.code;
+        playMissionIntro();
+      }
+      setTimeout(() => {
+        if (!app.horizonMode) {
+          resetCameraHome();
+          updateDepth();
+        }
+      }, 40);
+    }
+  }
+
+  function showEntryStep(stepNumber) {
+    if (els.stepNameForm) els.stepNameForm.classList.toggle("hidden", stepNumber !== 1);
+    if (els.stepBriefingBox) els.stepBriefingBox.classList.toggle("hidden", stepNumber !== 2);
+    if (els.stepActionBox) els.stepActionBox.classList.toggle("hidden", stepNumber !== 3);
+    const stepModeBox = document.getElementById("stepModeBox");
+    if (stepModeBox) stepModeBox.classList.toggle("hidden", stepNumber !== 4);
+
+    const entryBox = els.entryView && els.entryView.querySelector(".cine-entry-box");
+    if (entryBox) {
+      entryBox.classList.toggle("wide-doors", stepNumber === 3);
+    }
+
+    if (stepNumber === 1) {
+      if (els.inpNickname) els.inpNickname.focus();
+    } else if (stepNumber === 2) {
+      if (els.stepBriefingBox) {
+        els.stepBriefingBox.classList.remove("animate-in");
+        void els.stepBriefingBox.offsetWidth;
+        els.stepBriefingBox.classList.add("animate-in");
+      }
+    } else if (stepNumber === 3) {
+      if (els.lblPlayerGreeting) els.lblPlayerGreeting.textContent = app.nickname;
+      renderSavedRoomsList();
+    }
+  }
+
+  function updateUrlWithRoom(code) {
+    const url = code ? `${location.pathname}?room=${encodeURIComponent(code)}` : location.pathname;
+    history.replaceState(null, "", url);
+  }
+
+  /* ===== Duelo (Elísia) ===== */
+  function renderDuel(t) {
+    const isElisia = t.activeUniverseId === "elisia";
+    const btn = document.getElementById("btnStartDuel");
+    if (btn) btn.classList.toggle("hidden", !isElisia);
+
+    const duelZone = document.getElementById("duelZone");
+    if (duelZone) {
+      duelZone.classList.toggle("hidden", !isElisia);
+      if (isElisia) {
+        const statusEl = document.getElementById("duelZoneStatus");
+        const dActive = t.duel;
+        duelZone.classList.toggle("pending", Boolean(dActive && dActive.status === "rolling"));
+        if (statusEl) {
+          if (dActive && dActive.status === "rolling") {
+            statusEl.innerHTML = `<span class="cat-pending-tag">EM DUELO · 1D6</span>`;
+          } else {
+            statusEl.textContent = "Desafiar agente (1D6)";
+          }
+        }
+      }
+    }
+
+    let ov = document.getElementById("duelOverlay");
+    const d = t.duel;
+    if (!isElisia || !d) {
+      if (ov) ov.remove();
+      return;
+    }
+    if (!ov) {
+      ov = document.createElement("div");
+      ov.id = "duelOverlay";
+      ov.className = "duel-overlay";
+      document.body.appendChild(ov);
+    }
+    const sideHtml = (pl, roll, label) => {
+      const ch = pl ? CHARACTERS.find((c) => c.id === pl.charId) : null;
+      const canRoll = roll === null && d.status === "rolling" && pl && canControlPlayer(pl);
+      return `<div class="duel-side" style="--duel-col:${ch ? ch.color : "#facc15"}">
+        <small>${label}</small>
+        <strong>${escapeHtml(pl ? pl.name : "?")}</strong>
+        <div class="duel-die ${roll !== null ? "rolled" : ""}">${roll === null ? "?" : roll}</div>
+        ${
+          roll === null
+            ? canRoll
+              ? `<button type="button" class="btn-primary duel-roll" data-pid="${pl.id}">🎲 Rolar d6</button>`
+              : `<span class="duel-wait">aguardando…</span>`
+            : ""
+        }
+      </div>`;
+    };
+    const c = app.room.players.find((p) => p.id === d.challengerId);
+    const tg = app.room.players.find((p) => p.id === d.targetId);
+    ov.innerHTML = `<div class="duel-box">
+      <h2>⚔️ DUELO</h2>
+      <div class="duel-arena">${sideHtml(c, d.challengerRoll, "Desafiante")}<span class="duel-vs">VS</span>${sideHtml(tg, d.targetRoll, "Desafiado")}</div>
+      ${
+        d.status === "done"
+          ? `<p class="duel-outcome">${escapeHtml(d.outcome)}</p><button type="button" class="btn-primary" id="btnDuelClose">Fechar duelo</button>`
+          : `<p class="duel-hint">Ambos rolam 1d6. Maior vence (+2 casas). Empate ou derrota: o desafiante recua para a casa do desafiado.</p><button type="button" class="btn-ghost btn-xs" id="btnDuelCancel">Cancelar duelo</button>`
+      }
+    </div>`;
+    ov.querySelectorAll(".duel-roll").forEach((b) =>
+      b.addEventListener("click", () => sendCommand("table.duelRoll", { asPlayerId: b.dataset.pid }))
+    );
+    const closeBtn = document.getElementById("btnDuelClose");
+    if (closeBtn) closeBtn.addEventListener("click", () => sendCommand("table.endDuel", {}));
+    const cancelBtn = document.getElementById("btnDuelCancel");
+    if (cancelBtn) cancelBtn.addEventListener("click", () => sendCommand("table.endDuel", {}));
+  }
+
+  function openDuelPicker() {
+    if (!app.room || !app.table) return;
+    const challenger = actingPlayer() || app.room.players[app.table.activePlayerIndex];
+    if (!challenger) return;
+    document.getElementById("duelPickerOverlay")?.remove();
+    const targets = app.room.players.filter((p) => p.hasChosenChar && p.id !== challenger.id);
+    const ov = document.createElement("div");
+    ov.id = "duelPickerOverlay";
+    ov.className = "uni-picker-overlay";
+    ov.innerHTML = `<div class="uni-picker-box" style="max-width:480px">
+      <div class="uni-picker-head"><h2>⚔️ Desafiar para um Duelo</h2><button type="button" class="btn-ghost btn-xs" id="duelPickClose">✕</button></div>
+      <p class="uni-picker-warn" style="border-color:#facc15;color:#fde68a">Desafiante: <b>${escapeHtml(challenger.name)}</b>. Quem você quer desafiar?</p>
+      <div class="duel-targets">${
+        targets
+          .map((p) => {
+            const ch = CHARACTERS.find((c) => c.id === p.charId);
+            return `<button type="button" class="duel-target-btn" data-pid="${p.id}" style="--duel-col:${ch ? ch.color : "#facc15"}"><strong>${escapeHtml(p.name)}</strong><small>${ch ? ch.name : ""} · Casa ${p.position}</small></button>`;
+          })
+          .join("") || "<p>Não há outros jogadores.</p>"
+      }</div>
+    </div>`;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.querySelector("#duelPickClose").addEventListener("click", close);
+    ov.addEventListener("click", (e) => {
+      if (e.target === ov) close();
+    });
+    ov.querySelectorAll(".duel-target-btn").forEach((b) =>
+      b.addEventListener("click", () => {
+        sendCommand("table.startDuel", { challengerId: challenger.id, targetId: b.dataset.pid });
+        close();
+      })
+    );
+  }
+
+  /* ===== Seletor de Universo (modal estilizado) ===== */
+  function openUniversePicker() {
+    if (!app.table) return;
+    document.getElementById("universePickerOverlay")?.remove();
+    const current = app.table.activeUniverseId;
+    const ov = document.createElement("div");
+    ov.id = "universePickerOverlay";
+    ov.className = "uni-picker-overlay";
+    const cards = UNIVERSES.map(
+      (u) => `<button type="button" class="uni-card ${u.id === current ? "current" : ""}" data-uid="${u.id}" style="--uni-col:${u.color}">
+        <div class="uni-card-head">
+          <span class="uni-card-icon" style="color:${u.color}">${getUniverseTechIcon(u.id)}</span>
+          <strong>${escapeHtml(u.name)}</strong>
+        </div>
+        <span>${escapeHtml(u.players || "")}</span>
+        ${u.id === current ? "<em>ATUAL</em>" : ""}
+      </button>`
+    ).join("");
+    ov.innerHTML = `<div class="uni-picker-box">
+      <div class="uni-picker-head"><h2>Trocar Universo</h2><button type="button" class="btn-ghost btn-xs" id="uniPickClose">✕</button></div>
+      <div class="uni-grid">${cards}</div>
+      <div class="uni-confirm"><span id="uniPickText"></span><button type="button" class="btn-primary" id="uniPickConfirm" disabled>Ativar</button></div>
+    </div>`;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    let selected = null;
+    ov.querySelector("#uniPickClose").addEventListener("click", close);
+    ov.addEventListener("click", (e) => {
+      if (e.target === ov) close();
+    });
+    ov.querySelectorAll(".uni-card").forEach((card) =>
+      card.addEventListener("click", () => {
+        if (card.dataset.uid === current) return;
+        selected = UNIVERSES.find((u) => u.id === card.dataset.uid);
+        ov.querySelectorAll(".uni-card").forEach((c) => c.classList.toggle("selected", c === card));
+        ov.querySelector("#uniPickText").textContent = `Ativar: ${selected.name}`;
+        ov.querySelector("#uniPickConfirm").disabled = false;
+      })
+    );
+    ov.querySelector("#uniPickConfirm").addEventListener("click", () => {
+      if (!selected) return;
+      sendCommand("table.setUniverse", { universeId: selected.id, themeId: selected.themeId });
+      close();
+    });
+  }
+
+  /* ===== Modo Tela Cheia (Tabuleiro 100% + Dock Compacto no Canto Inferior Esquerdo) ===== */
+  function setFullscreenBoardMode(enabled, skipBrowserApi = false) {
+    if (!els.gameView) return;
+    app.fullscreenBoard = Boolean(enabled);
+    els.gameView.classList.toggle("fullscreen-board-mode", app.fullscreenBoard);
+    const dock = document.getElementById("fsDock");
+    if (dock) dock.classList.toggle("hidden", !app.fullscreenBoard);
+    const menu = document.getElementById("fsSettingsMenu");
+    if (menu) menu.classList.add("hidden");
+
+    if (!skipBrowserApi) {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (app.fullscreenBoard && !fsEl) {
+        requestNativeFullscreen();
+      } else if (!app.fullscreenBoard && fsEl) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) {
+          try {
+            const p = exit.call(document);
+            if (p && typeof p.catch === "function") p.catch(() => {});
+          } catch {}
+        }
+      }
+    }
+
+    if (app.fullscreenBoard) renderFullscreenDock();
+    requestAnimationFrame(() => {
+      resetCameraHome();
+      setTimeout(resetCameraHome, 160);
+    });
+  }
+
+  function syncHorizonButtons() {
+    const on = Boolean(app.horizonMode);
+    const entryBtn = document.getElementById("btnToggleHorizonEntry");
+    const entryPill = document.getElementById("hzEntryStatusPill");
+    if (entryBtn) {
+      entryBtn.classList.toggle("active", on);
+      entryBtn.setAttribute("aria-pressed", String(on));
+    }
+    if (entryPill) entryPill.textContent = on ? "ATIVO" : "OFF";
+
+    const lobbyBtn = document.getElementById("btnToggleHorizonLobby");
+    const lobbyTxt = document.getElementById("hzLobbyStatusText");
+    if (lobbyBtn) {
+      lobbyBtn.classList.toggle("active", on);
+      lobbyBtn.setAttribute("aria-pressed", String(on));
+    }
+    if (lobbyTxt) lobbyTxt.textContent = on ? "ATIVO" : "OFF";
+  }
+
+  function setHorizonMode(enabled, skipStorage = false) {
+    app.horizonMode = Boolean(enabled);
+    if (!skipStorage) {
+      try {
+        localStorage.setItem(HORIZON_MODE_KEY, app.horizonMode ? "1" : "0");
+      } catch {}
+    }
+    syncHorizonButtons();
+
+    const hzPanel = document.getElementById("horizonPanel");
+    if (app.view !== "game" || !els.gameView) {
+      if (hzPanel) hzPanel.classList.add("hidden");
+      return;
+    }
+
+    if (app.horizonMode) {
+      app.fullscreenBoard = false;
+      els.gameView.classList.remove("fullscreen-board-mode");
+      const dock = document.getElementById("fsDock");
+      if (dock) dock.classList.add("hidden");
+      els.gameView.classList.add("horizon-mode");
+      if (hzPanel) hzPanel.classList.remove("hidden");
+      renderHorizonPanel();
+    } else {
+      els.gameView.classList.remove("horizon-mode");
+      if (hzPanel) hzPanel.classList.add("hidden");
+      if (isMobileViewport()) {
+        app.cam.movable = true;
+        setFullscreenBoardMode(true, true);
+      } else {
+        requestAnimationFrame(() => {
+          resetCameraHome();
+          updateDepth();
+        });
+      }
+    }
+  }
+
+  function renderHorizonPanel() {
+    if (!app.horizonMode || !app.room || !app.table) return;
+    const panel = document.getElementById("horizonPanel");
+    if (!panel) return;
+
+    const t = app.table;
+    const uid = t.activeUniverseId;
+    const u = UNIVERSES.find((item) => item.id === uid) || UNIVERSES[0];
+    const me =
+      actingPlayer() ||
+      app.room.players.find((p) => p.id === app.youId) ||
+      app.room.players.find((p) => p.hasChosenChar) ||
+      app.room.players[0];
+
+    const uBadge = document.getElementById("hzUniverseBadge");
+    if (uBadge && u) {
+      uBadge.textContent = u.name.toUpperCase();
+      uBadge.style.color = u.color || "#38bdf8";
+    }
+
+    const activePlayer = app.room.players[t.activePlayerIndex];
+    const isMyTurn = Boolean(me && activePlayer && activePlayer.id === me.id);
+    const turnBanner = document.getElementById("hzTurnBanner");
+    const turnText = document.getElementById("hzTurnBannerText");
+    const roundTag = document.getElementById("hzRoundTag");
+    if (turnBanner) turnBanner.classList.toggle("my-turn", isMyTurn);
+    if (turnText) {
+      turnText.textContent = isMyTurn
+        ? `⚡ SUA VEZ DE JOGAR, ${(me.name || "").toUpperCase()}!`
+        : activePlayer
+          ? `⏳ Vez de ${activePlayer.name} (Casa ${activePlayer.position || 0})`
+          : "⏳ Aguardando início...";
+    }
+    if (roundTag) roundTag.textContent = `Rodada ${t.round || 1}`;
+
+    // Seletor de agentes locais caso jogue com mais de 1 personagem no mesmo celular
+    const localsBar = document.getElementById("hzLocalAgentsBar");
+    if (localsBar) {
+      const locals = localPlayers();
+      if (locals.length <= 1) {
+        localsBar.classList.add("hidden");
+        localsBar.innerHTML = "";
+      } else {
+        localsBar.classList.remove("hidden");
+        localsBar.innerHTML = locals
+          .map((p) => {
+            const pch = CHARACTERS.find((c) => c.id === p.charId);
+            const active = me && p.id === me.id;
+            return `<button type="button" class="local-chip ${active ? "active" : ""}" data-hz-pid="${p.id}" style="--chip-col:${pch ? pch.color : "#38bdf8"}">${escapeHtml(p.name)} (Casa ${p.position || 0})</button>`;
+          })
+          .join("");
+        localsBar.querySelectorAll("[data-hz-pid]").forEach((b) =>
+          b.addEventListener("click", () => {
+            app.actingAsId = b.getAttribute("data-hz-pid");
+            renderHorizonPanel();
+          })
+        );
+      }
+    }
+
+    // 1. Carta do Personagem
+    const charCard = document.getElementById("hzCharacterCard");
+    if (charCard && me) {
+      const ch = CHARACTERS.find((c) => c.id === me.charId) || CHARACTERS[0];
+      const portraitSrc = tableArtSrc(ch) || ch.art || ch.avatar;
+      const adrState = getLastSurvivorAdrenalineState();
+      const hasAdr = Boolean(adrState && adrState.survivor.id === me.id);
+
+      let badgesHtml = `<span class="hz-mini-badge">📍 Casa <b>${me.position || 0}</b> / 80</span>`;
+      if (me.isZombie) badgesHtml += `<span class="hz-mini-badge" style="border-color:#4ade80;color:#bbf7d0">🧟 Zumbi</span>`;
+      if (uid === "overdrive") badgesHtml += `<span class="hz-mini-badge" style="border-color:#22d3ee;color:#a5f3fc">💾 Fichas: ${me.pieces || 0}/2</span>`;
+      if (uid === "ablon-13") {
+        const totalHeld = app.room.players.reduce((s, pl) => s + (pl.pieces || 0), 0);
+        badgesHtml += `<span class="hz-mini-badge" style="border-color:#fb923c;color:#fed7aa">☄️ Meteoro ${t.meteorPosition || 0}/12 · ⚙️ ${totalHeld}/6</span>`;
+      }
+      if (hasAdr) {
+        badgesHtml += `<span class="hz-mini-badge" style="border-color:#facc15;color:#fef08a">${adrState.zombieWithin5 ? "🔥 Adrenalina Ativa!" : "⚡ Último Sobrevivente"}</span>`;
+      }
+
+      charCard.style.setProperty("--hz-col", me.isZombie ? "#4ade80" : ch.color);
+      charCard.innerHTML = `
+        <img src="${portraitSrc}" alt="${escapeHtml(ch.name)}" class="hz-char-portrait" />
+        <div class="hz-char-info">
+          <div class="hz-char-name">${escapeHtml(me.name)}</div>
+          <div class="hz-char-sub">Agente ${escapeHtml(ch.name)} · ${escapeHtml(ch.colorName)}</div>
+          <div class="hz-char-badges">${badgesHtml}</div>
+          <button type="button" id="hzBtnOpenMyCard" class="hz-open-card-btn">
+            ⚡ Ver Carta &amp; Usar Habilidades
+          </button>
+        </div>
+      `;
+      const btnCard = document.getElementById("hzBtnOpenMyCard");
+      if (btnCard) btnCard.addEventListener("click", () => openUseAbilityModal(me));
+    }
+
+    // 2. Callout de Ponto de Ruptura (?) quando ativo
+    const rupCallout = document.getElementById("hzRuptureCalloutBtn");
+    const rupOff = rupturesDisabledByMeteor();
+    const myRuptureActive = Boolean(
+      !rupOff && t.activeRuptureAlert && (!me || t.activeRuptureAlert.playerId === me.id || isMyTurn)
+    );
+    if (rupCallout) {
+      rupCallout.classList.toggle("hidden", !myRuptureActive);
+    }
+
+    // 3. Dados + Botões inteligentes de mover pelo dado
+    const btn1D = document.getElementById("hzBtn1D");
+    const btn2D = document.getElementById("hzBtn2D");
+    if (btn1D) btn1D.classList.toggle("active", t.diceCount !== 2);
+    if (btn2D) btn2D.classList.toggle("active", t.diceCount === 2);
+
+    const diceDisp = document.getElementById("hzDiceDisplay");
+    const rollSub = document.getElementById("hzRollSubLabel");
+    const autoMoveWrap = document.getElementById("hzAutoMoveWrap");
+    const myRoll = me && me.lastRoll ? me.lastRoll : null;
+
+    if (diceDisp && rollSub) {
+      if (myRoll) {
+        diceDisp.textContent =
+          myRoll.count === 2 ? `🎲 ${myRoll.d1}  +  🎲 ${myRoll.d2}  =  ${myRoll.sum}` : `🎲 ${myRoll.d1}`;
+        rollSub.textContent = "TOQUE PARA ROLAR NOVAMENTE";
+      } else {
+        diceDisp.textContent = "🎲 —";
+        rollSub.textContent = "TOQUE AQUI PARA ROLAR";
+      }
+    }
+
+    if (autoMoveWrap && me) {
+      const plh = t.pendingLandingHighlight;
+      const hasPendingMove = Boolean(plh && plh.playerId === me.id && myRoll);
+      if (!myRoll) {
+        autoMoveWrap.classList.add("hidden");
+        autoMoveWrap.innerHTML = "";
+      } else {
+        autoMoveWrap.classList.remove("hidden");
+        const isVolcano = uid === "ira-de-gaia" && t.activeCataclysm && t.activeCataclysm.kind === "vulcao";
+        const sign = isVolcano ? -1 : 1;
+        const verb = isVolcano ? "🌋 Recuar" : "🏃 Avançar";
+        const curPos = me.position || 0;
+        const btns = [];
+
+        if (myRoll.count === 2) {
+          const dest1 = Math.max(0, Math.min(80, curPos + sign * myRoll.d1));
+          const dest2 = Math.max(0, Math.min(80, curPos + sign * myRoll.d2));
+          const destSum = Math.max(0, Math.min(80, curPos + sign * myRoll.sum));
+          btns.push(
+            `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.d1}">${verb} Dado 1 (${sign > 0 ? "+" : ""}${sign * myRoll.d1} → Casa ${dest1})</button>`
+          );
+          if (myRoll.d2 !== myRoll.d1) {
+            btns.push(
+              `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.d2}">${verb} Dado 2 (${sign > 0 ? "+" : ""}${sign * myRoll.d2} → Casa ${dest2})</button>`
+            );
+          }
+          btns.push(
+            `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.sum}">${verb} Soma (${sign > 0 ? "+" : ""}${sign * myRoll.sum} → Casa ${destSum})</button>`
+          );
+        } else {
+          const steps = myRoll.d1;
+          const dest = Math.max(0, Math.min(80, curPos + sign * steps));
+          btns.push(
+            `<button type="button" class="hz-move-dice-btn" style="${hasPendingMove ? "" : "opacity:0.82"}" data-hz-move-delta="${sign * steps}">${verb} ${sign > 0 ? "+" : ""}${sign * steps} casa(s) (Casa ${curPos} → ${dest})</button>`
+          );
+          if (!isVolcano && uid === "ablon-13" && (t.meteorPosition || 0) >= 3) {
+            const destBonus = Math.max(0, Math.min(80, curPos + steps + 1));
+            btns.push(
+              `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${steps + 1}">☄️ Avançar +${steps + 1} (Bônus Meteoro → Casa ${destBonus})</button>`
+            );
+          }
+        }
+
+        autoMoveWrap.innerHTML = btns.join("");
+        autoMoveWrap.querySelectorAll("[data-hz-move-delta]").forEach((b) => {
+          b.addEventListener("click", () => {
+            const d = Number(b.getAttribute("data-hz-move-delta")) || 0;
+            if (d !== 0) sendCommand("table.movePlayer", { playerId: me.id, delta: d });
+          });
+        });
+      }
+    }
+
+    // 4. Posição atual + Ações secundárias do universo
+    const tileLbl = document.getElementById("hzCurrentTileLabel");
+    if (tileLbl && me) tileLbl.textContent = `Casa ${me.position || 0} / 80`;
+
+    const hzEvBtn = document.getElementById("hzBtnEvent");
+    if (hzEvBtn) {
+      hzEvBtn.disabled = rupOff;
+      hzEvBtn.classList.toggle("rupture-btn-disabled", rupOff);
+    }
+    const hzDuel = document.getElementById("hzBtnDuel");
+    if (hzDuel) hzDuel.classList.toggle("hidden", uid !== "elisia");
+
+    const hzCat = document.getElementById("hzBtnCataclysm");
+    if (hzCat) {
+      hzCat.classList.toggle("hidden", uid !== "ira-de-gaia");
+      hzCat.classList.toggle("rupture-ready-glow", Boolean(t.cataclysmPending));
+    }
+
+    const hzResort = document.getElementById("hzBtnResortPieces");
+    if (hzResort) {
+      hzResort.classList.toggle("hidden", !(uid === "overdrive" && me && (me.pieces || 0) > 0));
+    }
+  }
+
+  function renderFullscreenDock() {
+    if (!app.room || !app.table) return;
+    const dock = document.getElementById("fsDock");
+    if (!dock || !app.fullscreenBoard) return;
+
+    const t = app.table;
+    const uid = t.activeUniverseId;
+    const u = UNIVERSES.find((item) => item.id === uid) || UNIVERSES[0];
+
+    const uName = document.getElementById("fsUniverseName");
+    if (uName) {
+      uName.textContent = u.name.toUpperCase();
+      uName.style.color = u.color;
+    }
+
+    const roomCodeEl = document.getElementById("fsMenuRoomCode");
+    if (roomCodeEl) roomCodeEl.textContent = app.room.code;
+
+    // 1. Ordem de turnos + ícones dos personagens (+ peças do Overdrive ao lado de cada ícone)
+    const turnWrap = document.getElementById("fsTurnOrder");
+    if (turnWrap) {
+      turnWrap.innerHTML = "";
+      const chosen = app.room.players.filter((p) => p.hasChosenChar);
+      const byTile = {};
+      if (uid === "overdrive") {
+        chosen.forEach((p) => {
+          if (p.position > 0) (byTile[p.position] = byTile[p.position] || []).push(p);
+        });
+      }
+      const collidingIds = new Set();
+      Object.values(byTile).forEach((grp) => {
+        if (grp.length > 1) grp.forEach((p) => collidingIds.add(p.id));
+      });
+
+      app.room.players.forEach((p, idx) => {
+        if (!p.hasChosenChar) return;
+        const ch = CHARACTERS.find((c) => c.id === p.charId) || CHARACTERS[0];
+        const isCurrent = idx === t.activePlayerIndex;
+        const nPieces = p.pieces || 0;
+        const isColl = uid === "overdrive" && collidingIds.has(p.id) && nPieces > 0;
+
+        const item = document.createElement("div");
+        item.className = `fs-char-slot ${isCurrent ? "active-turn" : ""} ${p.isZombie ? "is-zombie" : ""} ${isColl ? "collision" : ""} ${isPlayerLostToMeteor(p) ? "meteor-lost" : ""}`;
+        item.style.setProperty("--fs-col", p.isZombie ? "#4ade80" : ch.color);
+        item.title = `${idx + 1}º: ${p.name} (${ch.name} · Casa ${p.position}) — Clique para ver ficha/habilidades`;
+        item.innerHTML = `
+          <div class="fs-char-avatar-wrap">
+            <img src="${ch.avatar || ch.art}" alt="${ch.name}" class="fs-char-avatar" />
+            <span class="fs-turn-num">${idx + 1}º</span>
+            ${p.isZombie ? `<span class="fs-zombie-dot" title="Zumbi">🧟</span>` : ""}
+          </div>
+          <span class="fs-char-name">${escapeHtml(p.name.slice(0, 9))}</span>
+          ${
+            uid === "overdrive"
+              ? `<span class="fs-overdrive-count ${isColl ? "warn" : ""}" title="Fichas coletadas no Overdrive">💾${nPieces}/2${
+                  nPieces > 0 ? `<button type="button" class="fs-mini-resort" data-pid="${p.id}" title="Re-sortear fichas de ${escapeHtml(p.name)}">🎲</button>` : ""
+                }</span>`
+              : ""
+          }
+        `;
+        item.addEventListener("click", (ev) => {
+          const resortBtn = ev.target.closest(".fs-mini-resort");
+          if (resortBtn) {
+            ev.stopPropagation();
+            if (confirm(`Re-sortear as ${nPieces} ficha(s) de ${p.name} de volta na trilha?`)) {
+              sendCommand("table.resortPieces", { playerId: p.id });
+            }
+            return;
+          }
+          openUseAbilityModal(p);
+        });
+        turnWrap.appendChild(item);
+      });
+    }
+
+    // 2. Dados + Controles de Rolagem
+    const btn1D = document.getElementById("fsBtn1D");
+    const btn2D = document.getElementById("fsBtn2D");
+    if (btn1D) btn1D.classList.toggle("active", t.diceCount !== 2);
+    if (btn2D) btn2D.classList.toggle("active", t.diceCount === 2);
+
+    const [d1, d2] = t.diceValues || [1, 6];
+    const rollVal = document.getElementById("fsRollValue");
+    if (rollVal) rollVal.textContent = t.diceCount === 2 ? `${d1} | ${d2}` : `${d1}`;
+
+    const plusOne = document.getElementById("fsPlusOne");
+    if (plusOne) plusOne.classList.toggle("hidden", !(uid === "ablon-13" && (t.meteorPosition || 0) >= 3));
+
+    const evBtn = document.getElementById("fsBtnEvent");
+    if (evBtn) {
+      const rupOff = rupturesDisabledByMeteor();
+      evBtn.disabled = rupOff;
+      evBtn.classList.toggle("rupture-btn-disabled", rupOff);
+      evBtn.title = rupOff ? "Pontos de Ruptura (?) desativados na Rodada 7+ do Ablon-13" : "Ativar Ponto de Ruptura (2D6)";
+    }
+
+    const duelBtn = document.getElementById("fsBtnDuel");
+    if (duelBtn) duelBtn.classList.toggle("hidden", uid !== "elisia");
+
+    const catBtn = document.getElementById("fsBtnCataclysm");
+    if (catBtn) {
+      const isGaia = uid === "ira-de-gaia";
+      catBtn.classList.toggle("hidden", !isGaia);
+      catBtn.classList.toggle("pending", Boolean(isGaia && t.cataclysmPending));
+      catBtn.textContent = t.activeCataclysm ? t.activeCataclysm.icon : "🌪️";
+      catBtn.title = t.activeCataclysm
+        ? `Cataclisma: ${t.activeCataclysm.title} — ${t.activeCataclysm.effect} (Clique para rolar)`
+        : "Rolar Dado do Cataclisma (Ira de Gaia)";
+    }
+
+    // Chips de jogadores locais (mesmo PC)
+    const localWrap = document.getElementById("fsLocalChips");
+    if (localWrap) {
+      const locals = localPlayers();
+      if (locals.length < 2) {
+        localWrap.classList.add("hidden");
+      } else {
+        const acting = actingPlayer();
+        localWrap.classList.remove("hidden");
+        localWrap.innerHTML = locals
+          .map((p) => {
+            const ch = CHARACTERS.find((c) => c.id === p.charId);
+            const isAct = acting && acting.id === p.id;
+            return `<button type="button" class="lp-chip ${isAct ? "acting" : ""}" data-pid="${p.id}" style="--lp-col:${ch ? ch.color : "#38bdf8"}">${escapeHtml(p.name.slice(0, 8))}</button>`;
+          })
+          .join("");
+        localWrap.querySelectorAll(".lp-chip").forEach((b) =>
+          b.addEventListener("click", () => {
+            app.actingAsId = b.dataset.pid;
+            renderLocalPlayersBar();
+            renderFullscreenDock();
+          })
+        );
+      }
+    }
+
+    // 3. Barra do Ablon-13 (Coleta de Peças + Meteoro)
+    const ablonBar = document.getElementById("fsAblonBar");
+    if (ablonBar) {
+      if (uid !== "ablon-13") {
+        ablonBar.classList.add("hidden");
+      } else {
+        const chosen = app.room.players.filter((p) => p.hasChosenChar);
+        const held = chosen.reduce((s, p) => s + (p.pieces || 0), 0);
+        const missing = Math.max(0, 6 - held);
+        const m = t.meteorPosition || 0;
+        const dots = Array.from({ length: 6 }, (_, i) => `<span class="ph-dot ${i < held ? "on" : ""}">⚙️</span>`).join("");
+        ablonBar.classList.remove("hidden");
+        ablonBar.innerHTML = `
+          <span class="fs-ablon-meteor">☄️ <b>${m}/12</b>
+            <button type="button" class="fs-step-btn" data-m="-1">−</button>
+            <button type="button" class="fs-step-btn" data-m="1">+</button>
+          </span>
+          <span class="fs-sep-sm"></span>
+          <span class="ph-dots">${dots}</span>
+          <span class="fs-ablon-txt">${missing === 0 ? "✅ 6/6" : `Faltam <b>${missing}</b>`}</span>
+        `;
+        ablonBar.querySelectorAll(".fs-step-btn").forEach((b) =>
+          b.addEventListener("click", () => sendCommand("table.setMeteor", { position: m + Number(b.dataset.m) }))
+        );
+      }
+    }
+
+    // 4. Log de rolagens dos dados
+    const rollsLog = document.getElementById("fsRollsLog");
+    if (rollsLog) {
+      const withRoll = app.room.players.filter((p) => p.hasChosenChar && p.lastRoll);
+      if (!withRoll.length) {
+        rollsLog.classList.add("hidden");
+      } else {
+        rollsLog.classList.remove("hidden");
+        rollsLog.innerHTML =
+          `<span class="fs-log-kicker">🎲</span>` +
+          withRoll
+            .map((p) => {
+              const lr = p.lastRoll;
+              const val = lr.count === 2 ? `${lr.d1} | ${lr.d2}` : `${lr.d1 ?? lr.sum}`;
+              const isLatest = t.lastDiceRollerId === p.id;
+              return `<span class="fs-roll-chip ${isLatest ? "latest" : ""}" style="border-color:${p.color}">${escapeHtml(p.name.slice(0, 9))}: <b>${val}</b></span>`;
+            })
+            .join("");
+      }
+    }
+
+    // 5. Log do Último Evento Nexus
+    const lastEvEl = document.getElementById("fsLastEvent");
+    if (lastEvEl) {
+      const res = t.lastEventResult;
+      if (!res) {
+        lastEvEl.classList.add("hidden");
+      } else {
+        const evUid = res.universeId || uid;
+        const table = EVENTS_BY_UNIVERSE[evUid] || EVENTS_BY_UNIVERSE["o-alerta"] || {};
+        const ev = table[res.sum] || { title: `Evento #${res.sum}`, effect: "" };
+        lastEvEl.classList.remove("hidden");
+        lastEvEl.innerHTML = `<span class="event-sum-pill">⚡ ${res.sum}</span> <strong>${escapeHtml(ev.title)}:</strong> <span class="fs-ev-desc">${escapeHtml(ev.effect)}</span>`;
+      }
+    }
+
+    // 6. Sincroniza texto do botão de trava no menu de configurações
+    const fsCamLock = document.getElementById("fsMenuCamLock");
+    const fsCamTools = document.getElementById("fsMenuCamTools");
+    if (fsCamLock) fsCamLock.textContent = app.cam.movable ? "✋ Tabuleiro Móvel (clique p/ travar)" : "🔒 Tabuleiro Fixo (clique p/ liberar)";
+    if (fsCamTools) fsCamTools.classList.toggle("hidden", !app.cam.movable);
+  }
+
+  function setupExtraUi() {
+    const bu = document.getElementById("btnChangeUniverse");
+    if (bu) bu.addEventListener("click", openUniversePicker);
+    const bd = document.getElementById("btnStartDuel");
+    if (bd) bd.addEventListener("click", openDuelPicker);
+
+    const btnFs = document.getElementById("btnFullscreenMode");
+    if (btnFs) btnFs.addEventListener("click", () => setFullscreenBoardMode(!app.fullscreenBoard));
+
+    // ===== MODO HORIZON: Toggles e Controles =====
+    const bindHzToggle = (id) => {
+      const b = document.getElementById(id);
+      if (b) b.addEventListener("click", () => setHorizonMode(!app.horizonMode));
+    };
+    bindHzToggle("btnToggleHorizonEntry");
+    bindHzToggle("btnToggleHorizonLobby");
+    bindHzToggle("btnHorizonMode");
+
+    const fsHzBtn = document.getElementById("fsMenuHorizonMode");
+    if (fsHzBtn) {
+      fsHzBtn.addEventListener("click", () => {
+        const sm = document.getElementById("fsSettingsMenu");
+        if (sm) sm.classList.add("hidden");
+        setHorizonMode(true);
+      });
+    }
+
+    const bindHz = (id, fn) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("click", fn);
+    };
+    bindHz("hzBtnRules", openUniverseInfoModal);
+    bindHz("hzBtnShowBoard", () => setHorizonMode(false));
+    bindHz("hzBtnLeave", () => {
+      if (!confirm("Sair do controle desta partida neste aparelho? (A sala continuará aberta na TV/PC.)")) return;
+      app.roomCode = "";
+      app.token = "";
+      app.missionIntroPlayedForRoom = null;
+      if (els.gameView) els.gameView.classList.remove("horizon-mode", "fullscreen-board-mode");
+      updateUrlWithRoom("");
+      switchView("entry");
+      showEntryStep(3);
+    });
+    bindHz("hzBtn1D", () => sendCommand("table.setDiceCount", { count: 1 }));
+    bindHz("hzBtn2D", () => sendCommand("table.setDiceCount", { count: 2 }));
+    bindHz("hzBtnRollMain", () => sendCommand("table.rollMoveDice", rollPayload()));
+    bindHz("hzRuptureCalloutBtn", async () => {
+      await sendCommand("table.activateRupturePoint", {});
+      openRuptureModal();
+    });
+    bindHz("hzBtnEvent", async () => {
+      await sendCommand("table.activateRupturePoint", {});
+      openRuptureModal();
+    });
+    bindHz("hzBtnEventsTable", openEventsTableModal);
+    bindHz("hzBtnDuel", openDuelPicker);
+    bindHz("hzBtnCataclysm", () => sendCommand("table.rollCataclysm", {}));
+    bindHz("hzBtnResortPieces", () => {
+      const me = actingPlayer() || (app.room && app.room.players.find((p) => p.id === app.youId));
+      if (!me || !me.pieces) return;
+      if (confirm(`Re-sortear suas ${me.pieces} ficha(s) de volta no tabuleiro?`)) {
+        sendCommand("table.resortPieces", { playerId: me.id });
+      }
+    });
+    bindHz("hzBtnNextTurn", () => sendCommand("table.nextTurn", {}));
+
+    document.querySelectorAll("[data-hz-delta]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const delta = Number(btn.getAttribute("data-hz-delta")) || 0;
+        const me = actingPlayer() || (app.room && app.room.players.find((p) => p.id === app.youId));
+        if (me && delta !== 0) {
+          sendCommand("table.movePlayer", { playerId: me.id, delta });
+        }
+      });
+    });
+
+    const hzGotoForm = document.getElementById("hzGotoTileForm");
+    if (hzGotoForm) {
+      hzGotoForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const inp = document.getElementById("hzInpGotoTile");
+        if (!inp || inp.value === "") return;
+        const tileId = Math.max(0, Math.min(80, Math.round(Number(inp.value))));
+        if (Number.isNaN(tileId)) return;
+        const me = actingPlayer() || (app.room && app.room.players.find((p) => p.id === app.youId));
+        if (me) {
+          sendCommand("table.movePlayer", { playerId: me.id, tileId });
+          inp.value = "";
+          inp.blur();
+        }
+      });
+    }
+
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement && app.fullscreenBoard && !isMobileViewport()) {
+        setFullscreenBoardMode(false, true);
+      }
+    });
+
+    const bind = (id, fn) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("click", fn);
+    };
+    bind("fsBtnRules", openUniverseInfoModal);
+    bind("fsBtnSwapUniverse", openUniversePicker);
+    bind("fsBtnCollapseSidebar", () => setFsSidebarCollapsed(true));
+    bind("fsBtnExpandSidebar", () => setFsSidebarCollapsed(false));
+    bind("fsBtnNextTurn", () => sendCommand("table.nextTurn", {}));
+    bind("fsBtn1D", () => sendCommand("table.setDiceCount", { count: 1 }));
+    bind("fsBtn2D", () => sendCommand("table.setDiceCount", { count: 2 }));
+    bind("fsBtnRollDice", () => sendCommand("table.rollMoveDice", rollPayload()));
+    bind("fsBtnEvent", async () => {
+      await sendCommand("table.activateRupturePoint", {});
+      openRuptureModal();
+    });
+    bind("fsBtnMyHeroQuick", () => {
+      const target =
+        actingPlayer() ||
+        (app.room && app.room.players.find((pl) => pl.id === app.youId)) ||
+        (app.room && app.room.players[0]);
+      if (target) openUseAbilityModal(target);
+    });
+    bind("fsBtnQuickCenter", () => {
+      resetCameraHome();
+      updateDepth();
+    });
+    bind("fsBtnDuel", openDuelPicker);
+    bind("fsBtnCataclysm", () => sendCommand("table.rollCataclysm", {}));
+
+    const settingsMenu = document.getElementById("fsSettingsMenu");
+    bind("fsBtnSettings", (ev) => {
+      ev.stopPropagation();
+      if (settingsMenu) settingsMenu.classList.toggle("hidden");
+    });
+    document.addEventListener("click", (ev) => {
+      if (
+        settingsMenu &&
+        !settingsMenu.classList.contains("hidden") &&
+        !ev.target.closest(".fs-settings-wrap, #fsSettingsMenu")
+      ) {
+        settingsMenu.classList.add("hidden");
+      }
+    });
+
+    const closeMenuAnd = (fn) => () => {
+      if (settingsMenu) settingsMenu.classList.add("hidden");
+      fn();
+    };
+    bind("fsMenuMyAbilities", closeMenuAnd(() => {
+      const target =
+        actingPlayer() ||
+        (app.room && app.room.players.find((pl) => pl.id === app.youId)) ||
+        (app.room && app.room.players[0]);
+      if (target) openUseAbilityModal(target);
+    }));
+    bind("fsMenuBrowserFs", closeMenuAnd(requestNativeFullscreen));
+    bind("fsMenuCopyCode", closeMenuAnd(() => copyRoomCodeOnly()));
+    bind("fsMenuRoomBox", closeMenuAnd(() => copyRoomCodeOnly()));
+    bind("fsMenuCopyLink", closeMenuAnd(copyRoomInviteLink));
+    bind("fsMenuCamLock", () => {
+      const lockBtn = document.getElementById("btnCamLock");
+      if (lockBtn) lockBtn.click();
+      renderFullscreenDock();
+    });
+    bind("fsCamOut", () => {
+      if (app.cam.movable) zoomCamera(1 / 1.15);
+    });
+    bind("fsCamIn", () => {
+      if (app.cam.movable) zoomCamera(1.15);
+    });
+    bind("fsCamReset", resetCameraHome);
+    bind("fsMenuEventsTable", closeMenuAnd(openEventsTableModal));
+    bind("fsMenuLobby", closeMenuAnd(() => {
+      setFullscreenBoardMode(false);
+      app.manualLobbyVisit = true;
+      switchView("lobby");
+      renderLobbyView();
+    }));
+    bind("fsMenuReset", closeMenuAnd(() => {
+      if (confirm("Reiniciar a partida? Todos os jogadores voltarão para a casa INÍCIO.")) {
+        sendCommand("table.resetMatch", {});
+      }
+    }));
+    bind("fsMenuCloseSession", closeMenuAnd(() => {
+      setFullscreenBoardMode(false);
+      requestCloseRoomSession();
+    }));
+    bind("fsMenuExitFullscreen", () => setFullscreenBoardMode(false));
+  }
+
+  function canControlPlayer(p) {
+    if (!p || !app.youId) return false;
+    return p.id === app.youId || p.ownerId === app.youId;
+  }
+
+  /* ===== Vários jogadores no MESMO computador (hot-seat) ===== */
+  function localPlayers() {
+    return app.room ? app.room.players.filter((p) => p.hasChosenChar && canControlPlayer(p)) : [];
+  }
+
+  function actingPlayer() {
+    const locals = localPlayers();
+    if (!locals.length || !app.table) return null;
+    const active = app.room.players[app.table.activePlayerIndex];
+    // Quando o turno muda para alguém deste computador, os dados passam a rolar como essa pessoa
+    if (app.lastActiveIdx !== app.table.activePlayerIndex) {
+      app.lastActiveIdx = app.table.activePlayerIndex;
+      if (active && locals.some((p) => p.id === active.id)) app.actingAsId = active.id;
+    }
+    if (!locals.some((p) => p.id === app.actingAsId)) {
+      app.actingAsId = active && locals.some((p) => p.id === active.id) ? active.id : locals[0].id;
+    }
+    return locals.find((p) => p.id === app.actingAsId) || locals[0];
+  }
+
+  function rollPayload() {
+    const a = actingPlayer();
+    return a ? { asPlayerId: a.id } : {};
+  }
+
+  function renderLocalPlayersBar() {
+    const bar = document.getElementById("localPlayersBar");
+    if (!bar || !app.room || !app.table) return;
+    const locals = localPlayers();
+    if (locals.length < 2) {
+      bar.classList.add("hidden");
+      return;
+    }
+    const acting = actingPlayer();
+    const activeP = app.room.players[app.table.activePlayerIndex];
+    bar.classList.remove("hidden");
+    bar.innerHTML =
+      `<span class="lp-title">Rolando como:</span>` +
+      locals
+        .map((p) => {
+          const ch = CHARACTERS.find((c) => c.id === p.charId);
+          const isAct = acting && acting.id === p.id;
+          const isTurn = activeP && activeP.id === p.id;
+          return `<button type="button" class="lp-chip ${isAct ? "acting" : ""} ${isTurn ? "turn" : ""}" data-pid="${p.id}" style="--lp-col:${ch ? ch.color : "#38bdf8"}">${escapeHtml(p.name)}${isTurn ? " 🎯" : ""}</button>`;
+        })
+        .join("");
+    bar.querySelectorAll(".lp-chip").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        app.actingAsId = btn.dataset.pid;
+        renderLocalPlayersBar();
+      })
+    );
+  }
+
+  function applyServerPayload(payload, forceRender = false) {
+    if (!payload || !payload.room) return;
+    const isNewRevision = payload.revision > app.revision || forceRender;
+
+    if (typeof payload.spectator === "boolean") app.spectator = payload.spectator;
+    app.spectatorCount = payload.spectatorCount || 0;
+    app.youId = payload.youId || app.youId;
+    app.isHost = Boolean(payload.isHost);
+    updateSpectatorBanner();
+    app.networkInfo = payload.networkInfo || app.networkInfo;
+    app.room = payload.room;
+    app.table = payload.table || app.table;
+
+    if (!isNewRevision) {
+      if (app.view === "lobby") renderLobbyPlayers();
+      return;
+    }
+
+    const isInitialJoin = app.revision === -1;
+    app.revision = payload.revision;
+    if (isInitialJoin && app.table) {
+      app.lastAnimatedEventSeqSeen = app.table.lastEventRollSeq || app.table.lastEventResult?.seq || 0;
+      app.lastRupturePromptSeqSeen = app.table.pendingRupturePrompt?.seq || 0;
+      const initTrans = app.table.lastUniverseTransition;
+      // Se entrou/deu F5 enquanto ainda aguarda confirmação de universo, deixa sincronizar o painel de confirmação
+      app.lastUniverseTransitionSeqSeen =
+        initTrans && initTrans.requiresConfirmation && !initTrans.allConfirmed ? initTrans.seq - 1 : initTrans?.seq || 0;
+      app.musicRevealedTransitionSeq = initTrans?.seq || 0;
+      if (initTrans && initTrans.requiresConfirmation && !initTrans.allConfirmed) {
+        app.hexAnimatedSeq = initTrans.seq;
+      }
+      app.lastQuakeAnimSeqSeen = app.table.lastQuakeAnim?.seq || 0;
+      app.lastRuptureAlertSeqSeen = app.table.activeRuptureAlert?.seq || 0;
+      app.lastFinalIncursionRollSeqSeen = app.table.finalIncursionPrompt?.rolledSeq || 0;
+      if (app.table.finalIncursionPrompt?.status === "rolled") {
+        app.dismissedIncursionSeq = app.table.finalIncursionPrompt.seq;
+      }
+    }
+    const me = app.room.players.find((p) => p.id === app.youId);
+
+    checkSfx(isInitialJoin);
+    // Só leva automaticamente para a mesa quando a sala muda de 'lobby' para 'started' (ou se o jogador ainda não tinha aberto o lobby para trocar de personagem)
+    if (app.room.status === "started" && app.view === "lobby" && me && me.hasChosenChar && !app.manualLobbyVisit) {
+      switchView("game");
+    }
+
+    renderLobbyView();
+    renderGameView();
+  }
+
+  /* ==========================================================================
+     7. SALAS SALVAS E CONEXÃO
+     ========================================================================== */
+  async function pruneStaleSavedRooms() {
+    try {
+      const all = readIdentities();
+      const codes = Object.keys(all);
+      if (!codes.length) return;
+      const maxAgeMs = 7 * 24 * 60 * 60 * 1000; // Mantém identidades salvas por até 7 dias (evita apagar salas privadas ou em oscilação de rede)
+      const now = Date.now();
+      let changed = false;
+      for (const code of codes) {
+        const entry = all[code];
+        if (!entry || !entry.token || (entry.updatedAt && now - entry.updatedAt > maxAgeMs)) {
+          delete all[code];
+          changed = true;
+        }
+      }
+      if (changed) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+        renderSavedRoomsList();
+      }
+    } catch {}
+  }
+
+  function renderSavedRoomsList() {
+    if (!els.savedRoomsList || !els.savedRoomsWrap) return;
+    const all = Object.entries(readIdentities())
+      .filter(([code, id]) => /^[A-F0-9]{6,12}$/.test(code) && id && id.token)
+      .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+
+    if (!all.length) {
+      els.savedRoomsWrap.classList.add("hidden");
+      return;
+    }
+
+    els.savedRoomsWrap.classList.remove("hidden");
+    els.savedRoomsList.innerHTML = "";
+
+    for (const [savedCode, identity] of all.slice(0, 4)) {
+      const row = document.createElement("div");
+      row.className = "saved-room-row";
+      row.innerHTML = `
+        <span>Sala <strong>${savedCode}</strong> (${escapeHtml(identity.name || "Jogador")})${identity.spectator ? " 👁" : ""}</span>
+        <button type="button" class="btn-ghost btn-xs">Entrar</button>
+      `;
+      row.querySelector("button").addEventListener("click", () => {
+        connectToExistingRoom(savedCode, app.nickname || identity.name, Boolean(identity.spectator));
+      });
+      els.savedRoomsList.appendChild(row);
+    }
+  }
+
+  async function createNewRoom() {
+    try {
+      setFeedback("Abrindo nova sala...", false);
+      const nick = app.nickname || els.inpNickname.value.trim() || "Jogador";
+      const result = await apiRequest("/api/rooms", {
+        method: "POST",
+        data: { nickname: nick, roomName: `Sala de ${nick}`, visibility: "open" },
+      });
+
+      app.roomCode = result.code;
+      app.token = result.token;
+      app.revision = -1;
+
+      setRoomIdentity(result.code, {
+        token: result.token,
+        playerId: result.playerId,
+        name: nick,
+        roomName: result.room.roomName,
+      });
+
+      setFeedback("");
+      updateUrlWithRoom(result.code);
+      applyServerPayload(result, true);
+      switchView("lobby");
+    } catch (err) {
+      setFeedback(err.message || "Erro ao criar sala.", true);
+    }
+  }
+
+  function updateSpectatorBanner() {
+    document.body.classList.toggle("spectator-mode", Boolean(app.spectator));
+    let b = document.getElementById("spectatorBanner");
+    if (!app.spectator || app.view === "entry") {
+      if (b) b.remove();
+      return;
+    }
+    if (!b) {
+      b = document.createElement("div");
+      b.id = "spectatorBanner";
+      b.className = "spectator-banner";
+      document.body.appendChild(b);
+    }
+    b.innerHTML = `👁 <strong>MODO ESPECTADOR</strong> · somente assistindo <button type="button" id="btnLeaveSpectator">Sair</button>`;
+    const btn = document.getElementById("btnLeaveSpectator");
+    if (btn) btn.onclick = () => {
+      const code = app.roomCode;
+      closeRoomEventStream();
+      if (code) removeRoomIdentity(code);
+      app.spectator = false;
+      app.roomCode = "";
+      app.token = "";
+      app.room = null;
+      app.table = null;
+      app.youId = null;
+      updateUrlWithRoom("");
+      updateSpectatorBanner();
+      switchView("entry");
+      showEntryStep(3);
+    };
+  }
+
+  async function connectToExistingRoom(rawCode, nickname, asSpectator = false) {
+    const code = parseRoomCodeFromInput(rawCode);
+    if (!code || code.length < 6) {
+      setFeedback("Informe um código ou link de sala válido.", true);
+      return;
+    }
+
+    try {
+      setFeedback(`Entrando na sala ${code}...`, false);
+      const saved = getRoomIdentity(code);
+      const finalNick = (nickname || app.nickname || saved?.name || localStorage.getItem(NICKNAME_KEY) || "Jogador").trim();
+      app.nickname = finalNick;
+      localStorage.setItem(NICKNAME_KEY, finalNick);
+
+      const wantSpectator = Boolean(asSpectator || (saved && saved.spectator));
+      const result = await apiRequest(`/api/rooms/${code}/join`, {
+        method: "POST",
+        token: saved?.token || "",
+        data: {
+          nickname: finalNick,
+          playerId: wantSpectator ? undefined : saved?.playerId || undefined,
+          spectator: wantSpectator || undefined,
+        },
+      });
+      app.spectator = Boolean(result.spectator);
+      if (app.spectator) app.youId = null;
+
+      app.roomCode = result.code;
+      app.token = result.token;
+      app.revision = -1;
+
+      setRoomIdentity(result.code, {
+        token: result.token,
+        playerId: result.playerId,
+        name: finalNick,
+        roomName: result.room.roomName,
+        spectator: app.spectator || undefined,
+      });
+
+      setFeedback("");
+      updateUrlWithRoom(result.code);
+      const me = result.room?.players?.find((p) => p.id === result.youId);
+      // Se o convidado entrou numa partida já em andamento mas ainda não escolheu personagem, fica no Lobby até clicar em "Entrar na Partida"!
+      const shouldGoToGame = app.spectator ? true : result.room.status === "started" && me && me.hasChosenChar;
+      app.manualLobbyVisit = !app.spectator && result.room.status === "started" && (!me || !me.hasChosenChar);
+      applyServerPayload(result, true);
+      switchView(shouldGoToGame ? "game" : "lobby");
+    } catch (err) {
+      setFeedback(err.message || "Não foi possível entrar na sala.", true);
+    }
+  }
+
+  /* ==========================================================================
+     8. LOBBY (PERSONAGENS EXCLUSIVOS + HABILIDADES EM TEXTO LIMPO)
+     ========================================================================== */
+  function renderLobbyView() {
+    if (!app.room) return;
+    if (els.lobbyInviteCode) els.lobbyInviteCode.textContent = app.room.code;
+    if (els.lobbyPlayerCount) els.lobbyPlayerCount.textContent = String(app.room.players.length);
+
+    const isStarted = app.room.status === "started";
+    const isRandomChars = app.room.characterMode === "random";
+
+    const me = app.room.players.find((p) => p.id === app.youId);
+    if (me && me.charId) {
+      app.inspectedCharId = me.charId;
+    } else if (!app.inspectedCharId) {
+      const firstFree = CHARACTERS.find((c) => !app.room.players.some((p) => p.charId === c.id)) || CHARACTERS[0];
+      app.inspectedCharId = firstFree.id;
+    }
+
+    // Ordem agora é sorteada automaticamente ao iniciar a partida
+    if (els.btnShuffleTurnOrder) {
+      els.btnShuffleTurnOrder.classList.add("hidden");
+    }
+
+    // Seletor de Modo de Personagens (Escolha Livre vs Sem Escolha / Sorteio)
+    if (els.btnModeChooseChar) {
+      els.btnModeChooseChar.classList.toggle("active", !isRandomChars);
+    }
+    if (els.btnModeRandomChar) {
+      els.btnModeRandomChar.classList.toggle("active", isRandomChars);
+    }
+    if (els.lobbyCharModeControls) {
+      els.lobbyCharModeControls.classList.toggle("hidden", !app.isHost || isStarted);
+    }
+    if (els.lobbyCharModeGuestBadge) {
+      els.lobbyCharModeGuestBadge.classList.toggle("hidden", app.isHost && !isStarted);
+      els.lobbyCharModeGuestBadge.textContent = isRandomChars
+        ? "🎲 Sem Escolha (Personagens Sorteados)"
+        : "🎭 Jogadores Escolhem Personagens";
+    }
+    if (els.lobbyCharModeDesc) {
+      els.lobbyCharModeDesc.textContent = isRandomChars
+        ? "Ninguém escolhe personagem · Agentes e ordem dos turnos serão sorteados ao iniciar!"
+        : "Cada jogador escolhe seu personagem · Ordem dos turnos sorteada ao iniciar a partida!";
+    }
+
+    const hideCharPicker = isRandomChars && !isStarted;
+    if (els.lobbyRandomModeBanner) {
+      els.lobbyRandomModeBanner.classList.toggle("hidden", !hideCharPicker);
+    }
+    if (els.lobbyDetailCard) {
+      els.lobbyDetailCard.classList.toggle("hidden", hideCharPicker);
+    }
+    if (els.lobbyListCard) {
+      els.lobbyListCard.classList.toggle("hidden", hideCharPicker);
+    }
+
+    const totalPlayers = app.room.players.length;
+    const readyCount = app.room.players.filter((p) => (isRandomChars || p.hasChosenChar) && p.ready).length;
+    const everyoneReady = totalPlayers > 0 && readyCount === totalPlayers;
+
+    const myControlled = app.room.players.filter((p) => canControlPlayer(p));
+    const myCanReady = myControlled.length > 0 && (isRandomChars || myControlled.every((p) => p.hasChosenChar));
+    const myAllReady = myCanReady && myControlled.every((p) => p.ready);
+
+    if (els.btnLobbyStartPlaytest) {
+      els.btnLobbyStartPlaytest.classList.add("hidden");
+    }
+
+    if (isStarted) {
+      if (els.btnLobbyReady) els.btnLobbyReady.classList.add("hidden");
+      if (els.lobbyGuestWaitNotice) els.lobbyGuestWaitNotice.classList.add("hidden");
+      if (els.btnLobbyStartSimulator) {
+        els.btnLobbyStartSimulator.classList.remove("hidden");
+        els.btnLobbyStartSimulator.disabled = !myCanReady;
+        els.btnLobbyStartSimulator.textContent = myCanReady
+          ? "▶ Entrar na Partida em Andamento"
+          : "👆 Escolha um Personagem para Entrar";
+      }
+    } else {
+      // Sala no Lobby: todos marcam "Pronto" e SOMENTE o Host pode clicar em "Iniciar Partida" quando todos estiverem prontos!
+      if (els.btnLobbyReady) {
+        els.btnLobbyReady.classList.remove("hidden");
+        els.btnLobbyReady.disabled = !myCanReady;
+        els.btnLobbyReady.classList.toggle("is-ready", myAllReady);
+        els.btnLobbyReady.classList.toggle("can-ready", myCanReady && !myAllReady);
+        els.btnLobbyReady.textContent = !myCanReady
+          ? "👆 Escolha seu Personagem p/ dar Pronto"
+          : myAllReady
+            ? "✓ Pronto! (Clique se quiser cancelar)"
+            : "✅ Pronto!";
+      }
+
+      if (app.isHost) {
+        if (els.lobbyGuestWaitNotice) els.lobbyGuestWaitNotice.classList.add("hidden");
+        if (els.btnLobbyStartSimulator) {
+          els.btnLobbyStartSimulator.classList.remove("hidden");
+          els.btnLobbyStartSimulator.disabled = !everyoneReady;
+          els.btnLobbyStartSimulator.textContent = everyoneReady
+            ? `🚀 Iniciar Partida (${readyCount}/${totalPlayers} Prontos!)`
+            : `🔒 Iniciar Partida (Prontos: ${readyCount}/${totalPlayers})`;
+        }
+      } else {
+        if (els.btnLobbyStartSimulator) els.btnLobbyStartSimulator.classList.add("hidden");
+        if (els.lobbyGuestWaitNotice) {
+          els.lobbyGuestWaitNotice.classList.remove("hidden");
+          els.lobbyGuestWaitNotice.textContent = everyoneReady
+            ? `✨ Todos prontos (${readyCount}/${totalPlayers})! Aguardando o anfitrião iniciar a partida...`
+            : `⏳ Prontos: ${readyCount}/${totalPlayers} · O anfitrião iniciará quando todos estiverem prontos.`;
+        }
+      }
+    }
+
+    renderLobbyPlayers();
+    if (!hideCharPicker) {
+      renderLobbyCharacterPicker();
+      renderLobbyCharacterDetail(app.inspectedCharId);
+    }
+  }
+
+  function renderLobbyPlayers() {
+    if (!els.lobbyPlayersList || !app.room) return;
+    els.lobbyPlayersList.innerHTML = "";
+    const isStarted = app.room.status === "started";
+    const isRandomChars = app.room.characterMode === "random";
+
+    app.room.players.forEach((p, idx) => {
+      const ch = p.charId ? CHARACTERS.find((c) => c.id === p.charId) : null;
+      const isMe = p.id === app.youId;
+      const li = document.createElement("li");
+      li.className = "lobby-player-item";
+      const isTarget =
+        !isRandomChars &&
+        lobbyTargetPlayer() &&
+        lobbyTargetPlayer().id === p.id &&
+        app.room.players.filter((x) => canControlPlayer(x)).length > 1;
+      if (isTarget) li.classList.add("targeting");
+      if (!isRandomChars && canControlPlayer(p)) {
+        li.classList.add("local-controllable");
+        li.addEventListener("click", (ev) => {
+          if (ev.target.closest("button")) return;
+          app.lobbyTargetId = p.id;
+          renderLobbyPlayers();
+          renderLobbyCharacterPicker();
+        });
+      }
+      li.style.borderLeftColor = ch ? ch.color : isRandomChars ? "#38bdf8" : "#64748b";
+
+      const canShowReadyState = isRandomChars || Boolean(ch);
+      const readyBadgeHtml = !isStarted
+        ? p.ready && canShowReadyState
+          ? `<span class="lobby-ready-pill ready">✓ PRONTO</span>`
+          : canShowReadyState
+            ? `<span class="lobby-ready-pill waiting">⏳ Não pronto</span>`
+            : ""
+        : "";
+
+      li.innerHTML = `
+        <div class="lobby-player-left">
+          <span class="lobby-turn-order-badge" title="${isStarted ? "Ordem de Turno Sorteada" : "Ordem será sorteada ao iniciar"}">${isStarted ? `${idx + 1}º` : "🎲"}</span>
+          ${
+            ch
+              ? `<img src="${ch.art || ch.avatar}" alt="${ch.name}" class="lobby-player-avatar" style="border-color:${ch.color}" />`
+              : `<div class="lobby-player-avatar" style="display:flex;align-items:center;justify-content:center;background:#1e293b;border-color:${isRandomChars ? "#38bdf8" : "#64748b"};font-weight:700;color:#94a3b8">${isRandomChars ? "🎲" : "?"}</div>`
+          }
+          <div class="lobby-player-meta">
+            <div class="lobby-player-name-row">
+              <strong class="lobby-player-name-txt">${escapeHtml(p.name)}</strong>
+              ${p.isHost ? `<span class="host-badge-pill" title="Anfitrião da Sala">👑 Host</span>` : ""}
+              ${isMe ? `<span class="you-badge-pill">Você</span>` : ""}
+              ${readyBadgeHtml}
+            </div>
+            <div style="font-size:0.82rem;color:var(--text-muted)">
+              ${
+                ch
+                  ? `<strong style="color:${ch.color}">${ch.name}</strong> · ${ch.colorName}`
+                  : isRandomChars
+                    ? `<span style="color:#38bdf8">🎲 Personagem sorteado ao iniciar</span>`
+                    : `<span style="color:#facc15">Escolhendo personagem...</span>`
+              }
+            </div>
+          </div>
+        </div>
+        <div class="lobby-player-actions" style="display:flex;align-items:center;gap:4px">
+          ${ch ? `<button type="button" class="btn-ghost btn-xs btn-view-abilities">Ficha</button>` : ""}
+          ${
+            app.isHost && !p.isHost
+              ? `<button type="button" class="btn-ghost btn-xs btn-kick" title="Remover jogador">✕</button>`
+              : ""
+          }
+        </div>
+      `;
+
+      const viewBtn = li.querySelector(".btn-view-abilities");
+      if (viewBtn && ch) {
+        viewBtn.addEventListener("click", () => openCardPreview(ch.id));
+      }
+      const kickBtn = li.querySelector(".btn-kick");
+      if (kickBtn) {
+        kickBtn.addEventListener("click", () => sendCommand("lobby.removePlayer", { playerId: p.id }));
+      }
+      els.lobbyPlayersList.appendChild(li);
+    });
+  }
+
+  function lobbyTargetPlayer() {
+    if (!app.room) return null;
+    const me = app.room.players.find((p) => p.id === app.youId);
+    const picked = app.room.players.find((p) => p.id === app.lobbyTargetId && canControlPlayer(p));
+    return picked || me || null;
+  }
+
+  function renderLobbyCharacterPicker() {
+    if (!els.lobbyCharactersGrid || !app.room) return;
+    els.lobbyCharactersGrid.innerHTML = "";
+    const me = lobbyTargetPlayer();
+    const localCount = app.room.players.filter((p) => canControlPlayer(p)).length;
+    const hint = document.querySelector(".lobby-list-card .muted-hint");
+    if (hint) {
+      if (localCount > 1 && me) {
+        hint.textContent = `Escolhendo para: ${me.name}. (Clique no nome de outro jogador deste PC, na lista de turnos, para trocar.)`;
+        hint.classList.remove("hidden");
+      } else {
+        hint.textContent = "";
+        hint.classList.add("hidden");
+      }
+    }
+
+    for (const ch of CHARACTERS) {
+      const owner = app.room.players.find((p) => p.charId === ch.id);
+      const isMine = Boolean(me && me.charId === ch.id);
+      const isTakenByOther = Boolean(owner && !isMine);
+
+      const card = document.createElement("div");
+      card.className = `lobby-char-row ${isMine ? "selected-by-me" : ""} ${isTakenByOther ? "taken-by-other" : ""}`;
+      card.style.setProperty("--row-col", ch.color);
+      card.innerHTML = `
+        <span class="row-dot" style="background:${ch.color}"></span>
+        <strong style="color:${ch.color}">${ch.name}</strong>
+        <small style="color:${isMine ? "#facc15" : isTakenByOther ? "#f87171" : "#4ade80"}">
+          ${isMine ? "Selecionado" : isTakenByOther ? `Em uso (${escapeHtml(owner.name)})` : "Livre"}
+        </small>
+      `;
+
+      card.addEventListener("click", () => {
+        app.inspectedCharId = ch.id;
+        renderLobbyCharacterDetail(ch.id);
+        if (isTakenByOther || isMine) return;
+        sendCommand("lobby.selectCharacter", { charId: ch.id, playerId: me ? me.id : undefined });
+      });
+
+      els.lobbyCharactersGrid.appendChild(card);
+    }
+  }
+
+  function renderLobbyCharacterDetail(charId) {
+    if (!els.lobbyCharDetail) return;
+    const ch = CHARACTERS.find((c) => c.id === charId) || CHARACTERS[0];
+    if (!ch) return;
+
+    els.lobbyCharDetail.innerHTML = `
+      <img class="lobby-big-art" src="${lobbyArtSrc(ch)}" alt="${ch.name}" style="--glow:${ch.color};border-color:${ch.color}" />
+      <div class="char-detail-texts">
+        <div class="char-detail-title">
+          <span style="color:${ch.color}">${ch.name}</span>
+          <span style="font-size:0.82rem;color:var(--text-muted);font-weight:500">· Cor ${ch.colorName}</span>
+        </div>
+        <div class="char-ability-line" style="border-left-color:${ch.color}">
+          <strong>Habilidade</strong>
+          <span class="usage-badge">${escapeHtml(ch.abilityUsage || "Constante")}</span>
+          <div style="margin-top:3px">${escapeHtml(ch.ability)}</div>
+        </div>
+        <div class="char-ability-line awakening">
+          <strong style="color:var(--gold)">⚡ Despertar Nexus</strong>
+          <span class="usage-badge">${escapeHtml(ch.awakeningUsage || "Constante")}</span>
+          <div style="margin-top:3px">${escapeHtml(ch.awakening)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==========================================================================
+     9. RENDERIZAÇÃO DA MESA DE JOGO
+     ========================================================================== */
+  function renderGameView() {
+    if (!app.room || !app.table) return;
+    const t = app.table;
+
+    // Detecta Abalo Dimensional recém-disparado ANTES de renderStandees para lançar os peões com tremor!
+    if (!t.lastQuakeAnim) {
+      app.lastQuakeAnimSeqSeen = 0;
+    } else if (t.lastQuakeAnim.seq > app.lastQuakeAnimSeqSeen) {
+      app.lastQuakeAnimSeqSeen = t.lastQuakeAnim.seq;
+      app.pendingQuakeLaunch = t.lastQuakeAnim;
+      closeUniverseTransitionModal();
+      playDimensionalQuakeEffect(t.lastQuakeAnim);
+    }
+
+    els.gameView.classList.toggle("playtest-mode", Boolean(t.isPlaytestMode));
+    if (els.lblSwitchMode) {
+      els.lblSwitchMode.textContent = t.isPlaytestMode ? "Modo Virtual" : "Modo Playtest";
+    }
+
+    if (els.tableRoomCodeLabel) {
+      els.tableRoomCodeLabel.textContent = `Sala ${app.room.code}`;
+    }
+    if (els.roundCounterText) {
+      els.roundCounterText.textContent = `Rodada ${t.round || 1}`;
+    }
+
+    if (t.currentThemeId && THEMES[t.currentThemeId]) {
+      const th = THEMES[t.currentThemeId];
+      app.customStyle.bgImage = th.bgImage;
+      app.customStyle.bgOverlayOpacity = th.bgOverlayOpacity;
+      app.customStyle.useSpecialTextures = th.useSpecialTextures;
+      app.customStyle.showTrailLine = th.showTrailLine;
+    }
+
+    if (els.btnToggleDiceCount) {
+      els.btnToggleDiceCount.textContent = t.diceCount === 2 ? "2D" : "1D";
+      els.btnToggleDiceCount.classList.toggle("mode-2d", t.diceCount === 2);
+    }
+    if (els.btnSetDice1) {
+      els.btnSetDice1.classList.toggle("active", t.diceCount !== 2);
+    }
+    if (els.btnSetDice2) {
+      els.btnSetDice2.classList.toggle("active", t.diceCount === 2);
+    }
+    if (els.cubeMoveDie2) {
+      els.cubeMoveDie2.classList.toggle("hidden", t.diceCount !== 2);
+    }
+    if (t.diceRotation) {
+      apply3dCubeRotation(els.cubeMoveDie1, t.diceRotation.d1);
+      apply3dCubeRotation(els.cubeMoveDie2, t.diceRotation.d2);
+    }
+    const [d1, d2] = t.diceValues || [1, 6];
+    renderCataclysm(t);
+    const plusOne = document.getElementById("dicePlusOne");
+    if (plusOne) plusOne.classList.toggle("hidden", !(t.activeUniverseId === "ablon-13" && (t.meteorPosition || 0) >= 3));
+    if (els.btnRollEventTop) {
+      const rupOff = rupturesDisabledByMeteor();
+      const rupAlert = !rupOff && Boolean(t.activeRuptureAlert);
+      els.btnRollEventTop.disabled = rupOff;
+      els.btnRollEventTop.classList.toggle("rupture-btn-disabled", rupOff);
+      els.btnRollEventTop.classList.toggle("rupture-ready-glow", rupAlert);
+      els.btnRollEventTop.title = rupOff
+        ? "Pontos de Ruptura (?) desativados na Rodada 7+ do Ablon-13"
+        : rupAlert
+          ? `⚡ Ponto de Ruptura ativo na Casa ${t.activeRuptureAlert.tileId}! Clique para rolar os Eventos Nexus (2D6)`
+          : "Abrir e rolar Tabela de Eventos Nexus (2D6)";
+      if (els.topEventStatusText) {
+        els.topEventStatusText.textContent = rupOff ? "OFF" : rupAlert ? "ROLAR!" : "2D6";
+      }
+    }
+    const fsEvBtn = document.getElementById("fsBtnEvent");
+    if (fsEvBtn) {
+      fsEvBtn.classList.toggle("rupture-ready-glow", !rupturesDisabledByMeteor() && Boolean(t.activeRuptureAlert));
+    }
+
+    // Mantém a animação de relâmpagos/glitches ativa na casa (?) enquanto o jogador não clicar em Evento (?)
+    syncRuptureTileSurge(t.activeRuptureAlert);
+    if (!t.activeRuptureAlert) {
+      app.lastRuptureAlertSeqSeen = 0;
+    } else if (t.activeRuptureAlert.seq > app.lastRuptureAlertSeqSeen) {
+      app.lastRuptureAlertSeqSeen = t.activeRuptureAlert.seq;
+      const tile = TILES[t.activeRuptureAlert.tileId];
+      if (tile) {
+        const xPx = ((tile.cx + 8) / 1456) * 1440;
+        const yPx = ((tile.cy + 6) / 826) * 810;
+        spawnGlitchBurst(xPx, yPx, "#ec4899");
+        setTimeout(() => spawnGlitchBurst(xPx, yPx, "#00f0ff"), 240);
+      }
+    }
+    renderLocalPlayersBar();
+    renderDuel(t);
+    renderAdrenalineSignal();
+    renderFullscreenDock();
+    renderHorizonPanel();
+    const rollerPrefix = t.lastDiceRollerName ? `${t.lastDiceRollerName} tirou: ` : "Resultado: ";
+    if (els.diceSummaryText && els.diceSumValue) {
+      if (t.diceCount === 1) {
+        els.diceSummaryText.textContent = "ÚLTIMA ROLAGEM (1D6)";
+        els.diceSumValue.textContent = `${rollerPrefix}🎲 ${d1}`;
+      } else {
+        els.diceSummaryText.textContent = "ÚLTIMA ROLAGEM (2D6 · ESCOLHA UM)";
+        els.diceSumValue.textContent = `${rollerPrefix}🎲 ${d1} | ${d2}`;
+      }
+    }
+
+    // Exibe na mesa os resultados de TODOS os jogadores que rolaram dados (para eventos como "Todos rolam 1d6")
+    if (els.allPlayersRollsStrip) {
+      const playersWithRoll = app.room.players.filter((p) => p.hasChosenChar && p.lastRoll);
+      if (!playersWithRoll.length) {
+        els.allPlayersRollsStrip.innerHTML = `<span class="roll-strip-hint">Clique nos dados ao lado para rolar</span>`;
+      } else {
+        els.allPlayersRollsStrip.innerHTML = playersWithRoll
+          .map((p) => {
+            const lr = p.lastRoll;
+            const detail = lr.count === 2 ? `${lr.d1} | ${lr.d2}` : `${lr.d1 ?? lr.sum}`;
+            const isLatest = t.lastDiceRollerId === p.id;
+            return `
+              <div class="player-roll-pill ${isLatest ? "latest" : ""}" style="border-color:${p.color}">
+                <span class="pr-dot" style="background:${p.color}"></span>
+                <span class="pr-name">${escapeHtml(p.name)}:</span>
+                <strong class="pr-val">🎲 ${detail}</strong>
+              </div>
+            `;
+          })
+          .join("");
+      }
+    }
+
+    // Aplica o tema visual do Universo Ativo nos Dados da Mesa e do Modal!
+    if (els.tableDiceTray) {
+      els.tableDiceTray.setAttribute("data-universe-theme", t.activeUniverseId || "o-alerta");
+    }
+    if (els.ruptureRouletteModal) {
+      els.ruptureRouletteModal.setAttribute("data-universe-theme", t.activeUniverseId || "o-alerta");
+    }
+
+    if (t.eventDiceRotation) {
+      apply3dCubeRotation(els.cubeEventDie1, t.eventDiceRotation.d1);
+      apply3dCubeRotation(els.cubeEventDie2, t.eventDiceRotation.d2);
+    }
+    if (els.topEventStatusText && t.eventDiceValues) {
+      const ev1 = t.eventDiceValues[0] || 3;
+      const ev2 = t.eventDiceValues[1] || 4;
+      els.topEventStatusText.textContent = `Último: ${ev1} + ${ev2} = ${ev1 + ev2}`;
+    }
+
+    const activePlayer = app.room.players[t.activePlayerIndex] || app.room.players[0];
+    if (activePlayer && activePlayer.id !== app.lastActivePlayerId) {
+      app.lastActivePlayerId = activePlayer.id;
+      announceTurn(activePlayer);
+    }
+    if (activePlayer && els.btnRollDice) {
+      els.btnRollDice.style.borderColor = activePlayer.color;
+    }
+
+    updateUniverseSidebarUI();
+    renderMeteorTrack();
+    updateTokensStatusUI();
+    renderEventEffectCard();
+    renderBoardSvg();
+    renderStandeesLayer();
+    renderPlayersList();
+    syncRuptureModalWithState();
+  }
+
+  function getMeteorDestroyedMaxTile() {
+    if (!app.table || app.table.activeUniverseId !== "ablon-13") return 0;
+    const m = app.table.meteorPosition || 0;
+    if (m <= 2) return 0;
+    if (m <= 4) return 12;
+    if (m <= 6) return 25;
+    if (m <= 8) return 40;
+    if (m <= 10) return 55;
+    if (m === 11) return 70;
+    return 80;
+  }
+
+  // Jogador numa casa já destruída pelo meteoro Ablon-13: removido do tabuleiro (avatar cinza)
+  function isPlayerLostToMeteor(p) {
+    if (!p) return false;
+    const max = getMeteorDestroyedMaxTile();
+    return max > 0 && (p.position || 0) >= 1 && p.position <= max;
+  }
+
+  function rupturesDisabledByMeteor() {
+    return Boolean(app.table && app.table.activeUniverseId === "ablon-13" && (app.table.meteorPosition || 0) >= 7);
+  }
+
+  function getFlatTopHexPoints(cx, cy, w, h, scale = 1.0) {
+    const rx = (w / 2) * scale;
+    const ry = (h / 2) * scale;
+    const pts = [
+      [cx - rx, cy],
+      [cx - rx * 0.5, cy - ry],
+      [cx + rx * 0.5, cy - ry],
+      [cx + rx, cy],
+      [cx + rx * 0.5, cy + ry],
+      [cx - rx * 0.5, cy + ry],
+    ];
+    return pts.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(" ");
+  }
+
+  function applyOpacity(colorStr, opacity) {
+    if (!colorStr) return `rgba(16, 41, 69, ${opacity})`;
+    if (colorStr.startsWith("#")) {
+      const clean = colorStr.replace("#", "");
+      if (clean.length !== 6) return colorStr;
+      const r = parseInt(clean.substring(0, 2), 16);
+      const g = parseInt(clean.substring(2, 4), 16);
+      const b = parseInt(clean.substring(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${opacity.toFixed(2)})`;
+    }
+    const match = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (match) {
+      return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${opacity.toFixed(2)})`;
+    }
+    return colorStr;
+  }
+
+  function getTileVisualStyle(tile) {
+    const themeId = app.table?.currentThemeId || "multiverso-original";
+    const theme = THEMES[themeId] || THEMES["multiverso-original"];
+    const opacity = app.customStyle.hexOpacity;
+
+    const zStyle =
+      theme.uniformZone ||
+      (theme.zones && theme.zones[tile.zone]) ||
+      THEMES["multiverso-original"].zones[1];
+
+    if (tile.type === "rupture") {
+      return {
+        fill: applyOpacity(zStyle.ruptureFill, Math.min(1, opacity + 0.08)),
+        stroke: zStyle.ruptureStroke,
+        text: zStyle.ruptureText || "#ffffff",
+      };
+    }
+    return {
+      fill: applyOpacity(zStyle.fill, opacity),
+      stroke: zStyle.stroke,
+      text: zStyle.text,
+    };
+  }
+
+  function renderBoardSvg() {
+    if (!els.boardSvg || !app.room || !app.table) return;
+    const cs = app.customStyle;
+    els.boardBgLayer.style.backgroundImage = cs.bgImage ? `url("${cs.bgImage}")` : "none";
+    els.boardTintOverlay.style.opacity = cs.bgOverlayOpacity;
+
+    const svgNS = "http://www.w3.org/2000/svg";
+    els.boardSvg.innerHTML = "";
+
+    const defs = document.createElementNS(svgNS, "defs");
+    [
+      { id: "pat-tile-0", href: "assets/tile0_inicio.png" },
+      { id: "pat-tile-30", href: "assets/tile30_convergencia.png" },
+      { id: "pat-tile-79", href: "assets/tile79_incursao.png" },
+      { id: "pat-tile-80", href: "assets/tile80_fim.png" },
+    ].forEach((sp) => {
+      const pat = document.createElementNS(svgNS, "pattern");
+      pat.setAttribute("id", sp.id);
+      pat.setAttribute("patternUnits", "objectBoundingBox");
+      pat.setAttribute("width", "1");
+      pat.setAttribute("height", "1");
+
+      const img = document.createElementNS(svgNS, "image");
+      img.setAttribute("href", sp.href);
+      img.setAttribute("x", "0");
+      img.setAttribute("y", "0");
+      img.setAttribute("width", "105");
+      img.setAttribute("height", "91");
+      img.setAttribute("preserveAspectRatio", "xMidYMid slice");
+      pat.appendChild(img);
+      defs.appendChild(pat);
+    });
+    els.boardSvg.appendChild(defs);
+
+    const tilesLayer = document.createElementNS(svgNS, "g");
+    const activePlayer = app.room.players[app.table.activePlayerIndex];
+    const destroyedMaxTile = getMeteorDestroyedMaxTile();
+    const ruptureOff = rupturesDisabledByMeteor();
+
+    // Casa onde o jogador vai parar após rolar o dado
+    // Ira de Gaia: Tornado não exibe marcador; Erupção Vulcânica aponta para trás (recuo)
+    let landingTargetTileId = null;
+    let landingTargetColor = "#38bdf8";
+    const plh = app.table.pendingLandingHighlight;
+    const gaiaCatKind =
+      app.table.activeUniverseId === "ira-de-gaia" && app.table.activeCataclysm
+        ? app.table.activeCataclysm.kind
+        : null;
+    const hideLandingForTornado = gaiaCatKind === "tornado";
+    const reverseLandingForVolcano = gaiaCatKind === "vulcao";
+    if (plh && !hideLandingForTornado && plh.steps > 0) {
+      const rollerP = app.room.players.find((p) => p.id === plh.playerId);
+      if (rollerP && !rollerP.isZombie) {
+        const delta = reverseLandingForVolcano ? -plh.steps : plh.steps;
+        landingTargetTileId = Math.max(0, Math.min(80, (rollerP.position || 0) + delta));
+        const rollerCh = CHARACTERS.find((c) => c.id === rollerP.charId);
+        if (rollerCh && rollerCh.color) landingTargetColor = rollerCh.color;
+      }
+    }
+
+    const chargedRuptureTileId =
+      !ruptureOff && app.table.activeRuptureAlert ? app.table.activeRuptureAlert.tileId : null;
+
+    TILES.forEach((tile) => {
+      const isDestroyed = tile.id >= 1 && tile.id <= destroyedMaxTile;
+      const isRuptureOff = (ruptureOff && tile.type === "rupture") || (tile.id === 30 && Boolean(app.table.convergence30Used));
+      const isLandingTarget = landingTargetTileId !== null && tile.id === landingTargetTileId;
+      const isRuptureCharged = chargedRuptureTileId !== null && tile.id === chargedRuptureTileId;
+      const g = document.createElementNS(svgNS, "g");
+      g.setAttribute(
+        "class",
+        `hex-tile-group ${activePlayer && activePlayer.position === tile.id ? "active-tile" : ""} ${isLandingTarget ? "landing-target" : ""} ${isRuptureCharged ? "rupture-charged" : ""} ${isDestroyed ? "destroyed-tile" : ""} ${isRuptureOff ? "rupture-disabled" : ""}`
+      );
+      if (isLandingTarget) {
+        g.style.setProperty("--landing-col", landingTargetColor);
+      }
+      g.setAttribute("data-tile-id", tile.id);
+
+      const style = getTileVisualStyle(tile);
+      const outerPts = getFlatTopHexPoints(tile.cx, tile.cy, tile.w, tile.h, cs.hexScale);
+      const innerPts = getFlatTopHexPoints(tile.cx, tile.cy, tile.w, tile.h, cs.hexScale * 0.9);
+
+      const poly = document.createElementNS(svgNS, "polygon");
+      poly.setAttribute("class", "hex-polygon");
+      poly.setAttribute("points", outerPts);
+
+      if (cs.useSpecialTextures && tile.id === 0) {
+        poly.setAttribute("fill", "url(#pat-tile-0)");
+        poly.setAttribute("stroke", "#0f172a");
+        poly.setAttribute("stroke-width", cs.strokeWidth + 0.5);
+      } else if (cs.useSpecialTextures && tile.id === 30) {
+        poly.setAttribute("fill", "url(#pat-tile-30)");
+        poly.setAttribute("stroke", "#9333ea");
+        poly.setAttribute("stroke-width", cs.strokeWidth + 0.8);
+      } else if (cs.useSpecialTextures && tile.id === 79) {
+        poly.setAttribute("fill", "url(#pat-tile-79)");
+        poly.setAttribute("stroke", "#f8fafc");
+        poly.setAttribute("stroke-width", cs.strokeWidth + 0.5);
+      } else if (cs.useSpecialTextures && tile.id === 80) {
+        poly.setAttribute("fill", "url(#pat-tile-80)");
+        poly.setAttribute("stroke", "#e2e8f0");
+        poly.setAttribute("stroke-width", cs.strokeWidth + 0.5);
+      } else {
+        poly.setAttribute("fill", style.fill);
+        poly.setAttribute("stroke", style.stroke);
+        poly.setAttribute("stroke-width", cs.strokeWidth);
+      }
+      poly.setAttribute("stroke-linejoin", "round");
+      g.appendChild(poly);
+
+      const innerPoly = document.createElementNS(svgNS, "polygon");
+      innerPoly.setAttribute("points", innerPts);
+      innerPoly.setAttribute("fill", "none");
+      innerPoly.setAttribute("stroke", "rgba(255, 255, 255, 0.2)");
+      innerPoly.setAttribute("stroke-width", "1.2");
+      innerPoly.setAttribute("pointer-events", "none");
+      g.appendChild(innerPoly);
+
+      if (!(cs.useSpecialTextures && (tile.id === 30 || tile.id === 79))) {
+        const text = document.createElementNS(svgNS, "text");
+        text.setAttribute("class", "hex-label");
+        text.setAttribute("x", tile.cx);
+        text.setAttribute("y", tile.cy + 1);
+
+        if (tile.id === 0) {
+          text.setAttribute("font-size", "16");
+          text.setAttribute("fill", "#ffffff");
+          text.textContent = "INÍCIO";
+        } else if (tile.id === 80) {
+          text.setAttribute("font-size", "18");
+          text.setAttribute("fill", "#ffffff");
+          text.textContent = "FIM";
+        } else if (tile.type === "rupture") {
+          text.setAttribute("font-size", "42");
+          text.setAttribute("fill", isRuptureOff ? "rgba(148, 163, 184, 0.35)" : style.text);
+          text.textContent = "?";
+        } else {
+          text.setAttribute("font-size", "31");
+          text.setAttribute("fill", style.text);
+          text.textContent = tile.label;
+        }
+        g.appendChild(text);
+      }
+
+      if (isRuptureOff && !isDestroyed) {
+        const ban = document.createElementNS(svgNS, "text");
+        ban.setAttribute("class", "rupture-off-mark");
+        ban.setAttribute("x", tile.cx);
+        ban.setAttribute("y", tile.cy + 2);
+        ban.setAttribute("text-anchor", "middle");
+        ban.setAttribute("dominant-baseline", "central");
+        ban.setAttribute("font-size", "38");
+        ban.setAttribute("pointer-events", "none");
+        ban.textContent = "🚫";
+        g.appendChild(ban);
+      }
+
+      g.addEventListener("click", () => {
+        if (app.draggingPawn) return;
+        const mover = actingPlayer();
+        sendCommand("table.movePlayer", { playerId: mover ? mover.id : app.youId, tileId: tile.id });
+      });
+
+      tilesLayer.appendChild(g);
+    });
+
+    els.boardSvg.appendChild(tilesLayer);
+
+    const tokensLayer = document.createElementNS(svgNS, "g");
+    const activeUnivForTokens = UNIVERSES.find((item) => item.id === app.table.activeUniverseId);
+    if (activeUnivForTokens && activeUnivForTokens.hasBlackTokens) {
+      (app.table.blackTokens || []).forEach((tok) => {
+      if (tok.collected) return;
+      const tile = TILES[tok.tileId];
+      if (!tile) return;
+
+      const g = document.createElementNS(svgNS, "g");
+      g.setAttribute("class", "board-black-token");
+      const tx = tile.cx + 24;
+      const ty = tile.cy - 24;
+      g.setAttribute("transform", `translate(${tx.toFixed(1)}, ${ty.toFixed(1)})`);
+
+      const isOverdriveTok = app.table.activeUniverseId === "overdrive";
+      const tokColor = isOverdriveTok ? "#22d3ee" : "#fb923c";
+      const disc = document.createElementNS(svgNS, "circle");
+      disc.setAttribute("cx", "0");
+      disc.setAttribute("cy", "0");
+      disc.setAttribute("r", "24");
+      disc.setAttribute("fill", "#090d16");
+      disc.setAttribute("stroke", tokColor);
+      disc.setAttribute("stroke-width", "4");
+      g.appendChild(disc);
+
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("x", "0");
+      label.setAttribute("y", "2");
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("dominant-baseline", "central");
+      label.setAttribute("font-size", "28");
+      label.textContent = isOverdriveTok ? "💾" : "⚙️";
+      g.appendChild(label);
+
+      g.addEventListener("click", (e) => {
+        e.stopPropagation();
+        sendCommand("table.collectToken", { tileId: tok.tileId });
+      });
+
+        tokensLayer.appendChild(g);
+      });
+    }
+    els.boardSvg.appendChild(tokensLayer);
+  }
+
+  /* ==========================================================================
+     10. MINIATURAS "PAPER STANDEE"
+     ========================================================================== */
+  function findNearestHexTile(x, y) {
+    let bestTile = TILES[0];
+    let bestDist = Infinity;
+    for (const tile of TILES) {
+      const dx = tile.cx - x;
+      const dy = tile.cy - y;
+      const dist = dx * dx + dy * dy;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestTile = tile;
+      }
+    }
+    return bestTile;
+  }
+
+  // =========================================================================
+  // SISTEMA DE ANIMAÇÕES INDIVIDUAIS POR PERSONAGEM (SPRITESHEETS EM GRADE)
+  // =========================================================================
+  // Cada personagem pode definir sua própria spritesheet em grade (cols x rows)
+  // e seus estados (idle, runRight, runLeft, stop, teleportOut, teleportIn).
+  // Personagens sem entrada aqui continuam usando o formato padrão 6x1.
+  // Helper para converter índices row-major (como no Orionjson.json) em frames { col, row, duration }
+  function framesFromIndices(indices, cols, fps = 8, extra = {}) {
+    const dur = Math.max(40, Math.round(1000 / Math.max(1, fps)));
+    return indices.map((idx) => ({
+      col: idx % cols,
+      row: Math.floor(idx / cols),
+      duration: dur,
+      ...extra,
+    }));
+  }
+
+  const CHARACTER_ANIMATIONS = {
+    orion: {
+      mode: "grid",
+      mediaKey: "orion_spritev2",
+      fallbackUrl: "personagens/orion_spritev2.png",
+      jsonUrl: "personagens/Orionjson.json",
+      cols: 8,
+      rows: 4,
+      // Célula exata do Orionjson.json: 192x256 (1536x1024 / 8x4, proporção 3:4 -> 72x96px no tabuleiro)
+      width: 72,
+      height: 96,
+      topOffset: -78,
+      flipLeft: true,  // Corrida original aponta para a direita; espelha ao correr para a esquerda
+      flipRight: false,
+      teleportGlow: "#38bdf8",
+      states: {
+        idle: {
+          // Pose estática firme e polida esperando o turno (frame 0: cabeça inteira, mãos nos bolsos)
+          frames: [{ col: 0, row: 0, duration: 1000 }],
+          loop: true,
+        },
+        runRight: {
+          // Orionjson.json -> run: [4, 5, 6, 7] @ 10 fps
+          frames: framesFromIndices([4, 5, 6, 7], 8, 10),
+          loop: true,
+        },
+        stop: {
+          // Para firme de frente
+          frames: [{ col: 0, row: 0, duration: 120 }],
+          loop: false,
+          next: "idle",
+        },
+        teleportOut: {
+          // Orionjson.json -> crouch [12..15] + power_charge [16..19] + lightning_teleport [20..23]
+          frames: [
+            ...framesFromIndices([12, 13, 14, 15], 8, 9),
+            ...framesFromIndices([16, 17, 18, 19], 8, 9, { fx: "lightning" }),
+            ...framesFromIndices([20, 21, 22, 23], 8, 10, { fx: "lightning" }),
+          ],
+          loop: false,
+        },
+        teleportIn: {
+          // Orionjson.json -> reappear [24..26] + adjust_jacket / óculos [27..31] -> idle
+          frames: [
+            ...framesFromIndices([24, 25, 26], 8, 9, { fx: "lightning" }),
+            ...framesFromIndices([27, 28], 8, 8),
+            { col: 29 % 8, row: Math.floor(29 / 8), duration: 180 },
+            { col: 30 % 8, row: Math.floor(30 / 8), duration: 180 },
+            { col: 31 % 8, row: Math.floor(31 / 8), duration: 140 },
+          ],
+          loop: false,
+          next: "idle",
+        },
+      },
+    },
+  };
+
+  function getCharacterAnimConfig(charId) {
+    return (charId && CHARACTER_ANIMATIONS[charId]) || null;
+  }
+
+  function stopStandeeAnimTimer(el) {
+    if (!el) return;
+    if (el._animTimer) {
+      clearTimeout(el._animTimer);
+      el._animTimer = null;
+    }
+  }
+
+  function renderStandeeAnimFrame(el, frame) {
+    if (!el || !el._animConfig || !frame) return;
+    const fig = el.querySelector(".standee-figure");
+    if (!fig) return;
+    const w = el._animConfig.width || el._animConfig.size || 86;
+    const h = el._animConfig.height || el._animConfig.size || 86;
+    fig.style.backgroundPosition = `${-frame.col * w}px ${-frame.row * h}px`;
+    el.classList.toggle("anim-fx-lightning", frame.fx === "lightning");
+  }
+
+  function setStandeeAnimState(el, requestedState, onComplete = null, forceRestart = false) {
+    if (!el || !el._animConfig) {
+      if (typeof onComplete === "function") onComplete();
+      return;
+    }
+    const cfg = el._animConfig;
+    const states = cfg.states || {};
+    let stateName = requestedState;
+    if (stateName === "run") {
+      stateName = el.classList.contains("facing-left") && states.runLeft ? "runLeft" : "runRight";
+    }
+    if (!states[stateName]) {
+      stateName = states.idle ? "idle" : Object.keys(states)[0];
+    }
+    const stateDef = states[stateName];
+    if (!stateDef || !Array.isArray(stateDef.frames) || stateDef.frames.length === 0) {
+      if (typeof onComplete === "function") onComplete();
+      return;
+    }
+
+    if (!forceRestart && el._animState === stateName && stateDef.loop) {
+      return;
+    }
+
+    stopStandeeAnimTimer(el);
+    el._animState = stateName;
+    let frameIdx = 0;
+
+    const playNext = () => {
+      if (!el.isConnected || el._animState !== stateName) return;
+      const frame = stateDef.frames[frameIdx];
+      renderStandeeAnimFrame(el, frame);
+
+      if (stateDef.frames.length === 1 && stateDef.loop) {
+        return;
+      }
+
+      const dur = Math.max(40, Number(frame.duration) || 120);
+      el._animTimer = setTimeout(() => {
+        if (!el.isConnected || el._animState !== stateName) return;
+        frameIdx += 1;
+        if (frameIdx >= stateDef.frames.length) {
+          if (stateDef.loop) {
+            frameIdx = 0;
+            playNext();
+          } else {
+            el._animTimer = null;
+            el.classList.remove("anim-fx-lightning");
+            if (typeof onComplete === "function") {
+              onComplete();
+            } else if (stateDef.next) {
+              setStandeeAnimState(el, stateDef.next, null, true);
+            }
+          }
+        } else {
+          playNext();
+        }
+      }, dur);
+    };
+
+    playNext();
+  }
+
+  function applyStandeeAnimConfig(el, charId) {
+    const cfg = getCharacterAnimConfig(charId);
+    const prevCfg = el._animConfig || null;
+    if (cfg && cfg.mode === "grid") {
+      const w = cfg.width || cfg.size || 86;
+      const h = cfg.height || cfg.size || 86;
+      el._animConfig = cfg;
+      el.classList.add("has-custom-anim");
+      el.classList.toggle("no-flip-left", cfg.flipLeft === false);
+      el.classList.toggle("flip-right", Boolean(cfg.flipRight));
+      el.style.setProperty("--sprite-size", `${w}px`);
+      el.style.setProperty("--sprite-width", `${w}px`);
+      el.style.setProperty("--sprite-height", `${h}px`);
+      el.style.setProperty("--sprite-top-offset", `${cfg.topOffset ?? -68}px`);
+      el.style.setProperty("--sprite-cols", String(cfg.cols || 4));
+      el.style.setProperty("--sprite-rows", String(cfg.rows || 4));
+      el.style.setProperty("--anim-fx-col", cfg.teleportGlow || "#a855f7");
+      if (prevCfg !== cfg || !el._animState) {
+        setStandeeAnimState(el, "idle", null, true);
+      }
+    } else {
+      if (prevCfg) {
+        stopStandeeAnimTimer(el);
+        el._animConfig = null;
+        el._animState = null;
+        const fig = el.querySelector(".standee-figure");
+        if (fig) fig.style.backgroundPosition = "";
+      }
+      el.classList.remove("has-custom-anim", "no-flip-left", "flip-right", "anim-fx-lightning", "is-teleporting");
+      el.style.removeProperty("--sprite-size");
+      el.style.removeProperty("--sprite-width");
+      el.style.removeProperty("--sprite-height");
+      el.style.removeProperty("--sprite-top-offset");
+      el.style.removeProperty("--sprite-cols");
+      el.style.removeProperty("--sprite-rows");
+      el.style.removeProperty("--anim-fx-col");
+    }
+  }
+
+  function cancelStandeeWalk(el) {
+    if (!el) return;
+    if (el._walkTimer) {
+      clearTimeout(el._walkTimer);
+      el._walkTimer = null;
+    }
+    if (el._quakeRaf) {
+      cancelAnimationFrame(el._quakeRaf);
+      el._quakeRaf = null;
+    }
+    el._walking = false;
+    el._walkTarget = null;
+    el.style.transition = "";
+    el.style.removeProperty("--quake-tilt");
+    el.classList.remove("is-running", "is-teleporting", "anim-fx-lightning", "glitch-out", "glitch-in", "quake-launched", "quake-suck-in", "quake-drop-in");
+    if (el._animConfig) {
+      setStandeeAnimState(el, "idle");
+    }
+  }
+
+  function spawnGlitchBurst(xPx, yPx, color) {
+    if (!els.standeesLayer) return;
+    const fx = document.createElement("div");
+    fx.className = "glitch-teleport-fx";
+    fx.style.left = `${xPx.toFixed(1)}px`;
+    fx.style.top = `${yPx.toFixed(1)}px`;
+    fx.style.setProperty("--glitch-col", color || "#38bdf8");
+    // Feixe luminoso + faixas de glitch + 10 brilhinhos (sparkles) na cor do personagem
+    let html = `<div class="glitch-beam"></div><div class="glitch-slice s1"></div><div class="glitch-slice s2"></div><div class="glitch-slice s3"></div>`;
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2 + (Math.random() * 0.5 - 0.25);
+      const rad = 22 + Math.random() * 34;
+      const dx = Math.cos(ang) * rad;
+      const dy = Math.sin(ang) * rad - 26;
+      const sz = 4 + Math.random() * 6;
+      const delay = Math.floor(Math.random() * 120);
+      html += `<span class="glitch-spark" style="--dx:${dx.toFixed(1)}px;--dy:${dy.toFixed(1)}px;--sz:${sz.toFixed(1)}px;animation-delay:${delay}ms"></span>`;
+    }
+    fx.innerHTML = html;
+    els.standeesLayer.appendChild(fx);
+    setTimeout(() => fx.remove(), 620);
+  }
+
+  function glitchTeleportStandee(el, fromTile, toTile, finalLeftPx, finalTopPx, color) {
+    cancelStandeeWalk(el);
+
+    // Se o personagem possui animação própria de teleporte (ex: Orion v2), executa a sequência da spritesheet!
+    if (el._animConfig && el._animConfig.states?.teleportOut && el._animConfig.states?.teleportIn) {
+      el._walking = true;
+      el._walkTarget = toTile;
+      el.style.transition = "none";
+      el.classList.add("is-teleporting");
+
+      setStandeeAnimState(
+        el,
+        "teleportOut",
+        () => {
+          if (!el._walking) return;
+          el.style.left = `${finalLeftPx.toFixed(1)}px`;
+          el.style.top = `${finalTopPx.toFixed(1)}px`;
+          updateDepth();
+
+          setStandeeAnimState(
+            el,
+            "teleportIn",
+            () => {
+              if (!el._walking) return;
+              el._walking = false;
+              el._walkTarget = null;
+              el._walkTimer = null;
+              el.style.transition = "";
+              el.classList.remove("is-teleporting", "anim-fx-lightning");
+              setStandeeAnimState(el, "idle", null, true);
+            },
+            true
+          );
+        },
+        true
+      );
+      return;
+    }
+
+    const oldLeft = parseFloat(el.style.left) || (((TILES[fromTile]?.cx || 0) + 8) / 1456) * 1440;
+    const oldTop = parseFloat(el.style.top) || (((TILES[fromTile]?.cy || 0) + 6) / 826) * 810;
+
+    el._walking = true;
+    el._walkTarget = toTile;
+    el.style.transition = "none";
+    el.style.setProperty("--glitch-col", color || "#38bdf8");
+    el.classList.add("glitch-out");
+    spawnGlitchBurst(oldLeft, oldTop, color);
+
+    // Fase 1 -> 2: some na origem e rematerializa com glitch + brilhinhos na casa de destino
+    el._walkTimer = setTimeout(() => {
+      if (!el._walking) return;
+      el.classList.remove("glitch-out");
+      el.style.left = `${finalLeftPx.toFixed(1)}px`;
+      el.style.top = `${finalTopPx.toFixed(1)}px`;
+      updateDepth();
+      el.classList.add("glitch-in");
+      spawnGlitchBurst(finalLeftPx, finalTopPx, color);
+
+      el._walkTimer = setTimeout(() => {
+        el._walking = false;
+        el._walkTarget = null;
+        el._walkTimer = null;
+        el.style.transition = "";
+        el.classList.remove("glitch-in");
+      }, 420);
+    }, 340);
+  }
+
+  function syncRuptureTileSurge(activeAlert) {
+    if (!els.standeesLayer) return;
+    const existing = els.standeesLayer.querySelector("#activeRuptureSurge");
+    if (!activeAlert || rupturesDisabledByMeteor()) {
+      if (existing) existing.remove();
+      return;
+    }
+    const tile = TILES[activeAlert.tileId];
+    if (!tile) {
+      if (existing) existing.remove();
+      return;
+    }
+    const xPx = ((tile.cx + 8) / 1456) * 1440;
+    const yPx = ((tile.cy + 6) / 826) * 810;
+
+    if (existing && Number(existing.dataset.tileId) === activeAlert.tileId) {
+      existing.style.left = `${xPx.toFixed(1)}px`;
+      existing.style.top = `${yPx.toFixed(1)}px`;
+      return;
+    }
+    if (existing) existing.remove();
+
+    const fx = document.createElement("div");
+    fx.id = "activeRuptureSurge";
+    fx.className = "rupture-tile-surge";
+    fx.dataset.tileId = String(activeAlert.tileId);
+    fx.style.left = `${xPx.toFixed(1)}px`;
+    fx.style.top = `${yPx.toFixed(1)}px`;
+    fx.innerHTML = `
+      <div class="rupture-surge-ring"></div>
+      <svg class="rupture-bolts-svg" viewBox="-70 -70 140 140" aria-hidden="true">
+        <polyline class="r-bolt b1" points="0,0 -14,-22 -4,-34 -24,-60" />
+        <polyline class="r-bolt b2" points="0,0 18,-18 10,-32 34,-54" />
+        <polyline class="r-bolt b3" points="0,0 26,6 36,-4 60,12" />
+        <polyline class="r-bolt b4" points="0,0 -24,8 -38,-2 -58,18" />
+        <polyline class="r-bolt b5" points="0,0 10,24 22,30 16,56" />
+        <polyline class="r-bolt b6" points="0,0 -12,22 -24,32 -18,54" />
+      </svg>
+      <div class="rupture-glitch-bar g1"></div>
+      <div class="rupture-glitch-bar g2"></div>
+      <div class="rupture-glitch-bar g3"></div>
+    `;
+    els.standeesLayer.appendChild(fx);
+  }
+
+  function spawnPurpleRift(xPx, yPx, isDrop = false) {
+    if (!els.standeesLayer) return;
+    const rift = document.createElement("div");
+    rift.className = `quake-rift-tear ${isDrop ? "drop-rift" : "suck-rift"}`;
+    rift.style.left = `${xPx.toFixed(1)}px`;
+    rift.style.top = `${yPx.toFixed(1)}px`;
+    els.standeesLayer.appendChild(rift);
+    setTimeout(() => rift.remove(), 950);
+  }
+
+  function playDimensionalQuakeEffect(quakeAnim) {
+    const vp = els.boardViewport || document.getElementById("boardViewport");
+    if (!vp) return;
+
+    // Tremor suave no tabuleiro
+    vp.classList.remove("board-quake-shake");
+    void vp.offsetWidth;
+    vp.classList.add("board-quake-shake");
+    setTimeout(() => vp.classList.remove("board-quake-shake"), 650);
+
+    // Flash roxo dimensional + onda de choque
+    const ring = document.createElement("div");
+    ring.className = "quake-shockwave-ring";
+    vp.appendChild(ring);
+    setTimeout(() => ring.remove(), 1100);
+
+    // Banner compacto no topo
+    const oldBanner = vp.querySelector(".quake-impact-banner");
+    if (oldBanner) oldBanner.remove();
+    const banner = document.createElement("div");
+    banner.className = "quake-impact-banner";
+    banner.innerHTML = `<strong>⚡ RUPTURA DETECTADA!</strong>`;
+    vp.appendChild(banner);
+    setTimeout(() => banner.remove(), 2200);
+  }
+
+  function launchStandeeByQuake(el, fromTile, toTile, finalLeftPx, finalTopPx, color) {
+    cancelStandeeWalk(el);
+    const startLeft = parseFloat(el.style.left) || (((TILES[fromTile]?.cx || 0) + 8) / 1456) * 1440;
+    const startTop = parseFloat(el.style.top) || (((TILES[fromTile]?.cy || 0) + 6) / 826) * 810;
+
+    el._walking = true;
+    el._walkTarget = toTile;
+    el.style.transition = "none";
+
+    // Fase 1: Rasgo roxo abre no local atual e suga o personagem para dentro
+    spawnPurpleRift(startLeft, startTop - 18, false);
+    spawnGlitchBurst(startLeft, startTop, "#a855f7");
+    el.classList.add("quake-suck-in");
+
+    // Fase 2: Rasgo roxo abre acima da nova casa (10 casas atrás) e o personagem cai no tabuleiro!
+    el._walkTimer = setTimeout(() => {
+      if (!el._walking) return;
+      el.classList.remove("quake-suck-in");
+      el.style.left = `${finalLeftPx.toFixed(1)}px`;
+      el.style.top = `${finalTopPx.toFixed(1)}px`;
+      updateDepth();
+
+      spawnPurpleRift(finalLeftPx, finalTopPx - 58, true);
+      el.classList.add("quake-drop-in");
+
+      setTimeout(() => {
+        spawnGlitchBurst(finalLeftPx, finalTopPx, "#c084fc");
+      }, 280);
+
+      el._walkTimer = setTimeout(() => {
+        el._walking = false;
+        el._walkTarget = null;
+        el._walkTimer = null;
+        el.style.transition = "";
+        el.classList.remove("quake-drop-in");
+        updateDepth();
+      }, 540);
+    }, 460);
+  }
+
+  function walkStandeePath(el, fromTile, toTile, finalLeftPx, finalTopPx) {
+    cancelStandeeWalk(el);
+    const dir = toTile > fromTile ? 1 : -1;
+    const dist = Math.abs(toTile - fromTile);
+    const stepMs = Math.max(85, Math.min(220, Math.round(1600 / Math.max(1, dist))));
+    let curTile = fromTile;
+    let curX = parseFloat(el.style.left) || (((TILES[fromTile]?.cx || 0) + 8) / 1456) * 1440;
+
+    el._walking = true;
+    el._walkTarget = toTile;
+    el.classList.add("is-running");
+    el.style.transition = `left ${stepMs}ms linear, top ${stepMs}ms linear`;
+
+    const advance = () => {
+      if (!el._walking) return;
+      curTile += dir;
+      const isLast = curTile === toTile;
+      const tObj = TILES[curTile] || TILES[toTile] || TILES[0];
+      const nx = isLast ? finalLeftPx : ((tObj.cx + 8) / 1456) * 1440;
+      const ny = isLast ? finalTopPx : ((tObj.cy + 6) / 826) * 810;
+
+      if (Math.abs(nx - curX) > 1.5) {
+        el.classList.toggle("facing-left", nx < curX);
+      }
+      if (el._animConfig) {
+        setStandeeAnimState(el, "run");
+      }
+      curX = nx;
+      el.style.left = `${nx.toFixed(1)}px`;
+      el.style.top = `${ny.toFixed(1)}px`;
+      updateDepth();
+
+      if (isLast) {
+        el._walkTimer = setTimeout(() => {
+          el._walking = false;
+          el._walkTarget = null;
+          el._walkTimer = null;
+          el.style.transition = "";
+          el.classList.remove("is-running");
+          if (el._animConfig) {
+            setStandeeAnimState(el, "stop", null, true);
+          }
+        }, stepMs + 20);
+      } else {
+        el._walkTimer = setTimeout(advance, stepMs);
+      }
+    };
+
+    advance();
+  }
+
+  function getLastSurvivorAdrenalineState() {
+    if (!app.room || !app.table || app.table.activeUniverseId !== "a-praga") return null;
+    const chosen = app.room.players.filter((p) => p.hasChosenChar);
+    if (chosen.length < 2) return null;
+    const zombies = chosen.filter((p) => p.isZombie);
+    const survivors = chosen.filter((p) => !p.isZombie);
+    if (zombies.length < 1 || survivors.length !== 1) return null;
+    const survivor = survivors[0];
+    let nearestDist = Infinity;
+    zombies.forEach((z) => {
+      const d = Math.abs((z.position || 0) - (survivor.position || 0));
+      if (d < nearestDist) nearestDist = d;
+    });
+    return {
+      survivor,
+      nearestDist,
+      zombieWithin5: nearestDist <= 5,
+    };
+  }
+
+  function renderAdrenalineSignal() {
+    // Removido qualquer banner/toast no meio da tela:
+    // A Adrenalina aparece apenas como aura dourada no sprite e no card abaixo do Despertar Nexus do próprio jogador.
+    const banner = document.getElementById("adrenalineBanner");
+    if (banner) banner.remove();
+  }
+
+  function renderStandeesLayer() {
+    if (!els.standeesLayer || !app.room || !app.table) return;
+    if (!app.pawnRenderedTile) app.pawnRenderedTile = {};
+    if (!app.pawnSkipWalk) app.pawnSkipWalk = {};
+    const adrState = getLastSurvivorAdrenalineState();
+
+    const playersByTile = {};
+    app.room.players.forEach((p, idx) => {
+      playersByTile[p.position] = playersByTile[p.position] || [];
+      playersByTile[p.position].push({ player: p, index: idx });
+    });
+
+    const currentIds = new Set(
+      app.room.players.filter((p) => p.hasChosenChar && !isPlayerLostToMeteor(p)).map((p) => `standee_${p.id}`)
+    );
+    [...els.standeesLayer.querySelectorAll(".peca-standee")].forEach((el) => {
+      if (!currentIds.has(el.id)) el.remove();
+    });
+
+    app.room.players.forEach((p, idx) => {
+      if (!p.hasChosenChar) return; // Jogador ainda escolhendo personagem: não aparece no tabuleiro
+      if (isPlayerLostToMeteor(p)) return; // Eliminado pelo meteoro: some do tabuleiro
+      if (app.draggingPawn && app.draggingPawn.playerId === p.id) return;
+
+      const tile = TILES[p.position] || TILES[0];
+      const groupOnTile = playersByTile[p.position] || [];
+      const slotIndex = groupOnTile.findIndex((item) => item.index === idx);
+      const totalOnTile = groupOnTile.length;
+
+      let spreadX = p.offsetX || 0;
+      let spreadY = p.offsetY || 0;
+
+      if (totalOnTile > 1 && spreadX === 0 && spreadY === 0) {
+        const angle = (slotIndex / totalOnTile) * Math.PI * 2 - Math.PI / 2;
+        const radius = totalOnTile === 2 ? 18 : 22;
+        spreadX = Math.cos(angle) * radius;
+        spreadY = Math.sin(angle) * radius;
+      }
+
+      const leftPx = ((tile.cx + 8) / 1456) * 1440 + spreadX;
+      const topPx = ((tile.cy + 6) / 826) * 810 + spreadY;
+
+      const isCurrent = idx === app.table.activePlayerIndex;
+      const isMine = canControlPlayer(p);
+      const ch = CHARACTERS.find((c) => c.id === p.charId) || CHARACTERS[0];
+      const animCfg = getCharacterAnimConfig(ch.id);
+      const customSpriteEntry = animCfg
+        ? media.personagens.get(animCfg.mediaKey.toLowerCase())
+        : media.personagens.get(`${ch.id}_sprite`.toLowerCase());
+      const defaultSprites = {
+        orion: "personagens/orion_sprite.png",
+        paradox: "personagens/paradox_sprite.png",
+        venus: "personagens/venus_sprite.png",
+        nebula: "personagens/nebula_sprite.png",
+        firestar: "personagens/firestar_sprite.png",
+        lyra: "personagens/lyra_sprite.png",
+        altair: "personagens/altair_sprite.png",
+        nyx: "personagens/nyx_sprite.png",
+      };
+      const spriteUrl = customSpriteEntry
+        ? mediaUrl("personagens", customSpriteEntry)
+        : (animCfg && animCfg.fallbackUrl) || defaultSprites[ch.id] || null;
+      const artSrc = spriteUrl || tableArtSrc(ch) || ch.art || ch.avatar;
+
+      let el = document.getElementById(`standee_${p.id}`);
+      const isNewEl = !el;
+      if (!el) {
+        el = document.createElement("div");
+        el.id = `standee_${p.id}`;
+        el.className = "peca-standee";
+        el.innerHTML = `
+          <div class="standee-turn-tag hidden">SUA VEZ</div>
+          <div class="standee-figure"></div>
+          <div class="standee-badge"></div>
+        `;
+        installStandeeDrag(el, p.id);
+        els.standeesLayer.appendChild(el);
+      }
+
+      const prevTile = app.pawnRenderedTile[p.id];
+      const skipWalk = app.pawnSkipWalk[p.id] === p.position;
+      if (skipWalk) delete app.pawnSkipWalk[p.id];
+
+      const isAdrenalineReady = Boolean(adrState && adrState.survivor.id === p.id && adrState.zombieWithin5);
+      el.classList.toggle("active-turn", isCurrent);
+      el.classList.toggle("is-zombie", Boolean(p.isZombie));
+      el.classList.remove("has-zombie-art");
+      el.classList.toggle("has-sprite", Boolean(spriteUrl));
+      applyStandeeAnimConfig(el, spriteUrl ? ch.id : null);
+      el.classList.toggle("last-survivor-adrenaline", isAdrenalineReady);
+      el.classList.toggle("adrenaline-danger", isAdrenalineReady);
+      el.style.cursor = "grab";
+      el.title = `Arraste para mover ${p.name}`;
+      el.style.setProperty("--pawn-color", p.isZombie ? "#4ade80" : ch.color);
+
+      if (!isNewEl && typeof prevTile === "number" && prevTile !== p.position && !skipWalk) {
+        app.pawnRenderedTile[p.id] = p.position;
+        if (app.pendingQuakeLaunch) {
+          launchStandeeByQuake(el, prevTile, p.position, leftPx, topPx, p.isZombie ? "#4ade80" : ch.color);
+        } else if (Math.abs(p.position - prevTile) > 10) {
+          glitchTeleportStandee(el, prevTile, p.position, leftPx, topPx, p.isZombie ? "#4ade80" : ch.color);
+        } else {
+          walkStandeePath(el, prevTile, p.position, leftPx, topPx);
+        }
+      } else if (el._walking && el._walkTarget === p.position) {
+        // Mantém a caminhada casa a casa em andamento sem interromper
+      } else {
+        cancelStandeeWalk(el);
+        app.pawnRenderedTile[p.id] = p.position;
+        el.style.left = `${leftPx.toFixed(1)}px`;
+        el.style.top = `${topPx.toFixed(1)}px`;
+      }
+
+      const turnTag = el.querySelector(".standee-turn-tag");
+      if (turnTag) {
+        turnTag.classList.toggle("hidden", !isCurrent);
+        if (isCurrent) {
+          turnTag.textContent = isMine ? "SUA VEZ" : "JOGANDO";
+          turnTag.classList.toggle("playing-other", !isMine);
+        }
+      }
+
+      const fig = el.querySelector(".standee-figure");
+      if (fig) {
+        fig.style.backgroundImage = `url("${artSrc}")`;
+      }
+
+      const badge = el.querySelector(".standee-badge");
+      if (badge) {
+        badge.textContent = p.name.slice(0, 10);
+      }
+    });
+
+    app.pendingQuakeLaunch = null;
+    updateDepth();
+  }
+
+  function installStandeeDrag(el, playerId) {
+    el.addEventListener("pointerdown", (event) => {
+      if (event.button !== undefined && event.button !== 0) return;
+      // Qualquer jogador pode mover peões a qualquer momento para cumprir eventos manuais
+      event.preventDefault();
+      event.stopPropagation();
+      try { el.setPointerCapture(event.pointerId); } catch {}
+      cancelStandeeWalk(el);
+
+      const pt = boardPointFromEvent(event);
+      const startLeft = parseFloat(el.style.left) || 0;
+      const startTop = parseFloat(el.style.top) || 0;
+
+      app.draggingPawn = {
+        el,
+        pointerId: event.pointerId,
+        playerId,
+        offsetX: pt.x - startLeft,
+        offsetY: pt.y - startTop,
+        moved: false,
+        targetTileId: null,
+      };
+      el.classList.add("dragging");
+    });
+  }
+
+  /* ==========================================================================
+     11. BARRA LATERAL & MODAIS (SEM CARTAS ANTIGAS)
+     ========================================================================== */
+  function updateUniverseSidebarUI() {
+    if (!app.table) return;
+    const u = UNIVERSES.find((item) => item.id === app.table.activeUniverseId) || UNIVERSES[0];
+    if (!u) return;
+
+    if (els.universeSelect && els.universeSelect.value !== u.id) {
+      els.universeSelect.value = u.id;
+    }
+    if (els.leftUniverseTitleText) {
+      els.leftUniverseTitleText.innerHTML = `<span class="left-uni-icon" style="color:${u.color}">${getUniverseTechIcon(u.id)}</span><span>${escapeHtml(u.name.toUpperCase())}</span>`;
+      els.leftUniverseTitleText.style.color = "#ffffff";
+    }
+    if (els.eventUniverseLabel) {
+      els.eventUniverseLabel.textContent = u.name;
+      els.eventUniverseLabel.style.color = u.color;
+    }
+    if (els.universeObjectiveBar) {
+      els.universeObjectiveBar.style.borderLeftColor = u.color;
+      els.universeObjectiveBar.innerHTML = `<strong style="color:${u.color}">Objetivo:</strong> ${escapeHtml(u.objective)}`;
+    }
+    if (els.universeDescriptionBox) {
+      els.universeDescriptionBox.textContent = u.description || "";
+    }
+    if (els.leftUniverseModulatorsList) {
+      const mods = u.modulators && u.modulators.length ? u.modulators : ["Nenhum modulador especial."];
+      els.leftUniverseModulatorsList.innerHTML = mods
+        .map((m) => `<li>${escapeHtml(m)}</li>`)
+        .join("");
+    }
+
+    const showTokens = Boolean(u.hasBlackTokens);
+    if (els.tokensBarSection) els.tokensBarSection.classList.toggle("hidden", !showTokens);
+    if (els.specialMechanicsWrap) {
+      els.specialMechanicsWrap.classList.toggle("hidden", !showTokens);
+    }
+  }
+
+  function getMeteorDestructionLabel(m) {
+    if (m <= 2) return "Nenhuma casa destruída";
+    if (m <= 4) return "Casas 1 a 12 apagadas · +1 nos dados";
+    if (m <= 6) return "Casas 1 a 25 apagadas · +1 nos dados";
+    if (m <= 8) return "Casas 1 a 40 apagadas · '?' Desabilitados (30 e 79 ativas)!";
+    if (m <= 10) return "Casas 1 a 55 apagadas · '?' Desabilitados (30 e 79 ativas)!";
+    if (m === 11) return "Casas 1 a 70 apagadas · '?' Desabilitados (30 e 79 ativas)!";
+    return "Casas 1 a 80 apagadas (Impacto Total!)";
+  }
+
+  const METEOR_STEP_HINTS = {
+    1: "—",
+    2: "—",
+    3: "1-12|+1🎲",
+    4: "1-12",
+    5: "13-25",
+    6: "13-25",
+    7: "26-40|🚫?",
+    8: "26-40",
+    9: "41-55",
+    10: "41-55",
+    11: "56-70",
+    12: "71-80",
+  };
+
+  function renderMeteorTrack() {
+    if (!app.table) return;
+    const isAblon = app.table.activeUniverseId === "ablon-13";
+    const m = app.table.meteorPosition || 0;
+    const subText = getMeteorDestructionLabel(m);
+
+    if (els.meteorTrackGrid) {
+      els.meteorTrackGrid.innerHTML = "";
+      for (let i = 1; i <= 12; i++) {
+        const cell = document.createElement("button");
+        cell.type = "button";
+        const isCurrent = m === i;
+        cell.className = `meteor-step-cell ${isCurrent ? "current" : ""}`;
+        cell.textContent = String(i);
+        cell.addEventListener("click", () => {
+          sendCommand("table.setMeteor", { position: m === i ? i - 1 : i });
+        });
+        els.meteorTrackGrid.appendChild(cell);
+      }
+    }
+
+    if (els.meteorStatusLabel) els.meteorStatusLabel.textContent = `${m}/12`;
+    if (els.meteorDestructionInfo) els.meteorDestructionInfo.textContent = subText;
+
+    // Atualiza também a Trilha do Meteoro fixa no Canto Inferior do Tabuleiro
+    if (els.bottomMeteorHud) {
+      els.bottomMeteorHud.classList.toggle("hidden", !isAblon);
+      if (isAblon) {
+        if (els.bottomMeteorVal) els.bottomMeteorVal.textContent = `${m}/12`;
+        if (els.bottomMeteorSub) els.bottomMeteorSub.textContent = subText;
+        if (els.bottomMeteorBonusBadge) els.bottomMeteorBonusBadge.classList.toggle("hidden", m < 3);
+        if (els.bottomMeteorRuptureBadge) els.bottomMeteorRuptureBadge.classList.toggle("hidden", m < 7);
+
+        if (els.bottomMeteorSteps) {
+          els.bottomMeteorSteps.innerHTML = "";
+          for (let i = 1; i <= 12; i++) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `bottom-meteor-cell ${m === i ? "current" : m > i ? "passed" : ""}`;
+            btn.innerHTML = `<span>${i}</span><small>${METEOR_STEP_HINTS[i] || ""}</small>`;
+            btn.addEventListener("click", () => {
+              sendCommand("table.setMeteor", { position: m === i ? i - 1 : i });
+            });
+            els.bottomMeteorSteps.appendChild(btn);
+          }
+        }
+      }
+    }
+  }
+
+  function updateTokensStatusUI() {
+    if (!app.table || !app.room) return;
+    const uid = app.table.activeUniverseId;
+    const tokens = app.table.blackTokens || [];
+    const onBoard = tokens.filter((t) => !t.collected).length;
+    const chosen = app.room.players.filter((p) => p.hasChosenChar);
+    const held = chosen.reduce((s, p) => s + (p.pieces || 0), 0);
+
+    if (els.tokensStatusText) {
+      els.tokensStatusText.textContent =
+        uid === "ablon-13" ? `Faltam ${Math.max(0, 6 - held)} de 6 peças` : `Fichas na trilha: ${onBoard}`;
+    }
+
+    // HUD fixo sobre o tabuleiro, visível para todos
+    let hud = document.getElementById("piecesHud");
+    const vp = els.boardViewport;
+    if (!vp) return;
+    if (!hud) {
+      hud = document.createElement("div");
+      hud.id = "piecesHud";
+      hud.className = "pieces-hud hidden";
+      const topHudBar = document.getElementById("universeTopHudBar");
+      if (topHudBar) topHudBar.appendChild(hud);
+      else vp.appendChild(hud);
+    }
+    if (uid !== "ablon-13" && uid !== "overdrive") {
+      hud.classList.add("hidden");
+      return;
+    }
+    hud.classList.remove("hidden");
+
+    if (uid === "ablon-13") {
+      const missing = Math.max(0, 6 - held);
+      const dots = Array.from({ length: 6 }, (_, i) => `<span class="ph-dot ${i < held ? "on" : ""}">⚙️</span>`).join("");
+      hud.className = "pieces-hud ablon";
+      hud.innerHTML = `
+        <div class="ph-title">☄️ CANHÃO DE ANTIMATÉRIA</div>
+        <div class="ph-dots">${dots}</div>
+        <div class="ph-text">${
+          missing === 0 ? "✅ Todas as peças coletadas! Corram para a casa 80!" : `Faltam <b>${missing}</b> de 6 peças (coleta coletiva)`
+        }</div>`;
+      return;
+    }
+
+    // Overdrive: cada jogador coleta as suas; colisão = re-sortear as fichas de quem as possui
+    const byTile = {};
+    chosen.forEach((p) => {
+      if (p.position > 0) (byTile[p.position] = byTile[p.position] || []).push(p);
+    });
+    const collidingIds = new Set();
+    Object.values(byTile).forEach((grp) => {
+      if (grp.length > 1) grp.forEach((p) => collidingIds.add(p.id));
+    });
+    const rows = chosen
+      .map((p) => {
+        const n = p.pieces || 0;
+        const ch = CHARACTERS.find((c) => c.id === p.charId);
+        const coll = collidingIds.has(p.id) && n > 0;
+        return `<div class="ph-row ${coll ? "collision" : ""}" style="--ph-col:${ch ? ch.color : "#22d3ee"}">
+          <span class="ph-name">${escapeHtml(p.name)}</span>
+          <span class="ph-count">${"💾".repeat(Math.min(n, 6))} <b>${n}</b>/2</span>
+          ${n > 0 ? `<button type="button" class="ph-resort" data-pid="${p.id}" title="Re-sortear todas as fichas de ${escapeHtml(p.name)} de volta na trilha">🎲 Re-sortear</button>` : ""}
+          ${coll ? `<span class="ph-warn">⚠️</span>` : ""}
+        </div>`;
+      })
+      .join("");
+    hud.className = "pieces-hud overdrive";
+    hud.innerHTML = `
+      <div class="ph-title">💾 SENHA · fichas na trilha: <b>${onBoard}</b></div>
+      ${rows}`;
+    hud.querySelectorAll(".ph-resort").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const pl = app.room.players.find((p) => p.id === btn.dataset.pid);
+        if (pl && confirm(`Re-sortear as ${pl.pieces} ficha(s) de ${pl.name} de volta na trilha?`)) {
+          sendCommand("table.resortPieces", { playerId: pl.id });
+        }
+      })
+    );
+  }
+
+  function renderEventEffectCard() {
+    if (!els.eventEffectBox || !app.table) return;
+    const res = app.table.lastEventResult;
+    const card = document.getElementById("eventPanelCard");
+
+    // Mostra apenas a informação do ÚLTIMO evento Nexus ativado (sem narração)
+    if (!res) {
+      if (card) card.classList.add("hidden");
+      els.eventEffectBox.innerHTML = "";
+      return;
+    }
+    if (card) card.classList.remove("hidden");
+
+    const evUniverseId = res.universeId || app.table.activeUniverseId;
+    const u = UNIVERSES.find((item) => item.id === evUniverseId) || UNIVERSES[0];
+    const table = EVENTS_BY_UNIVERSE[u.id] || EVENTS_BY_UNIVERSE["o-alerta"] || {};
+    const ev = table[res.sum] || { title: `Evento #${res.sum}`, effect: "Consulte a tabela." };
+
+    els.eventEffectBox.innerHTML = `
+      <div class="last-event-line">
+        <span class="event-sum-pill">🎲 ${res.sum}</span>
+        <strong>${escapeHtml(ev.title)}</strong>
+      </div>
+      <div class="last-event-effect">${escapeHtml(ev.effect)}</div>
+    `;
+  }
+
+  function formatAbilityMarkerChip(usageStr, isUsed, isAwakening, isNexusLocked) {
+    const isConstant = /constante/i.test(usageStr || "");
+    const prefix = isAwakening ? "⚡ Nexus" : "Hab.";
+    if (isAwakening && isNexusLocked) {
+      return `<span class="ability-status-chip chip-awakening chip-locked" title="Despertar Nexus bloqueado enquanto estiver em O Alerta">${prefix}: 🔒</span>`;
+    }
+    if (isConstant) {
+      return `<span class="ability-status-chip ${isAwakening ? "chip-awakening" : ""}" title="${escapeHtml(usageStr)}">${prefix}: ∞</span>`;
+    }
+    const shortScope = /partida/i.test(usageStr || "") ? "1x Partida" : "1x Univ.";
+    if (isUsed) {
+      return `<span class="ability-status-chip ${isAwakening ? "chip-awakening" : ""} chip-used" title="Já utilizada (${escapeHtml(usageStr)})">${prefix}: Usada ✕</span>`;
+    }
+    return `<span class="ability-status-chip ${isAwakening ? "chip-awakening" : ""}" title="Disponível (${escapeHtml(usageStr)})">${prefix}: ${shortScope} ●</span>`;
+  }
+
+  const TRANSPARENT_CHAR_ARTS = {
+    orion: "assets/orion_semfundo.png",
+    venus: "assets/venus_semfundo.png",
+    paradox: "assets/paradoxo_semfundo.png",
+    nebula: "assets/nebula_semfundo.png",
+    firestar: "assets/firestar_semfundo.png",
+    lyra: "assets/lyra_semfundo.png",
+    altair: "assets/altair_semfundo.png",
+    nyx: "assets/nyx_semfundo.png",
+  };
+
+  /* ==========================================================================
+     ARTES PERSONALIZADAS (pasta public/personagens) E ÁUDIO (pasta public/audio)
+     Nomes fixos:  personagens/orion_arte_lobby.png | orion_arte_mesa.png
+                   audio/musica_lobby.mp3 | musica_o-alerta.mp3 | som_dado.mp3 ...
+     ========================================================================== */
+  const media = { personagens: new Map(), personagensExt: new Map(), audio: new Map(), signature: "" };
+
+  async function loadMedia() {
+    try {
+      const resp = await fetch("/api/media", { cache: "no-store" });
+      if (!resp.ok) return false;
+      const raw = await resp.text();
+      if (!raw || !raw.trim()) return false;
+      const data = JSON.parse(raw);
+      const signature = JSON.stringify(data);
+      if (signature === media.signature) return false;
+      media.signature = signature;
+      for (const key of ["personagens", "personagensExt", "audio"]) {
+        media[key] = new Map();
+        for (const f of data[key] || []) {
+          media[key].set(f.name.replace(/\.[^.]+$/, "").toLowerCase(), f);
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function mediaUrl(folder, entry) {
+    return `${folder}/${encodeURIComponent(entry.name)}?v=${entry.v}`;
+  }
+
+  function customCharArt(charId, kind) {
+    const entry = media.personagens.get(`${charId}_arte_${kind}`.toLowerCase());
+    return entry ? mediaUrl("personagens", entry) : null;
+  }
+
+  const CHAR_SEMFUNDO_ALIASES = {
+    orion: ["orion_semfundo"],
+    venus: ["venus_semfundo", "rosa_semfundo"],
+    paradox: ["paradox_semfundo", "paradoxo_semfundo"],
+    nebula: ["nebula_semfundo"],
+    firestar: ["firestar_semfundo"],
+    lyra: ["lyra_semfundo"],
+    altair: ["altair_semfundo"],
+    nyx: ["nyx_semfundo"],
+  };
+
+  function extSemFundoArt(charId) {
+    const names = CHAR_SEMFUNDO_ALIASES[charId] || [`${charId}_semfundo`];
+    for (const nm of names) {
+      const eExt = media.personagensExt.get(nm);
+      if (eExt) return mediaUrl("personagens-ext", eExt);
+      const eLocal = media.personagens.get(nm);
+      if (eLocal) return mediaUrl("personagens", eLocal);
+    }
+    return null;
+  }
+
+  function lobbyArtSrc(ch) {
+    return customCharArt(ch.id, "lobby") || extSemFundoArt(ch.id) || TRANSPARENT_CHAR_ARTS[ch.id] || ch.art || ch.avatar;
+  }
+
+  function tableArtSrc(ch) {
+    return customCharArt(ch.id, "mesa") || customCharArt(ch.id, "lobby") || extSemFundoArt(ch.id) || TRANSPARENT_CHAR_ARTS[ch.id] || ch.art || ch.avatar;
+  }
+
+  const savedMusicVolRaw = localStorage.getItem("nexus_music_vol");
+  const sound = {
+    unlocked: false,
+    muted: localStorage.getItem("nexus_muted") === "1",
+    // Começa baixo por padrão (15%) para não assustar novos jogadores ao entrar no lobby
+    musicVol: savedMusicVolRaw !== null ? Number(savedMusicVolRaw) : 0.15,
+    userAdjustedMusic: savedMusicVolRaw !== null,
+    sfxVol: Number(localStorage.getItem("nexus_sfx_vol") ?? 0.75),
+    musicEl: null,
+    currentUrl: "",
+    fadeTimer: null,
+    fadeMultiplier: 1,
+    isLobbyTrack: false,
+    seen: null,
+  };
+
+  function findAudioUrl(...bases) {
+    for (const base of bases) {
+      const entry = media.audio.get(String(base).toLowerCase());
+      if (entry) return mediaUrl("audio", entry);
+    }
+    return null;
+  }
+
+  function stopMusicFade() {
+    if (sound.fadeTimer) {
+      clearInterval(sound.fadeTimer);
+      sound.fadeTimer = null;
+    }
+    sound.fadeMultiplier = 1;
+  }
+
+  function computeEffectiveMusicVolume() {
+    const base = Math.max(0, Math.min(1, sound.musicVol));
+    // No lobby/entrada a música fica naturalmente mais suave (55% do slider, máx 0.14 se o jogador não aumentou manualmente)
+    let target = base;
+    if (sound.isLobbyTrack) {
+      target = sound.userAdjustedMusic ? base * 0.65 : Math.min(base, 0.12);
+    }
+    return Math.max(0, Math.min(1, target * sound.fadeMultiplier));
+  }
+
+  function startMusicFadeIn(durationMs = 3600) {
+    if (sound.fadeTimer) clearInterval(sound.fadeTimer);
+    sound.fadeMultiplier = 0.04;
+    if (sound.musicEl) {
+      sound.musicEl.volume = computeEffectiveMusicVolume();
+    }
+    const steps = 36;
+    const stepMs = Math.max(40, Math.round(durationMs / steps));
+    let curStep = 0;
+    sound.fadeTimer = setInterval(() => {
+      curStep += 1;
+      sound.fadeMultiplier = Math.min(1, curStep / steps);
+      if (sound.musicEl) {
+        sound.musicEl.volume = computeEffectiveMusicVolume();
+      }
+      if (curStep >= steps) {
+        stopMusicFade();
+      }
+    }, stepMs);
+  }
+
+  function getMusicUniverseIdWithoutSpoiler() {
+    if (!app.table) return "o-alerta";
+    const uTrans = app.table.lastUniverseTransition;
+    if (uTrans) {
+      const transitionStillAnimating =
+        Boolean(app.incursionAnimating) ||
+        Boolean(app.hexRouletteRunning) ||
+        Boolean(app.rouletteInterval) ||
+        uTrans.seq > (app.musicRevealedTransitionSeq || 0);
+      if (transitionStillAnimating && uTrans.fromUniverseId) {
+        return uTrans.fromUniverseId;
+      }
+    }
+    return app.table.activeUniverseId;
+  }
+
+  function updateMusic() {
+    let url = null;
+    const inGame = app.view === "game" && Boolean(app.table);
+    sound.isLobbyTrack = !inGame;
+    if (inGame) {
+      const safeUid = getMusicUniverseIdWithoutSpoiler();
+      url = findAudioUrl(`musica_${safeUid}`, "musica_mesa");
+    } else {
+      url = findAudioUrl("musica_lobby", "musica_mesa");
+    }
+    if (!sound.musicEl) {
+      sound.musicEl = new Audio();
+      sound.musicEl.loop = true;
+    }
+    const el = sound.musicEl;
+    el.muted = sound.muted;
+    if (!url || !sound.unlocked) {
+      if (!url && !el.paused) el.pause();
+      if (!url) sound.currentUrl = "";
+      el.volume = computeEffectiveMusicVolume();
+      return;
+    }
+    if (sound.currentUrl !== url) {
+      sound.currentUrl = url;
+      el.src = url;
+      // Fade-in suave (mais longo no lobby para nunca dar susto, e suave na revelação de novo universo)
+      startMusicFadeIn(inGame ? 1800 : 3800);
+    } else {
+      el.volume = computeEffectiveMusicVolume();
+    }
+    if (el.paused) {
+      startMusicFadeIn(inGame ? 1800 : 3800);
+      el.play().catch(() => {});
+    }
+  }
+
+  function playSfx(...bases) {
+    if (!sound.unlocked || sound.muted) return;
+    const url = findAudioUrl(...bases);
+    if (!url) return;
+    const a = new Audio(url);
+    a.volume = Math.max(0, Math.min(1, sound.sfxVol));
+    a.play().catch(() => {});
+  }
+
+  function checkSfx(isInitial) {
+    const t = app.table;
+    if (!t) return;
+    const cur = {
+      roll: t.lastRollSeq || 0,
+      ev: t.lastEventRollSeq || 0,
+      rup: t.pendingRupturePrompt?.seq || 0,
+      uni: t.lastUniverseTransition?.seq || 0,
+      cat: t.lastCataclysmSeq || 0,
+      duel: t.lastDuelRollSeq || 0,
+    };
+    const prev = sound.seen;
+    sound.seen = cur;
+    if (isInitial || !prev) return;
+    if (cur.duel > prev.duel) playSfx("som_dado");
+    if (cur.cat > prev.cat) playSfx("som_cataclisma", "som_dado");
+    if (cur.roll > prev.roll) playSfx("som_dado");
+    if (cur.ev > prev.ev) playSfx("som_dado_evento", "som_dado");
+    if (cur.rup > prev.rup) playSfx("som_ruptura");
+    if (cur.uni > prev.uni) playSfx("som_universo");
+  }
+
+  function setupAudioUi() {
+    const unlock = () => {
+      if (sound.unlocked) return;
+      sound.unlocked = true;
+      updateMusic();
+    };
+    document.addEventListener("pointerdown", unlock);
+    document.addEventListener("keydown", unlock);
+
+    const btnToggle = document.getElementById("btnAudioToggle");
+    const panel = document.getElementById("audioSliders");
+    const rngMusic = document.getElementById("rngMusic");
+    const rngSfx = document.getElementById("rngSfx");
+    const btnMute = document.getElementById("btnMute");
+    const refreshUi = () => {
+      if (btnToggle) btnToggle.textContent = sound.muted ? "🔇" : "🔊";
+      if (btnMute) btnMute.textContent = sound.muted ? "Ativar som" : "Silenciar";
+      if (rngMusic) rngMusic.value = String(Math.round(sound.musicVol * 100));
+      if (rngSfx) rngSfx.value = String(Math.round(sound.sfxVol * 100));
+    };
+    refreshUi();
+    if (btnToggle && panel) btnToggle.addEventListener("click", () => panel.classList.toggle("hidden"));
+    if (rngMusic)
+      rngMusic.addEventListener("input", () => {
+        stopMusicFade();
+        sound.userAdjustedMusic = true;
+        sound.musicVol = Number(rngMusic.value) / 100;
+        localStorage.setItem("nexus_music_vol", String(sound.musicVol));
+        updateMusic();
+      });
+    if (rngSfx)
+      rngSfx.addEventListener("input", () => {
+        sound.sfxVol = Number(rngSfx.value) / 100;
+        localStorage.setItem("nexus_sfx_vol", String(sound.sfxVol));
+      });
+    if (btnMute)
+      btnMute.addEventListener("click", () => {
+        sound.muted = !sound.muted;
+        localStorage.setItem("nexus_muted", sound.muted ? "1" : "0");
+        refreshUi();
+        updateMusic();
+      });
+
+    loadMedia().then(updateMusic);
+    setInterval(updateMusic, 1500);
+    // Detecta artes/áudios novos colocados nas pastas sem precisar reiniciar
+    setInterval(async () => {
+      if (!(await loadMedia())) return;
+      if (app.room && app.view === "lobby") renderLobbyView();
+      if (app.room && app.table && app.view === "game") renderPlayersList();
+      updateMusic();
+    }, 8000);
+  }
+
+  function renderPlayersList() {
+    if (!app.room || !app.table) return;
+    if (els.topTurnOrderBar) els.topTurnOrderBar.innerHTML = "";
+    if (els.playersList) els.playersList.innerHTML = "";
+
+    if (els.playersCountLabel) {
+      els.playersCountLabel.textContent = `${app.room.players.length}`;
+    }
+
+    const u = UNIVERSES.find((item) => item.id === app.table.activeUniverseId) || UNIVERSES[0];
+    const showPiecesBadge = Boolean(u && u.hasBlackTokens);
+    const showZombieBtn = Boolean(u && u.hasZombies);
+    const isNexusLocked = app.table.activeUniverseId === "o-alerta";
+
+    // 1. TOPO: HEXÁGONOS DOS PERSONAGENS NA ORDEM DE TURNOS (O DA VEZ MAIOR E DESTACADO, COMO NO MOCKUP!)
+    app.room.players.forEach((p, idx) => {
+      if (!p.hasChosenChar) return;
+      const isCurrent = idx === app.table.activePlayerIndex;
+      const isMe = p.id === app.youId;
+      const isMine = canControlPlayer(p);
+      const ch = CHARACTERS.find((c) => c.id === p.charId) || CHARACTERS[0];
+      const avatarSrc = ch.avatar || ch.art;
+      const posLabel = p.position === 0 ? "Início" : p.position === 80 ? "FIM" : `Casa ${p.position}`;
+
+      if (els.topTurnOrderBar) {
+        const hexItem = document.createElement("div");
+        const isInspected = app.inspectedRightPlayerId === p.id;
+        hexItem.className = `mockup-top-hex-item ${isCurrent ? "active-turn" : ""} ${isInspected ? "inspected" : ""} ${p.isZombie ? "is-zombie" : ""} ${isPlayerLostToMeteor(p) ? "meteor-lost" : ""}`;
+        hexItem.style.setProperty("--hex-color", p.isZombie ? "#4ade80" : ch.color);
+        hexItem.title = `${idx + 1}º no turno: ${p.name} (${ch.name} · ${posLabel}) — Clique para ver no painel direito`;
+
+        const rollBadgeHtml = p.lastRoll
+          ? `<span class="hex-last-roll-badge" title="Última rolagem de ${escapeHtml(p.name)}">🎲${
+              p.lastRoll.count === 2 ? `${p.lastRoll.d1}|${p.lastRoll.d2}` : p.lastRoll.d1 ?? p.lastRoll.sum
+            }</span>`
+          : "";
+
+        const turnTagText = isCurrent ? (isMine ? "SUA VEZ" : "JOGANDO") : `${idx + 1}º`;
+
+        hexItem.innerHTML = `
+          <div class="hex-frame-outer">
+            <div class="hex-frame-inner">
+              <img src="${avatarSrc}" alt="${ch.name}" class="hex-avatar-img" />
+            </div>
+          </div>
+          ${rollBadgeHtml}
+          <span class="hex-turn-caption ${isCurrent ? "current" : ""}">${p.isZombie ? "🧟 " : ""}${escapeHtml(p.name)} · ${turnTagText}</span>
+        `;
+
+        hexItem.addEventListener("click", () => {
+          app.inspectedRightPlayerId = p.id;
+          renderPlayersList();
+        });
+
+        els.topTurnOrderBar.appendChild(hexItem);
+      }
+    });
+
+    // 2. CANTO DIREITO FIEL AO MOCKUP: ARTE GRANDE DO PERSONAGEM + NOME DO JOGADOR EM DESTAQUE + HABILIDADES DELE
+    if (els.playersList) {
+      const chosenPlayers = app.room.players.filter((p) => p.hasChosenChar);
+      if (!chosenPlayers.length) return;
+
+      const mePlayer = chosenPlayers.find((p) => p.id === app.youId);
+      const activeTurnPlayer = app.room.players[app.table.activePlayerIndex];
+      const displayedPlayer =
+        chosenPlayers.find((p) => p.id === app.inspectedRightPlayerId) ||
+        mePlayer ||
+        activeTurnPlayer ||
+        chosenPlayers[0];
+
+      if (!displayedPlayer) return;
+      const dispIdx = app.room.players.findIndex((p) => p.id === displayedPlayer.id);
+      const isCurrent = dispIdx === app.table.activePlayerIndex;
+      const isMine = canControlPlayer(displayedPlayer);
+      const ch = CHARACTERS.find((c) => c.id === displayedPlayer.charId) || CHARACTERS[0];
+      const fullArtSrc = tableArtSrc(ch);
+      const hasTransparentArt = Boolean(
+        extSemFundoArt(ch.id) || TRANSPARENT_CHAR_ARTS[ch.id] || customCharArt(ch.id, "mesa") || customCharArt(ch.id, "lobby")
+      );
+      const posLabel =
+        displayedPlayer.position === 0
+          ? "Casa Início"
+          : displayedPlayer.position === 80
+          ? "Casa 80 (FIM)"
+          : `Casa ${displayedPlayer.position}`;
+
+      const habConstant = /constante/i.test(ch.abilityUsage || "");
+      const awkConstant = /constante/i.test(ch.awakeningUsage || "");
+      const adrStateRight = getLastSurvivorAdrenalineState();
+      const showAdrenalineCard = Boolean(
+        adrStateRight && adrStateRight.survivor.id === displayedPlayer.id && canControlPlayer(displayedPlayer)
+      );
+
+      // Seletor rápido de abas caso queira espiar outro jogador na mesa
+      const tabsHtml =
+        chosenPlayers.length > 1
+          ? `<div class="showcase-player-tabs">
+               ${chosenPlayers
+                 .map((pl) => {
+                   const pch = CHARACTERS.find((c) => c.id === pl.charId) || CHARACTERS[0];
+                   const sel = pl.id === displayedPlayer.id;
+                   return `<button type="button" class="showcase-tab-btn ${sel ? "active" : ""}" data-inspect-pid="${pl.id}" style="--tab-col:${pch.color}">
+                             ${escapeHtml(pl.name)}
+                           </button>`;
+                 })
+                 .join("")}
+             </div>`
+          : "";
+
+      const habBadgeText = showAdrenalineCard
+        ? adrStateRight.zombieWithin5
+          ? "🔥 Adrenalina!"
+          : "⚡ Adrenalina"
+        : !habConstant && !displayedPlayer.abilityUsed
+          ? "● Disponível"
+          : !isNexusLocked && !awkConstant && !displayedPlayer.awakeningUsed
+            ? "⚡ Despertar"
+            : "Ver";
+
+      els.playersList.innerHTML = `
+        ${tabsHtml}
+        <div class="mockup-right-hero left-hero-showcase" style="--hero-color:${ch.color}">
+          <div class="hero-stage-side-row">
+            <div class="mockup-art-stage ${hasTransparentArt ? "transparent-art" : "framed-art"} ${displayedPlayer.isZombie ? "is-zombie" : ""}" id="btnHeroArtOpenAbilities" title="Clique para ver ou usar as habilidades de ${escapeHtml(ch.name)}">
+              <img src="${fullArtSrc}" alt="${ch.name}" class="mockup-character-standing-img" />
+              ${displayedPlayer.isZombie ? `<div class="zombie-ribbon">🧟 ZUMBI</div>` : ""}
+            </div>
+
+            <div class="hero-side-actions-col">
+              <button type="button" id="btnOpenHeroAbilities" class="btn-hero-abilities btn-hero-abilities-side ${showAdrenalineCard && adrStateRight.zombieWithin5 ? "adrenaline-pulse" : ""}" title="Ver Habilidade e Despertar Nexus">
+                <span class="hab-side-ico">⚡</span>
+                <span class="hab-side-title">Habilidades</span>
+                <small class="hero-hab-pill">${habBadgeText}</small>
+              </button>
+              ${
+                showZombieBtn
+                  ? `<button type="button" class="micro-btn hero-side-zombie-btn" id="btnHeroZombie" title="Alternar Zumbi">🧟 ${displayedPlayer.isZombie ? "Zumbi" : "Humano"}</button>`
+                  : ""
+              }
+            </div>
+          </div>
+
+          <div class="hero-nameplate-full">
+            <h2 class="mockup-player-big-name" style="--name-glow:${ch.color}" title="${escapeHtml(displayedPlayer.name)}">${escapeHtml(displayedPlayer.name).toUpperCase()}</h2>
+            <span class="mockup-agent-subtitle" style="color:${ch.color}">Agente ${escapeHtml(ch.name)} · ${escapeHtml(ch.colorName)} · ${posLabel}</span>
+          </div>
+        </div>
+      `;
+
+      els.playersList.querySelectorAll("[data-inspect-pid]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          app.inspectedRightPlayerId = btn.getAttribute("data-inspect-pid");
+          renderPlayersList();
+        });
+      });
+
+      const bindHero = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener("click", fn);
+      };
+      bindHero("btnOpenHeroAbilities", () => openHeroAbilitiesModal(displayedPlayer.id));
+      bindHero("btnHeroArtOpenAbilities", () => openHeroAbilitiesModal(displayedPlayer.id));
+      bindHero("btnHeroZombie", () => sendCommand("table.toggleZombie", { playerId: displayedPlayer.id }));
+
+      // Se o modal local de habilidades estiver aberto, atualiza em tempo real
+      if (els.heroAbilitiesModal && !els.heroAbilitiesModal.classList.contains("hidden")) {
+        renderHeroAbilitiesModalContent();
+      }
+    }
+  }
+
+  let turnNoticeTimeout = null;
+  function announceTurn(player) {
+    if (!player || !els.turnNoticeBanner) return;
+    els.turnNoticeText.innerHTML = `Vez de <strong>${escapeHtml(player.name)}</strong> (${escapeHtml(player.charName)})`;
+    els.turnNoticeBanner.style.borderColor = player.color;
+    els.turnNoticeBanner.classList.remove("hidden", "fade-out");
+
+    clearTimeout(turnNoticeTimeout);
+    turnNoticeTimeout = setTimeout(() => {
+      els.turnNoticeBanner.classList.add("fade-out");
+      setTimeout(() => {
+        els.turnNoticeBanner.classList.add("hidden");
+        els.turnNoticeBanner.classList.remove("fade-out");
+      }, 260);
+    }, 1400);
+  }
+
+  // Modal de Ficha Limpa (SÓ ARTE DO PERSONAGEM + TEXTO ATUALIZADO, SEM CARTA ANTIGA)
+  function openCardPreview(charId) {
+    const ch = CHARACTERS.find((c) => c.id === charId) || CHARACTERS[0];
+    if (!els.cardPreviewModal) return;
+    els.cardPreviewTitle.textContent = `${ch.name} · Cor ${ch.colorName}`;
+    els.cardPreviewImg.src = ch.art || ch.avatar;
+    els.cardPreviewImg.style.borderColor = ch.color;
+    if (els.cardPreviewAbilityUsage) {
+      els.cardPreviewAbilityUsage.textContent = ch.abilityUsage || "Constante";
+    }
+    els.cardPreviewAbilityText.textContent = ch.ability || "";
+    if (els.cardPreviewAwakeningUsage) {
+      els.cardPreviewAwakeningUsage.textContent = ch.awakeningUsage || "Constante";
+    }
+    els.cardPreviewAwakeningText.textContent = ch.awakening || "";
+    els.cardPreviewModal.classList.remove("hidden");
+  }
+
+  function closeCardPreview() {
+    if (els.cardPreviewModal) els.cardPreviewModal.classList.add("hidden");
+  }
+
+  function openHeroAbilitiesModal(playerId) {
+    if (!app.room) return;
+    const p =
+      app.room.players.find((pl) => pl.id === playerId) ||
+      app.room.players.find((pl) => pl.id === app.inspectedRightPlayerId) ||
+      app.room.players.find((pl) => pl.id === app.youId) ||
+      app.room.players[0];
+    if (p) {
+      openUseAbilityModal(p);
+    }
+  }
+
+  function closeHeroAbilitiesModal() {
+    if (els.heroAbilitiesModal) els.heroAbilitiesModal.classList.add("hidden");
+  }
+
+  function renderHeroAbilitiesModalContent() {
+    if (!els.heroAbilitiesModalBody || !app.room || !app.table) return;
+    const p =
+      app.room.players.find((pl) => pl.id === app.heroAbilitiesModalPlayerId) ||
+      app.room.players.find((pl) => pl.id === app.inspectedRightPlayerId) ||
+      app.room.players.find((pl) => pl.id === app.youId) ||
+      app.room.players[0];
+    if (!p) return;
+
+    const ch = CHARACTERS.find((c) => c.id === p.charId) || CHARACTERS[0];
+    const habConstant = /constante/i.test(ch.abilityUsage || "");
+    const awkConstant = /constante/i.test(ch.awakeningUsage || "");
+    const isNexusLocked = app.table.activeUniverseId === "o-alerta";
+    const adrState = getLastSurvivorAdrenalineState();
+    const showAdrenaline = Boolean(adrState && adrState.survivor.id === p.id);
+
+    if (els.heroAbilitiesModalTitle) {
+      els.heroAbilitiesModalTitle.textContent = `⚡ ${p.name} · Agente ${ch.name}`;
+    }
+
+    els.heroAbilitiesModalBody.innerHTML = `
+      <div class="mockup-abilities-stack modal-abilities-stack" style="--hero-color:${ch.color}">
+        <div class="sheet-ability-item">
+          <div class="sheet-ability-head">
+            <span class="sheet-ability-name">Habilidade (${escapeHtml(ch.abilityUsage)})</span>
+            ${
+              habConstant
+                ? `<span class="sheet-status-tag const">∞ Constante</span>`
+                : `<button type="button" id="btnModalHeroToggleHab" class="sheet-toggle-used-btn ${p.abilityUsed ? "used" : "avail"}">
+                     ${p.abilityUsed ? "✕ Já Usada" : "● Usar Habilidade"}
+                   </button>`
+            }
+          </div>
+          <p class="sheet-ability-desc">${escapeHtml(ch.ability)}</p>
+        </div>
+
+        <div class="sheet-ability-item awakening">
+          <div class="sheet-ability-head">
+            <span class="sheet-ability-name" style="color:var(--gold)">⚡ Despertar Nexus (${escapeHtml(ch.awakeningUsage)})</span>
+            ${
+              isNexusLocked
+                ? `<span class="sheet-status-tag locked">🔒 2º Universo</span>`
+                : awkConstant
+                  ? `<span class="sheet-status-tag const">∞ Constante</span>`
+                  : `<button type="button" id="btnModalHeroToggleAwk" class="sheet-toggle-used-btn ${p.awakeningUsed ? "used" : "avail"}">
+                       ${p.awakeningUsed ? "✕ Já Usado" : "● Usar Despertar"}
+                     </button>`
+            }
+          </div>
+          <p class="sheet-ability-desc">${escapeHtml(ch.awakening)}</p>
+        </div>
+
+        ${
+          showAdrenaline
+            ? `<div class="sheet-ability-item adrenaline-card ${adrState.zombieWithin5 ? "danger-close" : ""}">
+                 <div class="sheet-ability-head">
+                   <span class="sheet-ability-name" style="color:#fde047">⚡ Adrenalina (Último Sobrevivente)</span>
+                   <span class="sheet-status-tag adr-tag">${
+                     adrState.zombieWithin5 ? `🔥 Zumbi a ${adrState.nearestDist} casa(s)` : "● Ativa"
+                   }</span>
+                 </div>
+                 <p class="sheet-ability-desc">Se houver um Zumbi a até 5 casas de distância, você pode rolar o dado de movimento novamente.</p>
+               </div>`
+            : ""
+        }
+      </div>
+    `;
+
+    const btnHab = document.getElementById("btnModalHeroToggleHab");
+    if (btnHab) {
+      btnHab.addEventListener("click", () =>
+        sendCommand("table.toggleAbilityUsed", { playerId: p.id, kind: "ability" })
+      );
+    }
+    const btnAwk = document.getElementById("btnModalHeroToggleAwk");
+    if (btnAwk) {
+      btnAwk.addEventListener("click", () =>
+        sendCommand("table.toggleAbilityUsed", { playerId: p.id, kind: "awakening" })
+      );
+    }
+  }
+
+  function openUniverseInfoModal() {
+    if (!els.universeInfoModal || !app.table) return;
+    const u = UNIVERSES.find((item) => item.id === app.table.activeUniverseId) || UNIVERSES[0];
+    if (!u) return;
+
+    els.universeInfoModalTitle.textContent = `Universo: ${u.name}`;
+    const modsHtml = (u.modulators || []).map((m) => `<li>${escapeHtml(m)}</li>`).join("");
+    let tableHtml = "";
+    if (u.meteorDestructionTable && u.meteorDestructionTable.length) {
+      const rows = u.meteorDestructionTable
+        .map(
+          (r) =>
+            `<tr><td><strong>${escapeHtml(r.step)}</strong></td><td>${escapeHtml(r.destroyed)}</td><td>${escapeHtml(r.note || "—")}</td></tr>`
+        )
+        .join("");
+      tableHtml = `
+        <div class="u-info-block">
+          <h4>Tabela da Zona de Impacto (Ablon-13)</h4>
+          <table class="meteor-table" style="width:100%;border-collapse:collapse;font-size:0.84rem;margin-top:6px">
+            <thead>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.15);text-align:left">
+                <th style="padding:5px">Rodada</th>
+                <th style="padding:5px">Casas Destruídas</th>
+                <th style="padding:5px">Efeito</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    els.universeInfoModalBody.innerHTML = `
+      <div class="u-info-block"><h4>Descrição</h4><p>${escapeHtml(u.description || "")}</p></div>
+      <div class="u-info-block"><h4>Objetivo</h4><p><strong>${escapeHtml(u.objective || "")}</strong></p></div>
+      <div class="u-info-block"><h4>Modificadores / Moduladores</h4><ul class="u-info-list">${modsHtml}</ul></div>
+      ${tableHtml}
+    `;
+    els.universeInfoModal.classList.remove("hidden");
+  }
+
+  function closeUniverseInfoModal() {
+    if (els.universeInfoModal) els.universeInfoModal.classList.add("hidden");
+  }
+
+  function openEventsTableModal() {
+    if (!els.eventsTableModal || !app.table) return;
+    const u = UNIVERSES.find((item) => item.id === app.table.activeUniverseId) || UNIVERSES[0];
+    const table = EVENTS_BY_UNIVERSE[u.id] || {};
+    const activeEventP = app.room.players[app.table.activePlayerIndex];
+    const canForceEvent = Boolean(activeEventP && activeEventP.charId === "paradox");
+    els.eventsTableModalTitle.textContent = `Eventos (2 a 12) · ${u.name}`;
+    els.eventsTableModalList.innerHTML = canForceEvent
+      ? `<p class="events-table-note">✨ Vez do Paradox: ele pode escolher e ativar um evento.</p>`
+      : `<p class="events-table-note">🎲 Os eventos só são ativados pelos dados. (Apenas o Paradox pode escolher.)</p>`;
+
+    for (let sum = 2; sum <= 12; sum++) {
+      const ev = table[sum] || { title: `Evento #${sum}`, effect: "" };
+      const row = document.createElement("div");
+      row.className = "event-table-row";
+      row.innerHTML = `
+        <div class="event-table-sum">${sum}</div>
+        <div class="event-table-text"><strong>${escapeHtml(ev.title)}:</strong> ${escapeHtml(ev.effect)}</div>
+        ${canForceEvent ? `<button type="button" class="btn-ghost btn-xs">Ativar</button>` : ""}
+      `;
+      const actBtn = row.querySelector("button");
+      if (actBtn) {
+        actBtn.addEventListener("click", () => {
+          sendCommand("table.forceEventSum", { sum });
+          closeEventsTableModal();
+        });
+      }
+      els.eventsTableModalList.appendChild(row);
+    }
+    els.eventsTableModal.classList.remove("hidden");
+  }
+
+  function closeEventsTableModal() {
+    if (els.eventsTableModal) els.eventsTableModal.classList.add("hidden");
+  }
+
+  /* ==========================================================================
+     12B. MODAL DE USO DE HABILIDADE E ROLETA/GRID DE PONTO DE RUPTURA (2D6)
+     ========================================================================== */
+  function openUseAbilityModal(playerObj) {
+    if (!els.useAbilityModal || !playerObj || !app.room || !app.table) return;
+    const ch = CHARACTERS.find((c) => c.id === playerObj.charId) || CHARACTERS[0];
+    const isNexusLocked = app.table.activeUniverseId === "o-alerta";
+    const isMine = canControlPlayer(playerObj);
+    const others = app.room.players.filter((o) => o.id !== playerObj.id && o.hasChosenChar);
+    const u = UNIVERSES.find((item) => item.id === app.table.activeUniverseId) || UNIVERSES[0];
+    const showPiecesBadge = Boolean(u && u.hasBlackTokens);
+    const showZombieBtn = Boolean(u && u.hasZombies) || app.table.isPlaytestMode;
+
+    els.useAbilityModalTitle.textContent = `${ch.name} (${ch.colorName}) · Jogador: ${playerObj.name}`;
+
+    const habChip = formatAbilityMarkerChip(ch.abilityUsage, playerObj.abilityUsed, false, false);
+    const awkChip = formatAbilityMarkerChip(ch.awakeningUsage, playerObj.awakeningUsed, true, isNexusLocked);
+
+    // 1. Bloco de Habilidade Comum
+    let commonActionHtml = `<small style="color:var(--text-muted)">∞ Habilidade Constante — aplicada automaticamente pelo jogo.</small>`;
+    if (ch.id === "paradox") {
+      if (playerObj.abilityUsed) {
+        commonActionHtml = `<small style="color:#ff80ab;font-weight:700">✕ STATUS: JÁ UTILIZADA NESTA PARTIDA.</small>`;
+      } else if (isMine) {
+        const opts = [3, 4, 5, 6, 7, 8, 9, 10, 11]
+          .map((n) => `<option value="${n}">Evento #${n}</option>`)
+          .join("");
+        commonActionHtml = `
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <select id="selParadoxEventSum" class="clean-select">${opts}</select>
+            <button id="btnExecParadoxAbility" type="button" class="btn-secondary btn-sm">Usar Habilidade</button>
+          </div>
+        `;
+      } else {
+        commonActionHtml = `<small style="color:#4ade80;font-weight:700">● STATUS: DISPONÍVEL (1x na Partida)</small>`;
+      }
+    } else if (ch.id === "lyra") {
+      if (playerObj.abilityUsed) {
+        commonActionHtml = `<small style="color:#ff80ab;font-weight:700">✕ STATUS: JÁ UTILIZADA NESTA PARTIDA.</small>`;
+      } else if (isMine) {
+        commonActionHtml = `<button id="btnExecLyraAbility" type="button" class="btn-primary" style="margin-top:6px">Usar Habilidade (+6 casas)</button>`;
+      } else {
+        commonActionHtml = `<small style="color:#4ade80;font-weight:700">● STATUS: DISPONÍVEL (1x na Partida)</small>`;
+      }
+    } else if (ch.id === "firestar") {
+      if (playerObj.canAdjustEvenRoll && !playerObj.evenAdjustedThisRoll && isMine) {
+        commonActionHtml = `
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <button id="btnFirestarMinus" type="button" class="btn-secondary btn-sm">Subtrair -1 casa</button>
+            <button id="btnFirestarPlus" type="button" class="btn-primary btn-sm">Somar +1 casa</button>
+          </div>
+        `;
+      } else {
+        commonActionHtml = `<small style="color:var(--text-muted)">∞ Constante — disponível logo após rolar um número PAR no dado de movimento.</small>`;
+      }
+    }
+
+    // 2. Bloco de Despertar Nexus
+    const effectiveAwkId =
+      ch.id === "paradox" && playerObj.copiedAwakeningFrom ? playerObj.copiedAwakeningFrom : ch.id;
+    const effectiveAwkChar = CHARACTERS.find((c) => c.id === effectiveAwkId) || ch;
+
+    let awakeningActionHtml = "";
+    if (isNexusLocked) {
+      awakeningActionHtml = `<small style="color:var(--text-muted)">🔒 STATUS: BLOQUEADO (Ativa quando o 1º novo Universo entrar em jogo).</small>`;
+    } else if (playerObj.awakeningUsed && !/constante/i.test(effectiveAwkChar.awakeningUsage || "")) {
+      awakeningActionHtml = `<small style="color:#ff80ab;font-weight:700">✕ STATUS: JÁ UTILIZADO NESTE UNIVERSO (Renova se o Universo mudar).</small>`;
+    } else if (!isMine) {
+      const isConstAwk = /constante/i.test(effectiveAwkChar.awakeningUsage || "");
+      awakeningActionHtml = `<small style="color:${isConstAwk ? "var(--accent)" : "#4ade80"};font-weight:700">${
+        isConstAwk ? "∞ STATUS: CONSTANTE (Ativo)" : "● STATUS: DISPONÍVEL NESTE UNIVERSO"
+      }</small>`;
+    } else if (ch.id === "paradox" && !playerObj.copiedAwakeningFrom) {
+      if (!others.length) {
+        awakeningActionHtml = `<small style="color:var(--text-muted)">Nenhum outro jogador na sala para copiar.</small>`;
+      } else {
+        const pOpts = others
+          .map((o) => `<option value="${o.id}">${escapeHtml(o.name)} (${escapeHtml(o.charName)})</option>`)
+          .join("");
+        awakeningActionHtml = `
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <select id="selParadoxCopyTarget" class="clean-select">${pOpts}</select>
+            <button id="btnExecParadoxCopy" type="button" class="btn-secondary btn-sm">Copiar Despertar</button>
+          </div>
+        `;
+      }
+    } else if (effectiveAwkId === "venus" || effectiveAwkId === "lyra" || effectiveAwkId === "altair") {
+      if (!others.length) {
+        awakeningActionHtml = `<small style="color:var(--text-muted)">É necessário outro jogador na partida como alvo.</small>`;
+      } else {
+        const pOpts = others
+          .map((o) => `<option value="${o.id}">${escapeHtml(o.name)} (Casa ${o.position})</option>`)
+          .join("");
+        awakeningActionHtml = `
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <select id="selAwakeningTarget" class="clean-select">${pOpts}</select>
+            <button id="btnExecTargetAwakening" type="button" class="btn-primary btn-sm">Usar Despertar Nexus</button>
+          </div>
+        `;
+      }
+    } else if (effectiveAwkId === "firestar") {
+      const minT = Math.max(0, playerObj.position - 5);
+      const maxT = Math.min(80, playerObj.position + 5);
+      const tileOpts = [];
+      for (let tId = minT; tId <= maxT; tId++) {
+        if (tId === playerObj.position) continue;
+        const occ = app.room.players.some((o) => o.id !== playerObj.id && o.hasChosenChar && o.position === tId);
+        if (!occ) tileOpts.push(`<option value="${tId}">Casa ${tId} (${tId > playerObj.position ? `+${tId - playerObj.position}` : tId - playerObj.position})</option>`);
+      }
+      awakeningActionHtml = tileOpts.length
+        ? `<div style="display:flex;gap:8px;margin-top:6px">
+             <select id="selFirestarTile" class="clean-select">${tileOpts.join("")}</select>
+             <button id="btnExecFirestarAwakening" type="button" class="btn-primary btn-sm">Mover sem dado</button>
+           </div>`
+        : `<small style="color:#fca5a5">Nenhuma casa livre em até 5 espaços.</small>`;
+    } else if (effectiveAwkId === "nyx") {
+      awakeningActionHtml = `<button id="btnExecNyxAwakening" type="button" class="btn-primary" style="margin-top:6px">Pular rolagem e avançar +3 casas</button>`;
+    } else {
+      awakeningActionHtml = `<small style="color:var(--text-muted)">∞ Despertar Constante — aplicado automaticamente.</small>`;
+    }
+
+    const artSrc = ch.art || ch.avatar;
+    const adrStateModal = getLastSurvivorAdrenalineState();
+    const showAdrModal = Boolean(adrStateModal && adrStateModal.survivor.id === playerObj.id);
+
+    els.useAbilityModalBody.innerHTML = `
+      <div class="char-modal-hero">
+        <img src="${artSrc}" alt="${ch.name}" class="char-modal-avatar" style="border-color:${ch.color}" />
+        <div class="char-modal-meta">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong style="font-size:1.1rem;color:${ch.color}">${escapeHtml(ch.name)}</strong>
+            <span class="usage-pill">Casa ${playerObj.position}</span>
+            ${playerObj.isZombie ? `<span class="zombie-badge-pill">🧟 Zumbi</span>` : ""}
+          </div>
+          <div class="ability-markers-row" style="margin-top:4px">
+            ${habChip}
+            ${awkChip}
+          </div>
+          ${
+            showZombieBtn || showPiecesBadge
+              ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px">
+                   ${
+                     showZombieBtn
+                       ? `<button id="btnModalToggleZombie" type="button" class="micro-btn">🧟 Alternar Zumbi</button>`
+                       : ""
+                   }
+                   ${
+                     showPiecesBadge
+                       ? `<span class="pieces-readonly-badge" title="Fichas coletadas no tabuleiro">⚙️ Fichas: <strong>${playerObj.pieces || 0}</strong></span>`
+                       : ""
+                   }
+                 </div>`
+              : ""
+          }
+        </div>
+      </div>
+
+      <div class="ability-box">
+        <div class="ability-box-head">
+          <span class="ability-title">Habilidade Comum</span>
+          <span class="usage-pill">${/constante/i.test(ch.abilityUsage) ? "∞ Constante" : escapeHtml(ch.abilityUsage)}</span>
+        </div>
+        <p>${escapeHtml(ch.ability)}</p>
+        ${commonActionHtml}
+      </div>
+
+      <div class="ability-box awakening">
+        <div class="ability-box-head">
+          <span class="ability-title">⚡ Despertar Nexus ${effectiveAwkId !== ch.id ? `(Copiado: ${escapeHtml(effectiveAwkChar.name)})` : ""}</span>
+          <span class="usage-pill">${/constante/i.test(effectiveAwkChar.awakeningUsage) ? "∞ Constante" : escapeHtml(effectiveAwkChar.awakeningUsage)}</span>
+        </div>
+        <p>${escapeHtml(effectiveAwkChar.awakening)}</p>
+        ${awakeningActionHtml}
+      </div>
+
+      ${
+        showAdrModal
+          ? `<div class="ability-box" style="border-color:#facc15">
+               <div class="ability-box-head">
+                 <span class="ability-title" style="color:#fde047">⚡ Adrenalina (Último Sobrevivente)</span>
+                 <span class="usage-pill">${
+                   adrStateModal.zombieWithin5 ? `🔥 Zumbi a ${adrStateModal.nearestDist} casa(s)` : "● Ativa"
+                 }</span>
+               </div>
+               <p>Se houver um Zumbi a até 5 casas de distância, você pode rolar o dado de movimento novamente.</p>
+             </div>`
+          : ""
+      }
+    `;
+
+    const bindQuick = (id, fn) => {
+      const b = document.getElementById(id);
+      if (b) b.addEventListener("click", fn);
+    };
+    bindQuick("btnModalToggleZombie", async () => {
+      await sendCommand("table.toggleZombie", { playerId: playerObj.id });
+      closeUseAbilityModal();
+    });
+
+    const bindExec = (id, fn) => {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.addEventListener("click", async () => {
+          await fn();
+          closeUseAbilityModal();
+        });
+      }
+    };
+
+    bindExec("btnExecParadoxAbility", () => {
+      const sum = Number(document.getElementById("selParadoxEventSum").value);
+      return sendCommand("table.useAbility", { playerId: playerObj.id, kind: "ability", sum });
+    });
+    bindExec("btnExecLyraAbility", () =>
+      sendCommand("table.useAbility", { playerId: playerObj.id, kind: "ability" })
+    );
+    bindExec("btnFirestarMinus", () =>
+      sendCommand("table.useAbility", { playerId: playerObj.id, kind: "ability", delta: -1 })
+    );
+    bindExec("btnFirestarPlus", () =>
+      sendCommand("table.useAbility", { playerId: playerObj.id, kind: "ability", delta: 1 })
+    );
+    bindExec("btnExecParadoxCopy", () => {
+      const targetPlayerId = document.getElementById("selParadoxCopyTarget").value;
+      return sendCommand("table.useAbility", {
+        playerId: playerObj.id,
+        kind: "awakening",
+        subAction: "copy",
+        targetPlayerId,
+      });
+    });
+    bindExec("btnExecTargetAwakening", () => {
+      const targetPlayerId = document.getElementById("selAwakeningTarget").value;
+      return sendCommand("table.useAbility", {
+        playerId: playerObj.id,
+        kind: "awakening",
+        targetPlayerId,
+      });
+    });
+    bindExec("btnExecFirestarAwakening", () => {
+      const targetTileId = Number(document.getElementById("selFirestarTile").value);
+      return sendCommand("table.useAbility", {
+        playerId: playerObj.id,
+        kind: "awakening",
+        targetTileId,
+      });
+    });
+    bindExec("btnExecNyxAwakening", () =>
+      sendCommand("table.useAbility", { playerId: playerObj.id, kind: "awakening" })
+    );
+
+    els.useAbilityModal.classList.remove("hidden");
+  }
+
+  function closeUseAbilityModal() {
+    if (els.useAbilityModal) els.useAbilityModal.classList.add("hidden");
+  }
+
+  // Roleta / Grid Visual de Ponto de Ruptura (2 a 12) + Dados 3D + Ações Manuais
+  function openRuptureModal() {
+    if (!els.ruptureRouletteModal || !app.table || !app.room) return;
+    renderRuptureModalContent();
+    els.ruptureRouletteModal.classList.remove("hidden");
+  }
+
+  function closeRuptureModal() {
+    if (els.ruptureRouletteModal) els.ruptureRouletteModal.classList.add("hidden");
+  }
+
+  function closeEventResultPopup() {
+    const ov = document.getElementById("eventResultPopupOverlay");
+    if (ov) ov.remove();
+  }
+
+  function showEventResultPopup(evRes) {
+    if (!evRes || !app.table || !app.room) return;
+    if (app.dismissedEventPopupSeq === evRes.seq) return;
+    closeEventResultPopup();
+
+    const u = UNIVERSES.find((item) => item.id === (evRes.universeId || app.table.activeUniverseId)) || UNIVERSES[0];
+    const table = EVENTS_BY_UNIVERSE[u.id] || EVENTS_BY_UNIVERSE["o-alerta"] || {};
+    const ev = table[evRes.sum] || { title: `Evento #${evRes.sum}`, effect: "" };
+    const rollerPlayer = evRes.rolledById ? app.room.players.find((p) => p.id === evRes.rolledById) : null;
+    const isMyRoll = Boolean(rollerPlayer && canControlPlayer(rollerPlayer));
+
+    let extraActionHtml = "";
+    if (isMyRoll && ev.infectSelf) {
+      extraActionHtml = `<button type="button" id="btnPopupInfectSelf" class="btn-secondary btn-sm">🧟 Marcar como Zumbi</button>`;
+    } else if (isMyRoll && ev.meteorDelta) {
+      extraActionHtml = `<button type="button" id="btnPopupMeteorDelta" class="btn-secondary btn-sm">☄️ Ajustar Marcador Ablon-13 (${ev.meteorDelta})</button>`;
+    }
+
+    const ov = document.createElement("div");
+    ov.id = "eventResultPopupOverlay";
+    ov.className = "event-result-popup-overlay";
+    ov.style.setProperty("--ev-accent", u.color || "#00f0ff");
+    ov.innerHTML = `
+      <div class="event-result-popup-card" role="dialog" aria-modal="true">
+        <button type="button" class="event-popup-close-x" id="btnCloseEventPopupX" title="Fechar">✕</button>
+        <div class="event-popup-kicker">
+          ⚡ RESULTADO DO EVENTO NEXUS${typeof evRes.tileId === "number" ? ` · CASA ${evRes.tileId}` : ""}
+        </div>
+        <div class="event-popup-roller">
+          Rolado por <strong>${escapeHtml(evRes.rolledByName || "Agente")}</strong> em <span>${escapeHtml(u.name)}</span>
+        </div>
+        <div class="event-popup-dice-row">
+          <span class="event-popup-die">🎲 ${evRes.d1}</span>
+          <span class="event-popup-plus">+</span>
+          <span class="event-popup-die">🎲 ${evRes.d2}</span>
+          <span class="event-popup-plus">=</span>
+          <span class="event-popup-sum">${evRes.sum}</span>
+        </div>
+        <h3 class="event-popup-title">${escapeHtml(ev.title)}</h3>
+        <p class="event-popup-effect">${escapeHtml(ev.effect)}</p>
+        ${extraActionHtml ? `<div class="event-popup-actions">${extraActionHtml}</div>` : ""}
+        <div class="event-popup-dismiss-hint">Clique fora desta janela para fechar</div>
+      </div>
+    `;
+
+    const dismiss = () => {
+      app.dismissedEventPopupSeq = evRes.seq;
+      ov.classList.add("closing");
+      setTimeout(() => ov.remove(), 180);
+    };
+
+    ov.addEventListener("click", (e) => {
+      if (e.target === ov) dismiss();
+    });
+    const btnX = ov.querySelector("#btnCloseEventPopupX");
+    if (btnX) btnX.addEventListener("click", dismiss);
+
+    const btnInf = ov.querySelector("#btnPopupInfectSelf");
+    if (btnInf) {
+      btnInf.addEventListener("click", async () => {
+        await sendCommand("table.applyEventEffect", { effectType: "infectSelf" });
+        dismiss();
+      });
+    }
+    const btnMet = ov.querySelector("#btnPopupMeteorDelta");
+    if (btnMet) {
+      btnMet.addEventListener("click", async () => {
+        await sendCommand("table.applyEventEffect", { effectType: "meteorDelta", delta: ev.meteorDelta });
+        dismiss();
+      });
+    }
+
+    document.body.appendChild(ov);
+  }
+
+  function closeFinalIncursionOverlay() {
+    const ov = document.getElementById("finalIncursionOverlay");
+    if (ov) ov.remove();
+  }
+
+  function renderFinalIncursionStage(fp) {
+    if (!fp || !app.room) {
+      if (!app.incursionAnimating) closeFinalIncursionOverlay();
+      return;
+    }
+    if (fp.status === "rolled" && !app.incursionAnimating) {
+      // Se já foi dispensado localmente OU se é um colapso cuja animação já rodou, fecha o overlay para não bloquear o modal de Novo Universo!
+      const collapseAlreadySeen = fp.collapsed && (fp.rolledSeq || 0) <= (app.lastFinalIncursionRollSeqSeen || 0);
+      if (app.dismissedIncursionSeq === fp.seq || collapseAlreadySeen) {
+        app.dismissedIncursionSeq = fp.seq;
+        closeFinalIncursionOverlay();
+        return;
+      }
+    }
+
+    closeRuptureModal();
+    closeEventResultPopup();
+
+    let ov = document.getElementById("finalIncursionOverlay");
+    const isNewOverlay = !ov;
+    if (!ov) {
+      ov = document.createElement("div");
+      ov.id = "finalIncursionOverlay";
+      ov.className = "final-incursion-overlay";
+      const facesHtml = CUBE_FACES.map(
+        (f) => `<div class="cube-face ${f.cls}">${buildDieFaceSvg(f.val, true)}</div>`
+      ).join("");
+      ov.innerHTML = `
+        <div class="final-incursion-card">
+          <span class="incursion-kicker">⚠️ CASA 79 · INCURSÃO FINAL</span>
+          <h2 class="incursion-title" id="incursionTitleText">Incursão final detectada, o destino está em suas mãos!</h2>
+          <p class="incursion-sub" id="incursionSubText"></p>
+          <div class="incursion-die-stage">
+            <div class="scene-3d scene-incursion-xl event-die">
+              <div class="cube-3d" id="incursionStageCube">${facesHtml}</div>
+            </div>
+          </div>
+          <div id="incursionActionArea" class="incursion-action-area"></div>
+        </div>
+      `;
+      document.body.appendChild(ov);
+      // Usa SEMPRE o estado atual da mesa (antes usava o estado antigo "awaiting_roll" e o clique fora nunca funcionava)
+      ov.addEventListener("click", (e) => {
+        const isConfirmBtn = Boolean(e.target.closest("#btnConfirmIncursionSafe"));
+        if (e.target !== ov && !isConfirmBtn) return;
+        const cur = app.table && app.table.finalIncursionPrompt;
+        if (!cur || cur.status !== "rolled" || app.incursionAnimating) return;
+        dismissFinalIncursionLocal(cur.seq);
+        if (cur.collapsed && app.table?.lastUniverseTransition && !app.table.lastUniverseTransition.allConfirmed) {
+          openUniverseTransitionModal(app.table.lastUniverseTransition);
+        }
+      });
+    }
+
+    const rollerP = app.room.players.find((p) => p.id === fp.playerId);
+    const canRoll = Boolean((rollerP && canControlPlayer(rollerP)) || app.isHost);
+    const subEl = ov.querySelector("#incursionSubText");
+    const actionEl = ov.querySelector("#incursionActionArea");
+    const cubeEl = ov.querySelector("#incursionStageCube");
+
+    if (subEl) {
+      subEl.innerHTML = `<strong>${escapeHtml(fp.playerName)}</strong> chegou à Casa 79! Todos acompanham o destino no 1D6:<br/><span class="inc-rule-safe">1 a 3: Seguro (Nada acontece)</span> · <span class="inc-rule-danger">4 a 6: COLAPSO (-20 casas + Novo Universo)!</span>`;
+    }
+
+    if (fp.status === "awaiting_roll") {
+      if (isNewOverlay && cubeEl) {
+        cubeEl.style.transform = "rotateX(-22deg) rotateY(32deg)";
+      }
+      if (actionEl) {
+        actionEl.innerHTML = canRoll
+          ? `<button type="button" id="btnRollFinalIncursion" class="btn-primary btn-lg incursion-roll-btn">🎲 Rolar Dado da Incursão Final (1D6)</button>`
+          : `<div class="incursion-live-watch">👀 Acompanhando <strong>${escapeHtml(fp.playerName)}</strong> rolar o dado decisivo ao vivo...</div>`;
+        const btn = actionEl.querySelector("#btnRollFinalIncursion");
+        if (btn) {
+          btn.addEventListener("click", () => {
+            btn.disabled = true;
+            sendCommand("table.rollFinalIncursion", {});
+          });
+        }
+      }
+      return;
+    }
+
+    // Status === "rolled": anima o giro épico do dado para TODOS na sala!
+    if (fp.rolledSeq && fp.rolledSeq > (app.lastFinalIncursionRollSeqSeen || 0)) {
+      app.lastFinalIncursionRollSeqSeen = fp.rolledSeq;
+      app.incursionAnimating = true;
+
+      // Reserva o transitionSeq para encadear o Hexágono só DEPOIS que o dado 1D6 parar!
+      const uTrans = app.table?.lastUniverseTransition;
+      if (fp.collapsed && uTrans && fp.transitionSeq === uTrans.seq) {
+        app.lastUniverseTransitionSeqSeen = uTrans.seq;
+      }
+
+      if (actionEl) {
+        actionEl.innerHTML = `<div class="incursion-live-watch">🎲 Rolando o dado do destino...</div>`;
+      }
+
+      if (cubeEl && fp.rotation) {
+        cubeEl.style.transition = "none";
+        cubeEl.style.transform = `rotateX(${fp.rotation.x - 760}deg) rotateY(${fp.rotation.y - 900}deg)`;
+        void cubeEl.offsetWidth;
+        cubeEl.style.transition = "transform 1.55s cubic-bezier(0.14, 0.86, 0.24, 1)";
+        cubeEl.style.transform = `rotateX(${fp.rotation.x}deg) rotateY(${fp.rotation.y}deg)`;
+      }
+
+      setTimeout(() => {
+        const currentOv = document.getElementById("finalIncursionOverlay");
+        const curAction = currentOv && currentOv.querySelector("#incursionActionArea");
+        if (fp.collapsed) {
+          if (currentOv) currentOv.classList.add("collapse-hit");
+          if (curAction) {
+            curAction.innerHTML = `<div class="incursion-verdict collapse">💥 TIROU ${fp.rollValue} (4+) — COLAPSO DIMENSIONAL ATIVADO!</div>`;
+          }
+          setTimeout(() => {
+            app.incursionAnimating = false;
+            app.dismissedIncursionSeq = fp.seq;
+            closeFinalIncursionOverlay();
+            if (app.table && app.table.lastUniverseTransition) {
+              openUniverseTransitionModal(app.table.lastUniverseTransition);
+            }
+          }, 1400);
+        } else {
+          app.incursionAnimating = false;
+          if (curAction) {
+            curAction.innerHTML = incursionSafeVerdictHtml(fp.rollValue);
+          }
+        }
+      }, 1580);
+    } else if (!app.incursionAnimating && actionEl && !fp.collapsed && !actionEl.querySelector("#btnConfirmIncursionSafe")) {
+      actionEl.innerHTML = incursionSafeVerdictHtml(fp.rollValue);
+    }
+  }
+
+  function incursionSafeVerdictHtml(rollValue) {
+    return `
+      <div class="incursion-verdict safe">🛡️ TIROU ${rollValue} — SOBREVIVEU À INCURSÃO! Nada acontece!</div>
+      <button type="button" id="btnConfirmIncursionSafe" class="btn-primary btn-lg incursion-confirm-btn">✅ Confirmar</button>
+      <div class="event-popup-dismiss-hint">ou clique fora desta janela</div>
+    `;
+  }
+
+  function dismissFinalIncursionLocal(seq) {
+    // Fecha NA HORA na tela deste jogador (sem esperar resposta do servidor)
+    app.dismissedIncursionSeq = seq;
+    app.incursionAnimating = false;
+    closeFinalIncursionOverlay();
+  }
+
+  function syncRuptureModalWithState() {
+    if (!app.table || !app.room) return;
+    const prompt = app.table.pendingRupturePrompt;
+    const evRes = app.table.lastEventResult;
+    const uTrans = app.table.lastUniverseTransition;
+    const finInc = app.table.finalIncursionPrompt;
+
+    // 0. Casa 79 — Incursão Final: evento épico onde TODOS os jogadores acompanham a rolagem!
+    if (finInc) {
+      renderFinalIncursionStage(finInc);
+      if (finInc.status === "awaiting_roll" || app.incursionAnimating) {
+        return;
+      }
+    } else if (!app.incursionAnimating) {
+      closeFinalIncursionOverlay();
+    }
+
+    // 1. Ponto de Ruptura (?): abre a tela de eventos SOMENTE para o jogador que caiu lá!
+    if (prompt && prompt.status === "awaiting_roll" && prompt.seq > app.lastRupturePromptSeqSeen) {
+      app.lastRupturePromptSeqSeen = prompt.seq;
+      const promptPlayer = app.room.players.find((p) => p.id === prompt.playerId);
+      if (promptPlayer && canControlPlayer(promptPlayer)) {
+        closeEventResultPopup();
+        openRuptureModal();
+      }
+    }
+
+    // 2. Quando o jogador rola os dados 2D6 do Evento Nexus:
+    if (evRes && evRes.seq && evRes.seq > app.lastAnimatedEventSeqSeen) {
+      app.lastAnimatedEventSeqSeen = evRes.seq;
+      const pendingTransition =
+        evRes.isRupture && uTrans && uTrans.seq > app.lastUniverseTransitionSeqSeen ? uTrans : null;
+
+      // Fecha a janela de seleção/tabela de quem rolou
+      closeRuptureModal();
+
+      if (pendingTransition) {
+        // RUPTURA DETECTADA: fecha popups e inicia o Hexágono roletando os Universos -> Regras + Confirmação de todos!
+        app.lastUniverseTransitionSeqSeen = pendingTransition.seq;
+        closeEventResultPopup();
+        openUniverseTransitionModal(pendingTransition, { triggerEventResult: evRes });
+        return;
+      }
+
+      // Evento comum: se não há desafio interativo de dados, exibe o Pop-up de Resultado (clicável fora) para todos!
+      if (app.table.eventRollChallenge) {
+        closeEventResultPopup();
+        renderEventRollChallenge(app.table.eventRollChallenge);
+      } else {
+        showEventResultPopup(evRes);
+      }
+      return;
+    }
+
+    if (!evRes) {
+      app.lastAnimatedEventSeqSeen = 0;
+      app.dismissedEventPopupSeq = 0;
+      closeEventResultPopup();
+    }
+
+    // 3. Troca de Universo direta (ex: Casa 30 Ponto de Convergência, ou reconexão durante confirmação pendente)
+    if (!uTrans) {
+      app.lastUniverseTransitionSeqSeen = 0;
+      app.musicRevealedTransitionSeq = 0;
+      app.hexAnimatedSeq = 0;
+      closeUniverseTransitionModal();
+    } else if (uTrans.seq > app.lastUniverseTransitionSeqSeen) {
+      app.lastUniverseTransitionSeqSeen = uTrans.seq;
+      closeRuptureModal();
+      closeEventResultPopup();
+      openUniverseTransitionModal(uTrans);
+      return;
+    } else if (
+      els.universeTransitionModal &&
+      !els.universeTransitionModal.classList.contains("hidden")
+    ) {
+      // Atualiza em tempo real o contador de confirmações (X/Y) ou fecha se todos já confirmaram (ex: Casa 30 sem abalo)
+      if (uTrans.requiresConfirmation && uTrans.allConfirmed && uTrans.requiresDimensionalQuake === false) {
+        closeUniverseTransitionModal();
+      } else if (!app.hexRouletteRunning) {
+        renderUniverseConfirmTracker(uTrans);
+      }
+    }
+
+    if (els.ruptureRouletteModal && !els.ruptureRouletteModal.classList.contains("hidden") && !app.rouletteInterval) {
+      // Se o prompt já foi resolvido/cancelado, garante que não fique preso
+      if (!prompt || prompt.status !== "awaiting_roll") {
+        closeRuptureModal();
+      } else {
+        renderRuptureModalContent(false);
+      }
+    }
+
+    // 4. Painel interativo de "Role o dado" para eventos especiais
+    if (!app.rouletteInterval) {
+      renderEventRollChallenge(app.table.eventRollChallenge);
+    }
+  }
+
+  function renderEventRollChallenge(ch) {
+    let ov = document.getElementById("eventRollChallengeOverlay");
+    if (!ch || !app.room) {
+      if (ov) ov.remove();
+      return;
+    }
+    // Se o modal da roleta ainda estiver aberto após terminar de girar, fecha para dar palco ao desafio de rolagem
+    closeRuptureModal();
+
+    if (!ov) {
+      ov = document.createElement("div");
+      ov.id = "eventRollChallengeOverlay";
+      ov.className = "event-challenge-overlay";
+      document.body.appendChild(ov);
+    }
+
+    const rollBtnLabel = ch.diceCount === 2 ? "🎲 Role os dados" : "🎲 Role o dado";
+    const initiator = app.room.players.find((p) => p.id === ch.initiatorId);
+    const canPick = Boolean(ch.needsPick && (canControlPlayer(initiator) || app.isHost));
+
+    let bodyHtml = "";
+    if (ch.needsPick) {
+      const candidates = app.room.players.filter((p) => p.charId && p.id !== ch.initiatorId);
+      if (canPick) {
+        bodyHtml = `
+          <div class="ec-prompt-title">Escolha qual jogador vai rolar o dado com você:</div>
+          <div class="ec-pick-grid">
+            ${candidates
+              .map((p) => {
+                const pch = CHARACTERS.find((c) => c.id === p.charId);
+                return `<button type="button" class="ec-pick-btn" data-pick-pid="${p.id}" style="--ec-col:${pch ? pch.color : "#38bdf8"}">
+                  <strong>${escapeHtml(p.name)}</strong>
+                  <small>${escapeHtml(pch ? pch.name : "")} · Casa ${p.position || 0}</small>
+                </button>`;
+              })
+              .join("")}
+          </div>
+        `;
+      } else {
+        bodyHtml = `<div class="ec-waiting">⏳ Aguardando <strong>${escapeHtml(ch.initiatorName)}</strong> escolher um jogador...</div>`;
+      }
+    } else {
+      const rollsMap = ch.rolls || {};
+      const rolledEntries = ch.targetIds
+        .map((id) => ({ id, r: rollsMap[id] }))
+        .filter((x) => Boolean(x.r));
+      const allDone = ch.targetIds.length > 0 && rolledEntries.length === ch.targetIds.length;
+      const minVal = allDone ? Math.min(...rolledEntries.map((x) => x.r.sum)) : null;
+      const maxVal = allDone ? Math.max(...rolledEntries.map((x) => x.r.sum)) : null;
+
+      const cardsHtml = ch.targetIds
+        .map((pid) => {
+          const pl = app.room.players.find((p) => p.id === pid);
+          if (!pl) return "";
+          const pch = CHARACTERS.find((c) => c.id === pl.charId);
+          const col = pch ? pch.color : "#38bdf8";
+          const roll = rollsMap[pid];
+          const canRollThis = !roll && (canControlPlayer(pl) || app.isHost);
+          let tag = "";
+          if (roll && allDone) {
+            if ((ch.summaryRule === "lowest" || ch.summaryRule === "lowest_highest") && roll.sum === minVal) {
+              tag = `<span class="ec-badge danger">MENOR</span>`;
+            } else if (ch.summaryRule === "lowest_highest" && roll.sum === maxVal && maxVal !== minVal) {
+              tag = `<span class="ec-badge good">MAIOR</span>`;
+            } else if (ch.summaryRule === "odd" && roll.sum % 2 === 1) {
+              tag = `<span class="ec-badge danger">ÍMPAR (-1)</span>`;
+            } else if (ch.summaryRule === "low_high") {
+              tag = roll.sum <= 3 ? `<span class="ec-badge danger">VOLTE 1</span>` : `<span class="ec-badge good">AVANCE 1</span>`;
+            } else if (ch.summaryRule === "six_bonus") {
+              tag = roll.sum === 6 ? `<span class="ec-badge good">PEÇA MAIS PRÓXIMA!</span>` : `<span class="ec-badge">SEM BÔNUS</span>`;
+            } else if (ch.summaryRule === "retreat_val") {
+              tag = `<span class="ec-badge danger">VOLTE ${roll.sum}</span>`;
+            } else if (ch.summaryRule === "double_val") {
+              tag = `<span class="ec-badge good">AVANCE ${roll.sum * 2}</span>`;
+            } else if (ch.summaryRule === "venus_awakening") {
+              const vGain = roll.sum <= 3 ? 3 : roll.sum + 2;
+              tag = `<span class="ec-badge good">+${vGain} CASAS P/ ${escapeHtml((ch.venusCasterName || "VENUS").toUpperCase())}</span>`;
+            }
+          }
+          const diceDisplay = roll
+            ? roll.values.map((v) => `<span class="ec-die rolled">${v}</span>`).join("")
+            : `<span class="ec-die">?</span>`;
+          return `
+            <div class="ec-player-card ${roll ? "done" : "pending"}" style="--ec-col:${col}">
+              <strong class="ec-player-name">${escapeHtml(pl.name)}</strong>
+              <div class="ec-dice-pair">${diceDisplay}</div>
+              ${tag}
+              ${
+                canRollThis
+                  ? `<button type="button" class="btn-primary ec-roll-btn" data-roll-pid="${pl.id}">${rollBtnLabel}</button>`
+                  : !roll
+                    ? `<span class="ec-wait-lbl">aguardando...</span>`
+                    : ""
+              }
+            </div>
+          `;
+        })
+        .join("");
+
+      const myPending = ch.targetIds.find((pid) => {
+        if (rollsMap[pid]) return false;
+        const pl = app.room.players.find((p) => p.id === pid);
+        return Boolean(pl && canControlPlayer(pl));
+      });
+
+      const headerCallout = myPending
+        ? `<div class="ec-callout">${ch.diceCount === 2 ? "🎲 ROLE OS DADOS!" : "🎲 ROLE O DADO!"}</div>`
+        : allDone
+          ? `<div class="ec-callout done">✅ TODOS ROLARAM!</div>`
+          : `<div class="ec-callout waiting">⏳ AGUARDANDO ROLAGENS...</div>`;
+
+      bodyHtml = `
+        ${headerCallout}
+        <div class="ec-players-grid">${cardsHtml}</div>
+        <div class="ec-footer">
+          ${
+            allDone || app.isHost || canControlPlayer(initiator)
+              ? `<button type="button" class="btn-primary ec-close-btn" id="btnCloseEventChallenge">${
+                  allDone ? "Concluir · Voltar ao Tabuleiro" : "Fechar Painel"
+                }</button>`
+              : ""
+          }
+        </div>
+      `;
+    }
+
+    const ecHeaderLabel =
+      ch.kind === "venus_awakening"
+        ? `⚡ ${escapeHtml(ch.title.toUpperCase())}`
+        : `⚡ EVENTO NEXUS #${ch.sum} · ${escapeHtml(ch.title.toUpperCase())}`;
+
+    ov.innerHTML = `
+      <div class="event-challenge-box">
+        <span class="ec-kicker">${ecHeaderLabel}</span>
+        <p class="ec-effect">${escapeHtml(ch.effect)}</p>
+        ${bodyHtml}
+      </div>
+    `;
+
+    ov.querySelectorAll("[data-pick-pid]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sendCommand("table.eventChallengePickTarget", { targetPlayerId: btn.getAttribute("data-pick-pid") });
+      });
+    });
+    ov.querySelectorAll("[data-roll-pid]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        btn.disabled = true;
+        sendCommand("table.eventChallengeRoll", { asPlayerId: btn.getAttribute("data-roll-pid") });
+      });
+    });
+    const closeBtn = ov.querySelector("#btnCloseEventChallenge");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", () => {
+        sendCommand("table.eventChallengeClose", {});
+      });
+    }
+  }
+
+  function playRuptureRouletteAnimation(finalSum, diceRot, pendingTransition = null) {
+    if (!els.ruptureEventsGrid) return;
+    renderRuptureModalContent(true);
+
+    // Força um giro inicial nos dados 3D do modal e depois anima para o ângulo final sorteado
+    if (els.modalEventDie1 && els.modalEventDie2) {
+      const c1 = els.modalEventDie1.querySelector(".cube-3d");
+      const c2 = els.modalEventDie2.querySelector(".cube-3d");
+      if (c1 && c2) {
+        c1.style.transition = "none";
+        c2.style.transition = "none";
+        c1.style.transform = "rotateX(-720deg) rotateY(-540deg)";
+        c2.style.transform = "rotateX(-540deg) rotateY(-720deg)";
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            c1.style.transition = "transform 1.15s cubic-bezier(0.18, 0.89, 0.32, 1.18)";
+            c2.style.transition = "transform 1.15s cubic-bezier(0.18, 0.89, 0.32, 1.18)";
+            if (diceRot) {
+              apply3dCubeRotation(els.modalEventDie1, diceRot.d1);
+              apply3dCubeRotation(els.modalEventDie2, diceRot.d2);
+            }
+          });
+        });
+      }
+    }
+
+    clearInterval(app.rouletteInterval);
+    let step = 0;
+    const totalSteps = 16;
+    app.rouletteInterval = setInterval(() => {
+      step++;
+      const currentHighlight = step >= totalSteps ? finalSum : ((step % 11) + 2);
+      els.ruptureEventsGrid.querySelectorAll(".rupture-grid-cell").forEach((cell) => {
+        const s = Number(cell.dataset.sum);
+        cell.classList.toggle("roulette-cursor", step < totalSteps && s === currentHighlight);
+        cell.classList.toggle("roulette-winner", step >= totalSteps && s === finalSum);
+      });
+
+      if (step >= totalSteps) {
+        clearInterval(app.rouletteInterval);
+        app.rouletteInterval = null;
+        renderRuptureModalContent(false);
+
+        if (pendingTransition) {
+          setTimeout(() => {
+            openUniverseTransitionModal(pendingTransition);
+          }, 950);
+        } else if (app.table && app.table.eventRollChallenge) {
+          setTimeout(() => {
+            if (app.table && app.table.eventRollChallenge) {
+              renderEventRollChallenge(app.table.eventRollChallenge);
+            }
+          }, 950);
+        }
+      }
+    }, 75);
+  }
+
+  function clearHexRouletteTimers() {
+    if (Array.isArray(app.hexRouletteTimers)) {
+      app.hexRouletteTimers.forEach((id) => clearTimeout(id));
+    }
+    app.hexRouletteTimers = [];
+    app.hexRouletteRunning = false;
+  }
+
+  function renderUniverseConfirmTracker(trans) {
+    if (!els.universeConfirmSection || !els.universeManualFooter) return;
+    if (!trans || !trans.requiresConfirmation || trans.allConfirmed) {
+      els.universeConfirmSection.classList.add("hidden");
+      els.universeManualFooter.classList.remove("hidden");
+      return;
+    }
+
+    els.universeManualFooter.classList.add("hidden");
+    els.universeConfirmSection.classList.remove("hidden");
+
+    const allPlayers = (app.room?.players || []).filter((p) => p.hasChosenChar);
+    const activeList = allPlayers.length ? allPlayers : app.room?.players || [];
+    const confirmedSet = new Set(trans.confirmedPlayerIds || []);
+    const confirmedCount = activeList.filter((p) => confirmedSet.has(p.id)).length;
+    const totalCount = activeList.length;
+
+    if (els.universeConfirmCounter) {
+      const actionSuffix =
+        trans.requiresDimensionalQuake !== false
+          ? ` · Ao confirmar todos, o Abalo Dimensional (${trans.quakeSteps || -10} casas) inicia!`
+          : ` · Ao confirmar todos, a partida prossegue!`;
+      els.universeConfirmCounter.textContent = `Confirmados: ${confirmedCount} / ${totalCount}${actionSuffix}`;
+    }
+
+    if (els.universeConfirmPlayersList) {
+      els.universeConfirmPlayersList.innerHTML = activeList
+        .map((p) => {
+          const done = confirmedSet.has(p.id);
+          return `<span class="u-confirm-chip ${done ? "done" : "pending"}">
+            <span class="u-confirm-ico">${done ? "✓" : "⏳"}</span>
+            <span>${escapeHtml(p.name)}</span>
+          </span>`;
+        })
+        .join("");
+    }
+
+    const myControlled = activeList.filter((p) => canControlPlayer(p));
+    const iHaveConfirmed =
+      myControlled.length > 0 && myControlled.every((p) => confirmedSet.has(p.id));
+
+    if (els.btnConfirmUniverseRules) {
+      els.btnConfirmUniverseRules.disabled = iHaveConfirmed;
+      els.btnConfirmUniverseRules.classList.toggle("is-confirmed", iHaveConfirmed);
+      els.btnConfirmUniverseRules.textContent = iHaveConfirmed
+        ? `✓ Confirmado! Aguardando jogadores (${confirmedCount}/${totalCount})...`
+        : `✅ Confirmar Regras (${confirmedCount}/${totalCount})`;
+    }
+
+    if (els.btnForceConfirmAll) {
+      els.btnForceConfirmAll.classList.toggle("hidden", !(app.isHost && confirmedCount < totalCount));
+    }
+  }
+
+  function playHexagonUniverseRoulette(trans, opts, onFinished) {
+    if (!els.hexRouletteStage || !els.universeRulesDialog) {
+      onFinished();
+      return;
+    }
+    clearHexRouletteTimers();
+    app.hexRouletteRunning = true;
+
+    els.universeRulesDialog.classList.add("hidden");
+    els.hexRouletteStage.classList.remove("hidden");
+    if (els.hexRouletteWrap) els.hexRouletteWrap.classList.remove("hex-winner-locked");
+
+    const evRes = opts && opts.triggerEventResult;
+    const sourceUpper = String(trans.triggerSource || "RUPTURA DETECTADA").toUpperCase();
+    if (els.hexRouletteKicker) {
+      els.hexRouletteKicker.textContent = evRes
+        ? `⚡ RUPTURA DETECTADA! · 2D6 = ${evRes.d1} + ${evRes.d2} = ${evRes.sum}`
+        : `⚡ ${sourceUpper}`;
+    }
+    if (els.hexRouletteSub) {
+      els.hexRouletteSub.textContent = `Sorteando o próximo destino entre os Universos disponíveis na partida...`;
+    }
+    if (els.hexRouletteStatusTag) {
+      els.hexRouletteStatusTag.textContent = "ROLETANDO UNIVERSOS...";
+    }
+
+    const rawCandidates = Array.isArray(trans.candidateUniverseIds) && trans.candidateUniverseIds.length
+      ? trans.candidateUniverseIds
+      : UNIVERSES.filter((u) => u.id !== "o-alerta").map((u) => u.id);
+
+    const uniqueIds = Array.from(new Set([...rawCandidates, trans.toUniverseId]));
+    const poolObjs = uniqueIds
+      .map((id) => UNIVERSES.find((u) => u.id === id))
+      .filter(Boolean);
+
+    if (!poolObjs.length) {
+      app.hexRouletteRunning = false;
+      onFinished();
+      return;
+    }
+
+    const winnerIdx = Math.max(0, poolObjs.findIndex((u) => u.id === trans.toUniverseId));
+
+    if (els.hexRoulettePoolList) {
+      els.hexRoulettePoolList.innerHTML = poolObjs
+        .map(
+          (u) => `<span class="hex-pool-pill" data-hex-uid="${u.id}" style="--pill-col:${u.color}">
+            ${escapeHtml(u.name)}
+          </span>`
+        )
+        .join("");
+    }
+
+    // Monta 20 passos com desaceleração progressiva terminando exatamente em winnerIdx!
+    const totalCycles = Math.max(18, poolObjs.length * 5);
+    const startOffset = (winnerIdx - (totalCycles - 1) % poolObjs.length + poolObjs.length * 10) % poolObjs.length;
+    const sequence = [];
+    for (let i = 0; i < totalCycles; i++) {
+      sequence.push(poolObjs[(startOffset + i) % poolObjs.length]);
+    }
+    sequence[sequence.length - 1] = poolObjs[winnerIdx];
+
+    let cumulativeMs = 0;
+    sequence.forEach((uItem, stepIdx) => {
+      const progress = stepIdx / (sequence.length - 1);
+      const stepDelay = Math.round(70 + Math.pow(progress, 2.5) * 290);
+      cumulativeMs += stepIdx === 0 ? 40 : stepDelay;
+
+      const tId = setTimeout(() => {
+        const isLast = stepIdx === sequence.length - 1;
+        if (els.hexRouletteStage) {
+          els.hexRouletteStage.style.setProperty("--hex-accent", uItem.color || "#00f0ff");
+        }
+        if (els.hexRouletteIcon) {
+          els.hexRouletteIcon.innerHTML = getUniverseTechIcon(uItem.id);
+        }
+        if (els.hexRouletteName) {
+          els.hexRouletteName.textContent = uItem.name.toUpperCase();
+          els.hexRouletteName.classList.remove("hex-tick-pop");
+          void els.hexRouletteName.offsetWidth;
+          els.hexRouletteName.classList.add("hex-tick-pop");
+        }
+        if (els.hexRoulettePoolList) {
+          els.hexRoulettePoolList.querySelectorAll(".hex-pool-pill").forEach((pill) => {
+            const match = pill.getAttribute("data-hex-uid") === uItem.id;
+            pill.classList.toggle("active-cursor", match && !isLast);
+            pill.classList.toggle("winner-pill", match && isLast);
+          });
+        }
+
+        if (isLast) {
+          if (els.hexRouletteWrap) els.hexRouletteWrap.classList.add("hex-winner-locked");
+          if (els.hexRouletteStatusTag) {
+            els.hexRouletteStatusTag.textContent = "✨ UNIVERSO SELECIONADO!";
+          }
+          const revealId = setTimeout(() => {
+            app.hexRouletteRunning = false;
+            onFinished();
+          }, 1150);
+          app.hexRouletteTimers.push(revealId);
+        }
+      }, cumulativeMs);
+
+      app.hexRouletteTimers.push(tId);
+    });
+  }
+
+  function openUniverseTransitionModal(trans, opts = {}) {
+    if (!els.universeTransitionModal || !trans) return;
+    const u = UNIVERSES.find((item) => item.id === trans.toUniverseId) || UNIVERSES[0];
+    if (!u) return;
+
+    const dialog = els.universeRulesDialog || els.universeTransitionModal.querySelector(".universe-transition-dialog");
+    if (dialog) {
+      dialog.style.setProperty("--universe-accent", u.color || "#c084fc");
+    }
+
+    if (els.universeTransitionKicker) {
+      els.universeTransitionKicker.textContent = trans.universeChanged
+        ? `🌌 ${trans.triggerSource || "RUPTURA DETECTADA"} · UNIVERSO ${trans.changeNumber || 1}/2 ATIVADO`
+        : `⚡ ${trans.triggerSource || "RUPTURA DETECTADA"}`;
+    }
+    if (els.universeTransitionTitle) {
+      els.universeTransitionTitle.textContent = trans.universeChanged
+        ? u.name.toUpperCase()
+        : `O destino de vocês permanece o mesmo. O desafio continua em ${u.name}`;
+      els.universeTransitionTitle.style.color = u.color || "#ffffff";
+      els.universeTransitionTitle.style.fontSize = trans.universeChanged ? "" : "clamp(1.15rem, 2.5vw, 1.45rem)";
+    }
+    if (els.universeTransitionSubtitle) {
+      els.universeTransitionSubtitle.textContent = trans.universeChanged ? u.description || "" : "";
+    }
+
+    if (els.universeQuakeBanner) {
+      const showQuake = trans.requiresDimensionalQuake !== false;
+      els.universeQuakeBanner.classList.toggle("hidden", !showQuake);
+      if (showQuake) {
+        const stepsAbs = Math.abs(trans.quakeSteps || -10);
+        els.universeQuakeBanner.innerHTML = trans.quakeApplied
+          ? `
+            <strong>💥 ABALO DIMENSIONAL (-${stepsAbs} CASAS):</strong>
+            <span>Todos os agentes voltaram <strong>${stepsAbs} casas</strong>!</span>
+          `
+          : `
+            <strong>💥 ABALO DIMENSIONAL (-${stepsAbs} CASAS):</strong>
+            <span>Assim que <strong>todos os jogadores clicarem em Confirmar</strong> abaixo, a animação do Abalo Dimensional acontecerá e todos voltarão <strong>${stepsAbs} casas</strong> automaticamente!</span>
+          `;
+      }
+    }
+
+    if (els.universeTransitionRulesBox) {
+      const modsHtml = (u.modulators || []).map((m) => `<li>${escapeHtml(m)}</li>`).join("");
+      els.universeTransitionRulesBox.innerHTML = `
+        <div class="u-info-block" style="border-left:4px solid ${u.color}">
+          <h4>🎯 Objetivo deste Universo</h4>
+          <p><strong>${escapeHtml(u.objective || "")}</strong></p>
+        </div>
+        <div class="u-info-block">
+          <h4>📜 Regras & Modificadores Ativos (${escapeHtml(u.name)})</h4>
+          <ul class="u-info-list">${modsHtml}</ul>
+        </div>
+      `;
+    }
+
+    renderUniverseConfirmTracker(trans);
+    if (!trans.requiresConfirmation) {
+      if (els.btnApplyDimensionalQuake) els.btnApplyDimensionalQuake.classList.add("hidden");
+      if (els.quakeWaitingNotice) els.quakeWaitingNotice.classList.add("hidden");
+      if (els.btnCloseUniverseTransition) {
+        els.btnCloseUniverseTransition.classList.remove("hidden");
+        els.btnCloseUniverseTransition.textContent = "Entendido · Continuar Partida";
+      }
+    }
+
+    els.universeTransitionModal.classList.remove("hidden");
+
+    const shouldPlayHex = Boolean(
+      trans.showHexRoulette &&
+      !opts.skipHexRoulette &&
+      !trans.allConfirmed &&
+      app.hexAnimatedSeq !== trans.seq
+    );
+
+    if (shouldPlayHex) {
+      app.hexAnimatedSeq = trans.seq;
+      playHexagonUniverseRoulette(trans, opts, () => {
+        app.musicRevealedTransitionSeq = Math.max(app.musicRevealedTransitionSeq || 0, trans.seq || 0);
+        updateMusic();
+        if (els.hexRouletteStage) els.hexRouletteStage.classList.add("hidden");
+        if (els.universeRulesDialog) els.universeRulesDialog.classList.remove("hidden");
+        if (app.table && app.table.lastUniverseTransition) {
+          renderUniverseConfirmTracker(app.table.lastUniverseTransition);
+        }
+      });
+    } else {
+      clearHexRouletteTimers();
+      app.musicRevealedTransitionSeq = Math.max(app.musicRevealedTransitionSeq || 0, trans.seq || 0);
+      updateMusic();
+      if (els.hexRouletteStage) els.hexRouletteStage.classList.add("hidden");
+      if (els.universeRulesDialog) els.universeRulesDialog.classList.remove("hidden");
+    }
+  }
+
+  function closeUniverseTransitionModal() {
+    clearHexRouletteTimers();
+    if (els.universeTransitionModal) {
+      els.universeTransitionModal.classList.add("hidden");
+    }
+  }
+
+  function renderRuptureModalContent(isAnimating = false) {
+    if (!els.ruptureEventsGrid || !app.table || !app.room) return;
+    const t = app.table;
+    const prompt = t.pendingRupturePrompt;
+    const evRes = t.lastEventResult;
+    const awaitingRoll = Boolean(prompt && prompt.status === "awaiting_roll");
+
+    // Se estamos exibindo um evento recém-sorteado (que pode ter trocado o universo em Ruptura Detectada), mostra a tabela do universo onde o dado foi rolado!
+    const displayUniverseId = awaitingRoll
+      ? prompt.universeId || t.activeUniverseId
+      : evRes?.universeId || t.activeUniverseId;
+    const u = UNIVERSES.find((item) => item.id === displayUniverseId) || UNIVERSES[0];
+    const table = EVENTS_BY_UNIVERSE[u.id] || EVENTS_BY_UNIVERSE["o-alerta"] || {};
+
+    const triggerPlayer = prompt
+      ? app.room.players.find((p) => p.id === prompt.playerId)
+      : app.room.players[t.activePlayerIndex];
+    const canAct = canControlPlayer(triggerPlayer) || app.isHost;
+
+    els.ruptureModalTitle.textContent = prompt
+      ? `⚡ Casa de Evento Nexus (Casa ${prompt.tileId}) · ${u.name}`
+      : `⚡ Eventos Nexus (2 a 12) · ${u.name}`;
+    els.ruptureModalSub.textContent = awaitingRoll
+      ? `${prompt.playerName} caiu em uma casa '?' — Role os 2 dados (2D6) para sortear o Evento Nexus!`
+      : `Trocas de Universo na partida: ${t.universeChangesCount || 0}/2 · Todos veem o evento ativo abaixo`;
+
+    if (t.eventDiceRotation && !isAnimating) {
+      apply3dCubeRotation(els.modalEventDie1, t.eventDiceRotation.d1);
+      apply3dCubeRotation(els.modalEventDie2, t.eventDiceRotation.d2);
+    }
+
+    // Controles de Rolagem no Topo do Modal (incluindo Orion ignorar e Paradox escolher 3–11)
+    let controlsHtml = "";
+    if (awaitingRoll) {
+      if (canAct) {
+        controlsHtml += `<button id="btnModalRoll2d6" type="button" class="btn-primary">🎲 Rolar Dados (2D6)</button>`;
+        if (triggerPlayer && triggerPlayer.charId === "orion") {
+          controlsHtml += `<button id="btnModalOrionIgnore" type="button" class="btn-secondary">🛡️ Ignorar Evento (Orion)</button>`;
+        }
+        if (triggerPlayer && triggerPlayer.charId === "paradox" && !triggerPlayer.abilityUsed) {
+          controlsHtml += `<button id="btnModalParadoxPick" type="button" class="btn-secondary">✨ Escolher 3–11 (Paradox)</button>`;
+        }
+      } else if (triggerPlayer) {
+        controlsHtml = `<span class="clean-sub-label" style="color:#fde047">⏳ Aguardando <strong>${escapeHtml(triggerPlayer.name)}</strong> rolar os dados (2D6)${
+          triggerPlayer.charId === "orion" ? " ou ignorar (Orion)" : ""
+        }...</span>`;
+      }
+    } else {
+      controlsHtml += `<button id="btnModalRoll2d6" type="button" class="btn-secondary btn-sm">🎲 Rolar 2D6 Novamente</button>`;
+      if (triggerPlayer && triggerPlayer.charId === "paradox" && !triggerPlayer.abilityUsed && canAct) {
+        controlsHtml += `<button id="btnModalParadoxPick" type="button" class="btn-secondary btn-sm">✨ Escolher 3–11 (Paradox)</button>`;
+      }
+    }
+    els.ruptureRollControls.innerHTML = controlsHtml;
+
+    const rollBtn = document.getElementById("btnModalRoll2d6");
+    if (rollBtn) rollBtn.addEventListener("click", () => sendCommand("table.rollEventDice", {}));
+
+    const orionBtn = document.getElementById("btnModalOrionIgnore");
+    if (orionBtn) {
+      orionBtn.addEventListener("click", async () => {
+        await sendCommand("table.dismissRupturePrompt", { reason: "orion_ignore" });
+        closeRuptureModal();
+      });
+    }
+
+    const paradoxBtn = document.getElementById("btnModalParadoxPick");
+    if (paradoxBtn && triggerPlayer) {
+      paradoxBtn.addEventListener("click", () => {
+        closeRuptureModal();
+        openUseAbilityModal(triggerPlayer);
+      });
+    }
+
+    // Grid 2 a 12
+    const winnerSum = !isAnimating && !awaitingRoll && evRes ? evRes.sum : null;
+    els.ruptureEventsGrid.innerHTML = "";
+    for (let sum = 2; sum <= 12; sum++) {
+      const ev = table[sum] || { title: `Evento #${sum}`, effect: "" };
+      const cell = document.createElement("div");
+      cell.dataset.sum = String(sum);
+      cell.className = `rupture-grid-cell ${ev.isRupture ? "is-rupture-cell" : ""} ${winnerSum === sum ? "roulette-winner" : ""}`;
+      cell.innerHTML = `
+        <div class="rupture-cell-head">
+          <span class="rupture-cell-num">🎲 ${sum}</span>
+          <span class="rupture-cell-title">${escapeHtml(ev.title)}</span>
+        </div>
+        <div class="rupture-cell-desc">${escapeHtml(ev.effect)}</div>
+      `;
+      els.ruptureEventsGrid.appendChild(cell);
+    }
+
+    // Se ainda está aguardando o jogador rolar os dados, não exibe resultado antigo
+    if (isAnimating || awaitingRoll || !evRes) {
+      els.ruptureResultPanel.classList.add("hidden");
+      return;
+    }
+
+    const ev = table[evRes.sum] || { title: `Evento #${evRes.sum}`, effect: "" };
+    els.ruptureResultPanel.classList.remove("hidden");
+
+    let auxActionBtnHtml = "";
+    if (ev.isRupture && app.table.lastUniverseTransition) {
+      auxActionBtnHtml = `
+        <button id="btnReopenUniverseTransition" type="button" class="btn-primary btn-sm">
+          🌌 Ver Novo Universo e Regras
+        </button>
+      `;
+    } else if (ev.infectSelf) {
+      auxActionBtnHtml = `
+        <button id="btnExecModalInfect" type="button" class="btn-secondary btn-sm">
+          🧟 Marcar como Zumbi
+        </button>
+      `;
+    } else if (ev.meteorDelta) {
+      auxActionBtnHtml = `
+        <button id="btnExecModalMeteor" type="button" class="btn-secondary btn-sm">
+          ☄️ Voltar Marcador Ablon-13 (-1)
+        </button>
+      `;
+    }
+
+    els.ruptureResultPanel.innerHTML = `
+      <div>
+        <span class="event-sum-pill">🎲 Resultado: ${evRes.d1} + ${evRes.d2} = ${evRes.sum}${
+          evRes.rolledByName ? ` · Rolado por ${escapeHtml(evRes.rolledByName)}` : ""
+        }</span>
+        <strong style="margin-left:8px;font-size:1rem;color:#ffffff">${escapeHtml(ev.title)}</strong>
+        <p style="margin-top:6px;font-size:0.92rem;color:#f1f5f9">${escapeHtml(ev.effect)}</p>
+      </div>
+
+      <div class="manual-tools-row" style="justify-content:space-between">
+        <span style="font-size:0.82rem;color:var(--accent);font-weight:600">
+          ✋ Aplicado pelos jogadores: movam seus peões manualmente no tabuleiro conforme o efeito acima.
+        </span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          ${auxActionBtnHtml}
+          <button id="btnManualConcludeEvent" type="button" class="btn-primary btn-sm">Fechar e Mover Peões</button>
+        </div>
+      </div>
+    `;
+
+    const bindModalClick = (id, handler) => {
+      const b = document.getElementById(id);
+      if (b) b.addEventListener("click", handler);
+    };
+
+    bindModalClick("btnReopenUniverseTransition", () => {
+      closeRuptureModal();
+      openUniverseTransitionModal(app.table.lastUniverseTransition);
+    });
+    bindModalClick("btnExecModalInfect", () => sendCommand("table.applyEventEffect", { effectType: "infectSelf" }));
+    bindModalClick("btnExecModalMeteor", () =>
+      sendCommand("table.applyEventEffect", { effectType: "meteorDelta", delta: ev.meteorDelta })
+    );
+    bindModalClick("btnManualConcludeEvent", async () => {
+      await sendCommand("table.dismissRupturePrompt", {});
+      closeRuptureModal();
+    });
+  }
+
+  /* ==========================================================================
+     12. POLLING E EVENTOS
+     ========================================================================== */
+  /* ==========================================================================
+     PAINEL ADMIN: LISTAR E ENCERRAR QUALQUER SALA COM SENHA
+     ========================================================================== */
+  function setAdminMsg(el, text, isError = false) {
+    if (!el) return;
+    if (!text) {
+      el.classList.add("hidden");
+      el.textContent = "";
+      return;
+    }
+    el.textContent = text;
+    el.dataset.error = isError ? "true" : "false";
+    el.classList.remove("hidden");
+  }
+
+  function openAdminRoomsModal() {
+    if (!els.adminRoomsModal) return;
+    setAdminMsg(els.adminFeedback, "");
+    setAdminMsg(els.adminPanelFeedback, "");
+    els.adminRoomsModal.classList.remove("hidden");
+    if (app.adminPassword) {
+      if (els.adminAuthForm) els.adminAuthForm.classList.add("hidden");
+      if (els.adminRoomsPanel) els.adminRoomsPanel.classList.remove("hidden");
+      refreshAdminRoomsList();
+    } else {
+      if (els.adminAuthForm) els.adminAuthForm.classList.remove("hidden");
+      if (els.adminRoomsPanel) els.adminRoomsPanel.classList.add("hidden");
+      if (els.inpAdminPassword) {
+        els.inpAdminPassword.value = "";
+        els.inpAdminPassword.focus();
+      }
+    }
+  }
+
+  function closeAdminRoomsModal() {
+    if (els.adminRoomsModal) els.adminRoomsModal.classList.add("hidden");
+  }
+
+  function renderAdminRoomsList(rooms) {
+    if (!els.adminRoomsList) return;
+    const list = Array.isArray(rooms) ? rooms : [];
+    if (els.adminRoomsCount) {
+      els.adminRoomsCount.textContent =
+        list.length === 1 ? "1 sala aberta" : `${list.length} salas abertas`;
+    }
+    if (els.btnAdminCloseAllRooms) {
+      els.btnAdminCloseAllRooms.disabled = list.length === 0;
+    }
+    if (!list.length) {
+      els.adminRoomsList.innerHTML = `<div class="admin-empty-rooms">Nenhuma sala aberta no servidor no momento.</div>`;
+      return;
+    }
+
+    els.adminRoomsList.innerHTML = list
+      .map((r) => {
+        const u = UNIVERSES.find((item) => item.id === r.activeUniverseId);
+        const uName = u ? u.name : r.activeUniverseId || "O Alerta";
+        const statusLabel = r.status === "started" ? `Em jogo · Rodada ${r.round || 1}` : "Lobby";
+        const names = (r.players || []).map((p) => p.name).join(", ") || "Sem jogadores";
+        return `
+          <div class="admin-room-card">
+            <div class="admin-room-info">
+              <div class="admin-room-title">
+                <span class="admin-room-code">${escapeHtml(r.code)}</span>
+                <strong>${escapeHtml(r.roomName || `Sala ${r.code}`)}</strong>
+              </div>
+              <div class="admin-room-meta">${statusLabel} · ${escapeHtml(uName)} · ${r.playerCount || 0} jogador(es): ${escapeHtml(names)}</div>
+            </div>
+            <button type="button" class="btn-ghost btn-xs btn-danger-outline" data-admin-close-code="${escapeHtml(r.code)}">
+              ✕ Fechar
+            </button>
+          </div>
+        `;
+      })
+      .join("");
+
+    els.adminRoomsList.querySelectorAll("[data-admin-close-code]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const code = btn.getAttribute("data-admin-close-code");
+        if (code) adminCloseRoom(code);
+      });
+    });
+  }
+
+  async function refreshAdminRoomsList() {
+    if (!app.adminPassword) return;
+    setAdminMsg(els.adminPanelFeedback, "");
+    try {
+      const res = await apiRequest("/api/admin/rooms", {
+        method: "POST",
+        data: { password: app.adminPassword },
+      });
+      renderAdminRoomsList(res.rooms || []);
+    } catch (err) {
+      if (err && err.status === 403) {
+        app.adminPassword = "";
+        if (els.adminAuthForm) els.adminAuthForm.classList.remove("hidden");
+        if (els.adminRoomsPanel) els.adminRoomsPanel.classList.add("hidden");
+        setAdminMsg(els.adminFeedback, err.message || "Senha incorreta.", true);
+      } else {
+        setAdminMsg(els.adminPanelFeedback, err.message || "Erro ao carregar salas.", true);
+      }
+    }
+  }
+
+  async function adminCloseRoom(code) {
+    if (!app.adminPassword) return;
+    if (!confirm(`Encerrar permanentemente a sala ${code}?`)) return;
+    try {
+      const res = await apiRequest("/api/admin/rooms/close", {
+        method: "POST",
+        data: { password: app.adminPassword, code },
+      });
+      removeRoomIdentity(code);
+      renderSavedRoomsList();
+      renderAdminRoomsList(res.rooms || []);
+      setAdminMsg(els.adminPanelFeedback, `Sala ${code} encerrada com sucesso.`, false);
+    } catch (err) {
+      setAdminMsg(els.adminPanelFeedback, err.message || "Não foi possível fechar a sala.", true);
+    }
+  }
+
+  async function adminCloseAllRooms() {
+    if (!app.adminPassword) return;
+    if (!confirm("Encerrar TODAS as salas abertas no servidor?")) return;
+    try {
+      const res = await apiRequest("/api/admin/rooms/close", {
+        method: "POST",
+        data: { password: app.adminPassword, closeAll: true },
+      });
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {}
+      renderSavedRoomsList();
+      renderAdminRoomsList(res.rooms || []);
+      setAdminMsg(els.adminPanelFeedback, `${res.closedCount || 0} sala(s) encerrada(s) com sucesso.`, false);
+    } catch (err) {
+      setAdminMsg(els.adminPanelFeedback, err.message || "Não foi possível fechar as salas.", true);
+    }
+  }
+
+  async function requestCloseRoomSession() {
+    if (!app.roomCode || !app.token) return;
+    let password = "";
+    if (!app.isHost) {
+      const typed = window.prompt(
+        "Apenas o host (quem abriu a sala) pode encerrar a partida livremente.\nPara confirmar como Admin, responda:\n\nPreto, Branco ou Verde?"
+      );
+      if (typed === null) return;
+      password = typed.trim();
+      if (password !== "070812") {
+        alert("Resposta incorreta! A partida não foi encerrada.");
+        return;
+      }
+    } else {
+      const ok = window.confirm("Deseja realmente encerrar esta partida e apagar a sala para todos os jogadores?");
+      if (!ok) return;
+    }
+
+    try {
+      const closedCode = app.roomCode;
+      const res = await apiRequest(`/api/rooms/${closedCode}/command`, {
+        method: "POST",
+        token: app.token,
+        data: { type: "room.close", password },
+      });
+      if (res && res.closed) {
+        removeRoomIdentity(closedCode);
+        app.roomCode = "";
+        app.token = "";
+        app.room = null;
+        app.table = null;
+        closeRuptureModal();
+        closeUseAbilityModal();
+        updateUrlWithRoom("");
+        app.missionIntroPlayedForRoom = null;
+        switchView("entry");
+        showEntryStep(3);
+        setFeedback(`Sessão ${closedCode} encerrada com sucesso.`, false);
+      }
+    } catch (err) {
+      alert(err.message || "Não foi possível fechar a sessão.");
+    }
+  }
+
+  function closeRoomEventStream() {
+    if (app.sseSource) {
+      try {
+        app.sseSource.close();
+      } catch {}
+      app.sseSource = null;
+    }
+    app.sseKey = "";
+    app.sseConnected = false;
+  }
+
+  function ensureRoomEventStream() {
+    if (!app.roomCode || !app.token || app.view === "entry" || typeof EventSource === "undefined") {
+      closeRoomEventStream();
+      return;
+    }
+    const desiredKey = `${app.roomCode}:${app.token}`;
+    if (app.sseSource && app.sseKey === desiredKey && app.sseSource.readyState !== EventSource.CLOSED) {
+      return;
+    }
+    closeRoomEventStream();
+
+    const pidParam = app.youId ? `&pid=${encodeURIComponent(app.youId)}` : "";
+    const streamUrl = `/api/rooms/${encodeURIComponent(app.roomCode)}/events?token=${encodeURIComponent(app.token)}${pidParam}`;
+    try {
+      const es = new EventSource(streamUrl);
+      app.sseSource = es;
+      app.sseKey = desiredKey;
+
+      es.onopen = () => {
+        if (app.sseSource !== es) return;
+        app.sseConnected = true;
+        app.missingRoomStrikes = 0;
+      };
+
+      es.addEventListener("state", (ev) => {
+        if (app.sseSource !== es) return;
+        app.sseConnected = true;
+        app.lastSseMsgAt = Date.now();
+        app.missingRoomStrikes = 0;
+        if (!ev.data) return;
+        try {
+          const payload = JSON.parse(ev.data);
+          applyServerPayload(payload);
+        } catch {}
+      });
+
+      es.addEventListener("closed", () => {
+        if (app.sseSource !== es) return;
+        const code = app.roomCode;
+        closeRoomEventStream();
+        if (code) handleExplicitRoomClosed(code);
+      });
+
+      es.onerror = () => {
+        if (app.sseSource !== es) return;
+        app.sseConnected = false;
+        if (es.readyState === EventSource.CLOSED) {
+          app.sseSource = null;
+          app.sseKey = "";
+        }
+      };
+    } catch {
+      app.sseConnected = false;
+    }
+  }
+
+  function handleExplicitRoomClosed(closedCode) {
+    closeRoomEventStream();
+    removeRoomIdentity(closedCode);
+    app.roomCode = "";
+    app.token = "";
+    app.room = null;
+    app.table = null;
+    app.missingRoomStrikes = 0;
+    closeRuptureModal();
+    closeUseAbilityModal();
+    updateUrlWithRoom("");
+    app.missionIntroPlayedForRoom = null;
+    if (app.tvMode) {
+      app.spectator = false;
+      updateSpectatorBanner();
+      showTvPicker();
+      return;
+    }
+    switchView("entry");
+    showEntryStep(3);
+    setFeedback(`A sessão da sala ${closedCode} foi encerrada.`, true);
+  }
+
+  async function pollLoop() {
+    if (app.roomCode && app.token && app.view !== "entry") {
+      ensureRoomEventStream();
+      // Quando o canal SSE em tempo real está ativo, só faz um check leve de segurança ocasional; se cair, assume o polling rápido na hora!
+      const shouldSkipPoll = app.sseConnected && Date.now() - (app.lastSafetyPollAt || 0) < 3800;
+      if (!shouldSkipPoll) {
+        app.lastSafetyPollAt = Date.now();
+        try {
+          const pidParam = app.youId ? `&pid=${encodeURIComponent(app.youId)}` : "";
+          const result = await apiRequest(
+            `/api/rooms/${app.roomCode}?rev=${encodeURIComponent(app.revision)}${pidParam}`,
+            { token: app.token, retries: 0, timeoutMs: 7000 }
+          );
+          app.missingRoomStrikes = 0;
+          if (result && result.unchanged) {
+            // Sem alterações na mesa — resposta ultraleve!
+            if (result.networkInfo) app.networkInfo = result.networkInfo;
+          } else if (result && result.publicOnly) {
+            await tryRecoverActiveRoom();
+            ensureRoomEventStream();
+          } else if (result) {
+            applyServerPayload(result);
+          }
+        } catch (err) {
+          if (err && err.roomClosed) {
+            handleExplicitRoomClosed(app.roomCode);
+          } else if (err && err.roomMissing) {
+            try {
+              const recovered = await tryRecoverActiveRoom();
+              if (recovered) {
+                app.missingRoomStrikes = 0;
+                ensureRoomEventStream();
+              } else {
+                app.missingRoomStrikes = (app.missingRoomStrikes || 0) + 1;
+                if (app.missingRoomStrikes >= 6) {
+                  handleExplicitRoomClosed(app.roomCode);
+                }
+              }
+            } catch (recErr) {
+              if (recErr && recErr.roomClosed) {
+                handleExplicitRoomClosed(app.roomCode);
+              }
+            }
+          }
+        }
+      }
+    }
+    const isLocalOrLan = /^(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/i.test(
+      location.hostname
+    );
+    const interval = app.sseConnected
+      ? 1000
+      : app.view === "game"
+        ? isLocalOrLan
+          ? 380
+          : 650
+        : isLocalOrLan
+          ? 1200
+          : 1600;
+    app.pollTimer = setTimeout(pollLoop, interval);
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {}
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (ok) return true;
+    } catch {}
+    return false;
+  }
+
+  function showQuickCopyToast(msg) {
+    let toast = document.getElementById("quickCopyToast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "quickCopyToast";
+      toast.className = "quick-copy-toast";
+      document.body.appendChild(toast);
+    }
+    toast.textContent = msg;
+    toast.classList.add("visible");
+    clearTimeout(toast._hideTimer);
+    toast._hideTimer = setTimeout(() => {
+      toast.classList.remove("visible");
+    }, 2200);
+  }
+
+  async function copyRoomCodeOnly() {
+    const code = (app.room && app.room.code) || app.roomCode;
+    if (!code) return;
+    const copied = await copyTextToClipboard(code);
+    if (copied) {
+      showQuickCopyToast(`🔑 Código copiado: ${code}`);
+    } else {
+      window.prompt("Copie o código da sala abaixo:", code);
+    }
+  }
+
+  async function copyRoomInviteLink() {
+    if (!app.roomCode) return;
+
+    // Consulta o link público atualizado (já verificado nos DNS autoritativos da Cloudflare) para evitar DNS_PROBE_FINISHED_NXDOMAIN
+    try {
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const netRes = await fetch("/api/network", { cache: "no-store" });
+        if (!netRes.ok) break;
+        const netData = await netRes.json();
+        if (netData && typeof netData === "object") {
+          app.networkInfo = netData;
+          if (netData.publicUrl || !netData.tunnelPending || attempt === 19) break;
+          if (attempt === 0) {
+            setFeedback("⏳ Sincronizando DNS do link online na Cloudflare (~15s)... aguarde um instante.");
+          }
+          await new Promise((r) => setTimeout(r, 1300));
+        } else {
+          break;
+        }
+      }
+      setFeedback("");
+    } catch {}
+
+    // Se o anfitrião abriu via localhost, troca automaticamente pelo Link Público Online (se ativo) ou pelo IP da Rede (ex: http://192.168.0.133:3030) para que outros computadores consigam entrar!
+    let baseOrigin = location.origin;
+    const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(baseOrigin);
+    if (isLocalhost && app.networkInfo) {
+      baseOrigin = app.networkInfo.publicUrl || app.networkInfo.lanUrl || baseOrigin;
+    }
+
+    const primaryUrl = `${baseOrigin}${location.pathname}?room=${app.roomCode}`;
+    const lanUrl = app.networkInfo?.lanUrl ? `${app.networkInfo.lanUrl}${location.pathname}?room=${app.roomCode}` : primaryUrl;
+    const publicUrl = app.networkInfo?.publicUrl ? `${app.networkInfo.publicUrl}${location.pathname}?room=${app.roomCode}` : null;
+
+    let infoMsg = `Link de convite copiado para outros computadores:\n\n`;
+    if (publicUrl) {
+      infoMsg += `🌐 Qualquer Computador (Internet): ${publicUrl}\n`;
+    } else if (app.networkInfo?.tunnelPending) {
+      infoMsg += `⏳ Link da Internet propagando DNS (~10s). Aguarde alguns segundos e clique em Copiar novamente para pegar o link online!\n`;
+    }
+    infoMsg += `🏠 Mesma Rede / Wi-Fi: ${lanUrl}\n`;
+    infoMsg += `🔑 Código da Sala: ${app.roomCode}`;
+
+    const copied = await copyTextToClipboard(publicUrl || lanUrl);
+    if (copied) {
+      alert(infoMsg);
+    } else {
+      window.prompt("Copie o link abaixo para enviar aos outros jogadores:", publicUrl || lanUrl);
+    }
+  }
+
+  function initSelectors() {
+    if (els.universeSelect) {
+      els.universeSelect.innerHTML = "";
+      UNIVERSES.forEach((u) => {
+        const opt = document.createElement("option");
+        opt.value = u.id;
+        opt.textContent = u.name;
+        els.universeSelect.appendChild(opt);
+      });
+    }
+  }
+
+  function bindEvents() {
+    // PASSO 1 DA TELA INICIAL: Digitar Codinome -> Ir para Briefing do Projeto Escathon
+    els.stepNameForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const nick = els.inpNickname.value.trim();
+      if (nick.length < 2) return;
+      app.nickname = nick;
+      localStorage.setItem(NICKNAME_KEY, nick);
+      setFeedback("");
+
+      showEntryStep(2);
+    });
+
+    // PASSO 2: Briefing do Projeto Escathon -> Sim -> Salas de Treinamento
+    if (els.btnBriefingYes) {
+      els.btnBriefingYes.addEventListener("click", () => {
+        localStorage.setItem(INTRO_DONE_KEY, "1");
+        showEntryStep(4);
+      });
+    }
+    if (els.btnBriefingBack) {
+      els.btnBriefingBack.addEventListener("click", () => {
+        showEntryStep(1);
+      });
+    }
+
+    const pickMode = (horizon) => {
+      setHorizonMode(horizon);
+      showEntryStep(3);
+    };
+    const btnModeBoard = document.getElementById("btnModeBoard");
+    const btnModeHorizon = document.getElementById("btnModeHorizon");
+    if (btnModeBoard) btnModeBoard.addEventListener("click", () => pickMode(false));
+    if (btnModeHorizon) btnModeHorizon.addEventListener("click", () => pickMode(true));
+
+    els.btnChangeName.addEventListener("click", () => {
+      showEntryStep(1);
+    });
+
+    // PASSO 3 DA TELA INICIAL: Abrir nova sala OU Entrar em sala existente
+    els.btnQuickCreateRoom.addEventListener("click", () => {
+      createNewRoom();
+    });
+
+    els.joinCodeForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      connectToExistingRoom(els.inpRoomCode.value, app.nickname);
+    });
+    const btnSpectate = document.getElementById("btnJoinSpectator");
+    if (btnSpectate) {
+      btnSpectate.addEventListener("click", () => {
+        connectToExistingRoom(els.inpRoomCode.value, app.nickname, true);
+      });
+    }
+
+    if (els.btnSkipMissionIntro) {
+      els.btnSkipMissionIntro.addEventListener("click", () => {
+        closeMissionIntro();
+      });
+    }
+
+    // Painel Admin: Gerenciar e Fechar Salas
+    if (els.btnOpenAdminRooms) {
+      els.btnOpenAdminRooms.addEventListener("click", openAdminRoomsModal);
+    }
+    if (els.btnOpenAdminRoomsInline) {
+      els.btnOpenAdminRoomsInline.addEventListener("click", openAdminRoomsModal);
+    }
+    if (els.btnCloseAdminRooms) {
+      els.btnCloseAdminRooms.addEventListener("click", closeAdminRoomsModal);
+    }
+    if (els.adminRoomsBackdrop) {
+      els.adminRoomsBackdrop.addEventListener("click", closeAdminRoomsModal);
+    }
+    if (els.adminAuthForm) {
+      els.adminAuthForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const pwd = (els.inpAdminPassword?.value || "").trim();
+        if (!pwd) return;
+        setAdminMsg(els.adminFeedback, "");
+        try {
+          const res = await apiRequest("/api/admin/rooms", {
+            method: "POST",
+            data: { password: pwd },
+          });
+          app.adminPassword = pwd;
+          if (els.adminAuthForm) els.adminAuthForm.classList.add("hidden");
+          if (els.adminRoomsPanel) els.adminRoomsPanel.classList.remove("hidden");
+          renderAdminRoomsList(res.rooms || []);
+        } catch (err) {
+          setAdminMsg(els.adminFeedback, err.message || "Senha de administrador incorreta.", true);
+        }
+      });
+    }
+    if (els.btnAdminRefreshRooms) {
+      els.btnAdminRefreshRooms.addEventListener("click", refreshAdminRoomsList);
+    }
+    if (els.btnAdminCloseAllRooms) {
+      els.btnAdminCloseAllRooms.addEventListener("click", adminCloseAllRooms);
+    }
+
+    // Lobby
+    els.btnBackToDirectory.addEventListener("click", () => {
+      app.roomCode = "";
+      app.token = "";
+      app.missionIntroPlayedForRoom = null;
+      updateUrlWithRoom("");
+      switchView("entry");
+      showEntryStep(3);
+    });
+
+    els.btnCopyInvite.addEventListener("click", copyRoomInviteLink);
+    els.btnTableCopyLink.addEventListener("click", copyRoomInviteLink);
+    if (els.btnCopyRoomCode) {
+      els.btnCopyRoomCode.addEventListener("click", copyRoomCodeOnly);
+    }
+    if (els.btnTableCopyCode) {
+      els.btnTableCopyCode.addEventListener("click", copyRoomCodeOnly);
+    }
+    [els.lobbyCodePill, els.tableRoomCodeLabel].forEach((pillEl) => {
+      if (!pillEl) return;
+      pillEl.addEventListener("click", copyRoomCodeOnly);
+      pillEl.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          copyRoomCodeOnly();
+        }
+      });
+    });
+
+    if (els.btnModeChooseChar) {
+      els.btnModeChooseChar.addEventListener("click", () => {
+        if (!app.isHost || app.room?.characterMode !== "random") return;
+        sendCommand("lobby.setCharacterMode", { characterMode: "choose" });
+      });
+    }
+    if (els.btnModeRandomChar) {
+      els.btnModeRandomChar.addEventListener("click", () => {
+        if (!app.isHost || app.room?.characterMode === "random") return;
+        sendCommand("lobby.setCharacterMode", { characterMode: "random" });
+      });
+    }
+
+    els.btnAddExtraAgent.addEventListener("click", () => {
+      const name = prompt("Nome do jogador que vai jogar NESTE computador (ex: sua esposa):", "");
+      if (name === null) return;
+      sendCommand("lobby.addBotOrLocalPlayer", { name: name.trim() || undefined });
+    });
+    if (els.btnShuffleTurnOrder) {
+      els.btnShuffleTurnOrder.addEventListener("click", () => {
+        sendCommand("lobby.shuffleTurnOrder", {});
+      });
+    }
+
+    if (els.btnLobbyReady) {
+      els.btnLobbyReady.addEventListener("click", async () => {
+        await sendCommand("lobby.toggleReady", {});
+      });
+    }
+
+    els.btnLobbyStartSimulator.addEventListener("click", async () => {
+      const me = app.room?.players?.find((p) => p.id === app.youId);
+      const isRandomChars = app.room?.characterMode === "random";
+      if (!isRandomChars && (!me || !me.hasChosenChar)) {
+        alert("Clique em um dos personagens livres para escolhê-lo antes de entrar na partida!");
+        return;
+      }
+      if (app.room?.status !== "started" && !app.isHost) {
+        alert("Apenas o anfitrião da sala pode iniciar a partida!");
+        return;
+      }
+      app.manualLobbyVisit = false;
+      await sendCommand("lobby.startGame", { isPlaytestMode: false });
+      switchView("game");
+    });
+
+    els.btnLobbyStartPlaytest.addEventListener("click", async () => {
+      const me = app.room?.players?.find((p) => p.id === app.youId);
+      const isRandomChars = app.room?.characterMode === "random";
+      if (!isRandomChars && (!me || !me.hasChosenChar)) {
+        alert("Clique em um dos personagens livres para escolhê-lo antes de entrar na partida!");
+        return;
+      }
+      app.manualLobbyVisit = false;
+      await sendCommand("lobby.startGame", { isPlaytestMode: true });
+      switchView("game");
+    });
+
+    // Mesa
+    els.btnToggleDiceCount.addEventListener("click", () => {
+      const next = app.table?.diceCount === 2 ? 1 : 2;
+      sendCommand("table.setDiceCount", { count: next });
+    });
+    if (els.btnSetDice1) {
+      els.btnSetDice1.addEventListener("click", () => {
+        sendCommand("table.setDiceCount", { count: 1 });
+      });
+    }
+    if (els.btnSetDice2) {
+      els.btnSetDice2.addEventListener("click", () => {
+        sendCommand("table.setDiceCount", { count: 2 });
+      });
+    }
+
+    els.btnRollDice.addEventListener("click", async () => {
+      await sendCommand("table.rollMoveDice", rollPayload());
+    });
+    if (els.tableDiceClickArea) {
+      els.tableDiceClickArea.addEventListener("click", async () => {
+        await sendCommand("table.rollMoveDice", rollPayload());
+      });
+    }
+
+    els.btnRollEventTop.addEventListener("click", async () => {
+      await sendCommand("table.activateRupturePoint", {});
+      openRuptureModal();
+    });
+
+    els.btnNextTurnSidebar.addEventListener("click", () => {
+      sendCommand("table.nextTurn", {});
+    });
+
+    document.querySelectorAll("[data-pt-move]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const delta = Number(btn.getAttribute("data-pt-move"));
+        sendCommand("table.movePlayer", { playerId: app.youId, delta });
+      });
+    });
+
+    // Câmera & Suporte Completo a Toque (Tabuleiro FIXO por padrão — só move/dá zoom se o jogador ativar!)
+    const btnCamLock = document.getElementById("btnCamLock");
+    const updateCameraMovableUI = () => {
+      const movable = Boolean(app.cam.movable);
+      if (btnCamLock) {
+        btnCamLock.textContent = movable ? "✋ Móvel" : "🔒 Fixo";
+        btnCamLock.classList.toggle("active", movable);
+        btnCamLock.title = movable
+          ? "Tabuleiro móvel ativo — clique para travar novamente"
+          : "Tabuleiro fixo — clique para liberar movimento e zoom";
+      }
+      if (els.boardViewport) {
+        els.boardViewport.classList.toggle("board-fixed", !movable);
+      }
+      [els.btnCamZoomOut, els.btnCamZoomIn, els.btnCamTilt, els.btnCamReset].forEach((b) => {
+        if (b) b.classList.toggle("hidden", !movable);
+      });
+      if (!movable) {
+        app.cam.panning = null;
+        app.activePointers.clear();
+        app.pinchInitialDist = null;
+      }
+    };
+    updateCameraMovableUI();
+    if (btnCamLock) {
+      btnCamLock.addEventListener("click", () => {
+        app.cam.movable = !app.cam.movable;
+        updateCameraMovableUI();
+      });
+    }
+
+    els.btnCamZoomIn.addEventListener("click", () => {
+      if (app.cam.movable) zoomCamera(1.15);
+    });
+    els.btnCamZoomOut.addEventListener("click", () => {
+      if (app.cam.movable) zoomCamera(1 / 1.15);
+    });
+    els.btnCamTilt.addEventListener("click", () => {
+      if (!app.cam.movable) return;
+      app.cam.tilt = app.cam.tilt > 0 ? 0 : 20;
+      applyCameraTransform();
+    });
+    els.btnCamRotateLeft.addEventListener("click", () => {
+      if (!app.cam.movable) return;
+      app.cam.rotation -= 25;
+      applyCameraTransform();
+    });
+    els.btnCamRotateRight.addEventListener("click", () => {
+      if (!app.cam.movable) return;
+      app.cam.rotation += 25;
+      applyCameraTransform();
+    });
+    els.btnCamReset.addEventListener("click", resetCameraHome);
+
+    if (els.btnToggleLeftHud && els.leftUniverseDock) {
+      els.btnToggleLeftHud.addEventListener("click", () => {
+        els.leftUniverseDock.classList.remove("mobile-open");
+        if (els.btnMobileDrawerToggle) {
+          els.btnMobileDrawerToggle.textContent = "🎲 Dados & Personagem";
+        }
+      });
+    }
+
+    if (els.btnMobileDrawerToggle && els.leftUniverseDock) {
+      els.btnMobileDrawerToggle.addEventListener("click", () => {
+        const isOpen = els.leftUniverseDock.classList.toggle("mobile-open");
+        els.btnMobileDrawerToggle.setAttribute("aria-expanded", String(isOpen));
+        els.btnMobileDrawerToggle.textContent = isOpen ? "✕ Fechar Painel" : "🎲 Dados & Personagem";
+      });
+    }
+
+    if (els.btnMobileDiceToggle && els.rightDiceDock) {
+      els.btnMobileDiceToggle.addEventListener("click", () => {
+        if (els.leftUniverseDock) els.leftUniverseDock.classList.remove("mobile-open");
+        if (els.btnMobileDrawerToggle) els.btnMobileDrawerToggle.textContent = "🌌 Universo";
+        const isOpen = els.rightDiceDock.classList.toggle("mobile-open");
+        els.btnMobileDiceToggle.setAttribute("aria-expanded", String(isOpen));
+        els.btnMobileDiceToggle.textContent = isOpen ? "✕ Personagens" : "🃏 Personagens";
+      });
+    }
+
+    els.boardViewport.addEventListener("pointerdown", (event) => {
+      if (!app.cam.movable) return;
+      if (event.button !== undefined && event.button !== 0) return;
+      if (app.draggingPawn) return;
+      if (event.target.closest(".peca-standee, .board-black-token, .mobile-drawer-btn, .bottom-meteor-hud, .table-dice-tray, .cyber-hud-left, .cyber-hud-right")) return;
+
+      app.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      if (app.activePointers.size === 2) {
+        const pts = [...app.activePointers.values()];
+        app.pinchInitialDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        app.pinchInitialScale = app.cam.scale;
+        app.cam.panning = null;
+      } else if (app.activePointers.size === 1) {
+        app.cam.panning = {
+          pointerId: event.pointerId,
+          startX: event.clientX - app.cam.x,
+          startY: event.clientY - app.cam.y,
+        };
+      }
+    });
+
+    els.boardViewport.addEventListener(
+      "wheel",
+      (event) => {
+        if (!app.cam.movable) return;
+        event.preventDefault();
+        zoomCamera(Math.exp(-event.deltaY * 0.001));
+      },
+      { passive: false }
+    );
+
+    window.addEventListener("pointermove", (event) => {
+      if (app.draggingPawn) {
+        if (app.draggingPawn.pointerId !== undefined && event.pointerId !== app.draggingPawn.pointerId) return;
+        const pt = boardPointFromEvent(event);
+        const prevDragLeft = parseFloat(app.draggingPawn.el.style.left) || 0;
+        const left = Math.max(20, Math.min(1420, pt.x - app.draggingPawn.offsetX));
+        const top = Math.max(20, Math.min(790, pt.y - app.draggingPawn.offsetY));
+        app.draggingPawn.el.style.left = `${left}px`;
+        app.draggingPawn.el.style.top = `${top}px`;
+        app.draggingPawn.moved = true;
+        if (app.draggingPawn.el.classList.contains("has-sprite")) {
+          if (Math.abs(left - prevDragLeft) > 1.5) {
+            app.draggingPawn.el.classList.toggle("facing-left", left < prevDragLeft);
+          }
+          app.draggingPawn.el.classList.add("is-running");
+          if (app.draggingPawn.el._animConfig) {
+            setStandeeAnimState(app.draggingPawn.el, "run");
+          }
+        }
+
+        const svgX = (left / 1440) * 1456 - 8;
+        const svgY = (top / 810) * 826 - 6;
+        const nearest = findNearestHexTile(svgX, svgY);
+        app.draggingPawn.targetTileId = nearest ? nearest.id : null;
+
+        els.boardSvg.querySelectorAll(".hex-tile-group").forEach((g) => {
+          const tid = Number(g.getAttribute("data-tile-id"));
+          g.classList.toggle("drop-target-tile", tid === app.draggingPawn.targetTileId);
+        });
+        updateDepth();
+        return;
+      }
+
+      if (app.activePointers.has(event.pointerId)) {
+        app.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      }
+
+      if (app.activePointers.size === 2 && app.pinchInitialDist > 10) {
+        const pts = [...app.activePointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const targetScale = Math.max(0.28, Math.min(1.65, app.pinchInitialScale * (dist / app.pinchInitialDist)));
+        app.cam.scale = targetScale;
+        applyCameraTransform();
+        return;
+      }
+
+      if (app.cam.panning && (app.cam.panning.pointerId === undefined || app.cam.panning.pointerId === event.pointerId)) {
+        app.cam.x = event.clientX - app.cam.panning.startX;
+        app.cam.y = event.clientY - app.cam.panning.startY;
+        applyCameraTransform();
+      }
+    });
+
+    const handlePointerUpOrCancel = (event) => {
+      app.activePointers.delete(event.pointerId);
+      if (app.activePointers.size < 2) {
+        app.pinchInitialDist = null;
+      }
+
+      if (app.draggingPawn && (app.draggingPawn.pointerId === undefined || app.draggingPawn.pointerId === event.pointerId)) {
+        const { el, playerId, moved, targetTileId } = app.draggingPawn;
+        app.draggingPawn = null;
+        el.classList.remove("dragging");
+        el.classList.remove("is-running");
+        if (el._animConfig) {
+          setStandeeAnimState(el, "stop", null, true);
+        }
+        els.boardSvg.querySelectorAll(".drop-target-tile").forEach((g) => g.classList.remove("drop-target-tile"));
+
+        if (moved && typeof targetTileId === "number") {
+          if (!app.pawnSkipWalk) app.pawnSkipWalk = {};
+          app.pawnSkipWalk[playerId] = targetTileId;
+          sendCommand("table.movePlayer", { playerId, tileId: targetTileId });
+        } else {
+          renderStandeesLayer();
+        }
+      }
+
+      if (app.cam.panning && app.cam.panning.pointerId === event.pointerId) {
+        app.cam.panning = null;
+      }
+    };
+
+    window.addEventListener("pointerup", handlePointerUpOrCancel);
+    window.addEventListener("pointercancel", handlePointerUpOrCancel);
+
+    window.addEventListener("resize", () => {
+      const mobileNow = syncMobileDeviceClass();
+      if (app.view === "game") {
+        if (mobileNow && !app.horizonMode && !app.fullscreenBoard) {
+          setFullscreenBoardMode(true, true);
+        }
+        resetCameraHome();
+        updateDepth();
+      }
+    });
+
+    if (typeof ResizeObserver !== "undefined" && els.boardViewport) {
+      const ro = new ResizeObserver(() => {
+        if (app.view === "game" && !app.cam.panning) {
+          resetCameraHome();
+          updateDepth();
+        }
+      });
+      ro.observe(els.boardViewport);
+    }
+
+    els.btnSwitchModeToggle.addEventListener("click", () => {
+      sendCommand("table.setMode", { isPlaytestMode: !app.table?.isPlaytestMode });
+    });
+
+    els.btnReturnLobby.addEventListener("click", () => {
+      app.manualLobbyVisit = true;
+      switchView("lobby");
+    });
+
+    els.btnResetPlayers.addEventListener("click", () => {
+      sendCommand("table.resetMatch", {});
+    });
+
+    if (els.btnLobbyCloseSession) {
+      els.btnLobbyCloseSession.addEventListener("click", requestCloseRoomSession);
+    }
+    if (els.btnTableCloseSession) {
+      els.btnTableCloseSession.addEventListener("click", requestCloseRoomSession);
+    }
+
+    els.universeSelect.addEventListener("change", (e) => {
+      const u = UNIVERSES.find((item) => item.id === e.target.value);
+      sendCommand("table.setUniverse", { universeId: e.target.value, themeId: u?.themeId });
+    });
+
+    els.btnMeteorPrev.addEventListener("click", () => {
+      sendCommand("table.setMeteor", { position: (app.table?.meteorPosition || 0) - 1 });
+    });
+    els.btnMeteorNext.addEventListener("click", () => {
+      sendCommand("table.setMeteor", { position: (app.table?.meteorPosition || 0) + 1 });
+    });
+    els.btnMeteorReset.addEventListener("click", () => {
+      sendCommand("table.setMeteor", { position: 0 });
+    });
+    if (els.btnBottomMeteorPrev) {
+      els.btnBottomMeteorPrev.addEventListener("click", () => {
+        sendCommand("table.setMeteor", { position: (app.table?.meteorPosition || 0) - 1 });
+      });
+    }
+    if (els.btnBottomMeteorNext) {
+      els.btnBottomMeteorNext.addEventListener("click", () => {
+        sendCommand("table.setMeteor", { position: (app.table?.meteorPosition || 0) + 1 });
+      });
+    }
+
+    els.btnSpawnTokens.addEventListener("click", () => sendCommand("table.spawnTokens", {}));
+    els.btnClearTokens.addEventListener("click", () => sendCommand("table.clearTokens", {}));
+
+    els.btnCloseCardPreview.addEventListener("click", closeCardPreview);
+    els.cardPreviewBackdrop.addEventListener("click", closeCardPreview);
+    if (els.btnCloseHeroAbilities) els.btnCloseHeroAbilities.addEventListener("click", closeHeroAbilitiesModal);
+    if (els.heroAbilitiesBackdrop) els.heroAbilitiesBackdrop.addEventListener("click", closeHeroAbilitiesModal);
+    els.btnOpenUniverseInfo.addEventListener("click", openUniverseInfoModal);
+    els.btnCloseUniverseInfo.addEventListener("click", closeUniverseInfoModal);
+    els.universeInfoBackdrop.addEventListener("click", closeUniverseInfoModal);
+    els.btnOpenEventsTable.addEventListener("click", openEventsTableModal);
+    els.btnCloseEventsTable.addEventListener("click", closeEventsTableModal);
+    els.eventsTableBackdrop.addEventListener("click", closeEventsTableModal);
+
+    if (els.btnCloseUseAbility) els.btnCloseUseAbility.addEventListener("click", closeUseAbilityModal);
+    if (els.useAbilityBackdrop) els.useAbilityBackdrop.addEventListener("click", closeUseAbilityModal);
+    if (els.btnCloseRuptureModal) els.btnCloseRuptureModal.addEventListener("click", closeRuptureModal);
+    if (els.ruptureRouletteBackdrop) els.ruptureRouletteBackdrop.addEventListener("click", closeRuptureModal);
+    if (els.btnConfirmUniverseRules) {
+      els.btnConfirmUniverseRules.addEventListener("click", async () => {
+        els.btnConfirmUniverseRules.disabled = true;
+        try {
+          await sendCommand("table.confirmUniverseTransition", {});
+        } catch {
+          els.btnConfirmUniverseRules.disabled = false;
+        }
+      });
+    }
+    if (els.btnForceConfirmAll) {
+      els.btnForceConfirmAll.addEventListener("click", async () => {
+        if (!confirm("Confirmar a transição por todos os jogadores (caso alguém esteja ausente)?")) return;
+        await sendCommand("table.confirmUniverseTransition", { forceAll: true });
+      });
+    }
+    if (els.btnApplyDimensionalQuake) {
+      els.btnApplyDimensionalQuake.addEventListener("click", async () => {
+        els.btnApplyDimensionalQuake.disabled = true;
+        try {
+          await sendCommand("table.applyDimensionalQuake", {});
+        } finally {
+          els.btnApplyDimensionalQuake.disabled = false;
+        }
+      });
+    }
+    if (els.btnCloseUniverseTransition) {
+      els.btnCloseUniverseTransition.addEventListener("click", closeUniverseTransitionModal);
+    }
+    if (els.universeTransitionBackdrop) {
+      els.universeTransitionBackdrop.addEventListener("click", () => {
+        const trans = app.table?.lastUniverseTransition;
+        if (trans && trans.requiresConfirmation && !trans.allConfirmed) return;
+        closeUniverseTransitionModal();
+      });
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeEventResultPopup();
+        closeCardPreview();
+        closeUniverseInfoModal();
+        closeEventsTableModal();
+        closeUseAbilityModal();
+        closeRuptureModal();
+        const trans = app.table?.lastUniverseTransition;
+        if (!trans || !trans.requiresConfirmation || trans.allConfirmed) {
+          closeUniverseTransitionModal();
+        }
+      }
+    });
+  }
+
+  /* ===== MODO TV: tela só do tabuleiro (espectador, sem controles) ===== */
+  let tvPickerTimer = null;
+  async function tvJoin(code) {
+    if (tvPickerTimer) { clearInterval(tvPickerTimer); tvPickerTimer = null; }
+    const picker = document.getElementById("tvPicker");
+    if (picker) picker.remove();
+    await connectToExistingRoom(code, "📺 TV", true);
+    if (app.spectator && app.room) setFullscreenBoardMode(true, true);
+    else showTvPicker();
+  }
+
+  function showTvPicker() {
+    document.body.classList.add("tv-mode");
+    let el = document.getElementById("tvPicker");
+    if (el) return;
+    el = document.createElement("div");
+    el.id = "tvPicker";
+    el.className = "tv-picker";
+    el.innerHTML = `
+      <h1>📺 Nexus · Tela da TV</h1>
+      <p>Escolha a sala para exibir o tabuleiro. Os jogadores controlam pelo celular.</p>
+      <p class="tv-url">Celulares: abra <strong>${location.host}</strong></p>
+      <div id="tvRoomList" class="tv-room-list">Procurando salas...</div>
+      <form id="tvCodeForm" class="tv-code-form">
+        <input id="tvCodeInput" placeholder="ou digite o código da sala" autocomplete="off" />
+        <button type="submit">Assistir</button>
+      </form>`;
+    document.body.appendChild(el);
+    el.querySelector("#tvCodeForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const code = parseRoomCodeFromInput(el.querySelector("#tvCodeInput").value);
+      if (code) tvJoin(code);
+    });
+    let autoDone = false;
+    const refresh = async () => {
+      try {
+        const data = await apiRequest("/api/rooms", { retries: 0, timeoutMs: 5000 });
+        const rooms = (data && data.rooms) || [];
+        const box = document.getElementById("tvRoomList");
+        if (!box) return;
+        if (!rooms.length) { box.textContent = "Nenhuma sala aberta no momento. Crie uma pelo celular."; return; }
+        box.innerHTML = "";
+        rooms.forEach((r) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "tv-room-btn";
+          b.textContent = `${r.roomName || "Sala"} · ${r.code} · ${r.playerCount} jogador(es) · ${r.status === "started" ? "em jogo" : "lobby"}`;
+          b.addEventListener("click", () => tvJoin(r.code));
+          box.appendChild(b);
+        });
+        const first = box.querySelector("button");
+        if (first && document.activeElement === document.body) first.focus();
+        if (rooms.length === 1 && !autoDone) { autoDone = true; tvJoin(rooms[0].code); }
+      } catch {}
+    };
+    refresh();
+    tvPickerTimer = setInterval(refresh, 3000);
+  }
+
+  async function initTvMode() {
+    app.tvMode = true;
+    document.body.classList.add("tv-mode");
+    const urlCode = parseRoomCodeFromInput(new URLSearchParams(location.search).get("room") || "");
+    if (urlCode) {
+      await tvJoin(urlCode);
+    } else {
+      showTvPicker();
+    }
+    pollLoop();
+  }
+
+  async function init() {
+    syncMobileDeviceClass();
+    setupAudioUi();
+    setupExtraUi();
+    cacheElements();
+    initSelectors();
+    init3dCubeElement(els.cubeMoveDie1, false);
+    init3dCubeElement(els.cubeMoveDie2, false);
+    init3dCubeElement(els.cubeEventDie1, true);
+    init3dCubeElement(els.cubeEventDie2, true);
+    initGaiaDie();
+    initDuelDie();
+    init3dCubeElement(els.modalEventDie1, true);
+    init3dCubeElement(els.modalEventDie2, true);
+    bindEvents();
+
+    if (location.pathname === "/tv") {
+      await initTvMode();
+      return;
+    }
+
+    try {
+      app.horizonMode = localStorage.getItem(HORIZON_MODE_KEY) === "1";
+    } catch {
+      app.horizonMode = false;
+    }
+    syncHorizonButtons();
+
+    const savedNick = localStorage.getItem(NICKNAME_KEY) || "";
+    if (savedNick) {
+      els.inpNickname.value = savedNick;
+      app.nickname = savedNick;
+    }
+
+    const urlCode = parseRoomCodeFromInput(new URLSearchParams(location.search).get("room") || "");
+    if (urlCode) {
+      els.inpRoomCode.value = urlCode;
+      const savedIdentity = getRoomIdentity(urlCode);
+      if (savedIdentity && savedIdentity.token) {
+        await connectToExistingRoom(urlCode, savedIdentity.name);
+        pollLoop();
+        return;
+      }
+    }
+
+    switchView("entry");
+    const introAlreadyDone = localStorage.getItem(INTRO_DONE_KEY) === "1";
+    showEntryStep(savedNick.length >= 2 && introAlreadyDone ? 4 : 1);
+    pruneStaleSavedRooms();
+    pollLoop();
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();

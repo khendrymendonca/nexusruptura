@@ -1,0 +1,934 @@
+b!DOCTYPE html>
+bhtml lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0b1628" />
+  <title>Nexus: Ruptura · Online</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@700;800;900&family=Rajdhani:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=20261207e" />
+</head>
+<body>
+  <!-- ====================================================================
+       TELA 1: INTRODUÇÃO CINEMATOGRÁFICA EM 3 PASSOS (CODINOME -> BRIEFING -> SALAS)
+       ==================================================================== -->
+  <section id="entryView" class="entry-view cine-entry-view">
+    <div class="cine-letterbox cine-letterbox-top" aria-hidden="true"></div>
+    <div class="cine-letterbox cine-letterbox-bottom" aria-hidden="true"></div>
+    <div class="cine-scanlines" aria-hidden="true"></div>
+
+    <div class="entry-box cine-entry-box">
+      <div class="brand-hero">
+        <img src="assets/logo.png" alt="Nexus: Ruptura" class="brand-logo" />
+        <span class="brand-online">ONLINE</span>
+      </div>
+
+      <p id="globalFeedback" class="feedback-msg hidden" role="status" aria-live="polite"></p>
+
+      <!-- PASSO 1: CODINOME DO AGENTE -->
+      <form id="stepNameForm" class="entry-step cine-step">
+        <h1 class="cine-headline">Olá, agente!</h1>
+        <label for="inpNickname" class="cine-subtext">Por favor digite o seu codinome:</label>
+        <input
+          id="inpNickname"
+          type="text"
+          minlength="2"
+          maxlength="24"
+          required
+          placeholder="Digite seu codinome"
+          autocomplete="nickname"
+          class="clean-input cine-input"
+        />
+        <button type="submit" class="btn-primary cine-btn">Continuar</button>
+      </form>
+
+      <!-- PASSO 2: BRIEFING CINEMATOGRÁFICO -->
+      <div id="stepBriefingBox" class="entry-step cine-step cine-briefing-step hidden">
+        <span class="cine-kicker">ARQUIVO CONFIDENCIAL · 29072025</span>
+        <p class="cine-briefing-text cine-reveal-1">
+          O mundo pode mudar a qualquer momento, e o <strong>Projeto Escathon</strong> está investigando rupturas identificadas no tecido da realidade.
+        </p>
+        <p class="cine-briefing-text cine-reveal-2">
+          O multiverso é real e precisamos estar prontos para lidar com ele.
+        </p>
+        <p class="cine-briefing-question cine-reveal-3">Você está pronto(a)?</p>
+        <div class="cine-briefing-actions cine-reveal-4">
+          <button id="btnBriefingYes" type="button" class="btn-primary cine-btn-yes">Sim</button>
+          <button id="btnBriefingBack" type="button" class="btn-text-link">Alterar codinome</button>
+        </div>
+      </div>
+
+      <!-- PASSO 3: SALAS DE TREINAMENTO (PORTAS TECNOLÓGICAS) -->
+      <div id="stepActionBox" class="entry-step cine-step cine-doors-step hidden">
+        <div class="welcome-bar">
+          <span>Agente <strong id="lblPlayerGreeting">Agente</strong></span>
+          <button id="btnChangeName" type="button" class="btn-text-link">Alterar codinome</button>
+        </div>
+
+        <p class="cine-room-prompt">Escolha uma das salas de treinamento, agente.</p>
+
+        <div class="tech-doors-grid">
+          <!-- PORTA 01: ABRIR NOVA SALA -->
+          <button id="btnQuickCreateRoom" type="button" class="tech-door door-create">
+            <div class="door-frame-top">
+              <span class="door-code">SETOR 01</span>
+              <span class="door-status-led"></span>
+            </div>
+            <div class="door-portal-core">
+              <div class="door-ring"></div>
+              <span class="door-symbol">+</span>
+            </div>
+            <strong class="door-title">Abrir Nova Sala</strong>
+            <span class="door-desc">Inicializar nova sala de treinamento e gerar link de acesso</span>
+            <span class="door-cta">ATIVAR PORTAL ▸</span>
+          </button>
+
+          <!-- PORTA 02: ENTRAR EM SALA EXISTENTE -->
+          <div class="tech-door door-join">
+            <div class="door-frame-top">
+              <span class="door-code">SETOR 02</span>
+              <span class="door-status-led gold"></span>
+            </div>
+            <div class="door-portal-core gold">
+              <div class="door-ring"></div>
+              <span class="door-symbol">⟁</span>
+            </div>
+            <strong class="door-title">Entrar em Sala Existente</strong>
+            <span class="door-desc">Insira o código ou link tecnológico de uma sala ativa</span>
+            <form id="joinCodeForm" class="door-join-form">
+              <input
+                id="inpRoomCode"
+                type="text"
+                maxlength="256"
+                placeholder="Código ou link da sala"
+                autocomplete="off"
+                spellcheck="false"
+                class="clean-input door-code-input"
+              />
+              <button type="submit" class="btn-secondary door-submit-btn">Conectar</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Seletor do Modo Horizon (Controle pelo Celular sem Tabuleiro) -->
+        <div class="horizon-entry-bar">
+          <button id="btnToggleHorizonEntry" type="button" class="horizon-toggle-btn" aria-pressed="false">
+            <span class="hz-toggle-icon">📱</span>
+            <div class="hz-toggle-copy">
+              <strong>Entrar em Modo Horizon</strong>
+              <small>Controle pelo celular (sem mapa) enquanto o tabuleiro fica na TV / PC</small>
+            </div>
+            <span id="hzEntryStatusPill" class="hz-status-pill">OFF</span>
+          </button>
+        </div>
+
+        <!-- Se o jogador já tiver salas salvas no navegador (Anti-F5), aparece de forma discreta -->
+        <div id="savedRoomsWrap" class="saved-rooms-clean hidden">
+          <span class="clean-sub-label">Continuar missão recente:</span>
+          <div id="savedRoomsList" class="saved-rooms-list"></div>
+        </div>
+
+        <div class="doors-admin-footer">
+          <button id="btnOpenAdminRoomsInline" type="button" class="btn-ghost btn-xs">
+            🔐 Gerenciar / Fechar Salas (Admin)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <button id="btnOpenAdminRooms" type="button" class="admin-rooms-fab" title="Gerenciar e fechar salas abertas (Admin)">
+      🔐 Admin · Salas
+    </button>
+  </section>
+
+  <!-- ====================================================================
+       TELA 2: LOBBY LIMPO (ESCOLHA DE PERSONAGEM SEM CARTAS ANTIGAS)
+       ==================================================================== -->
+  <section id="lobbyView" class="lobby-view hidden">
+    <div class="lobby-container">
+      <header class="lobby-header">
+        <div class="lobby-title-group">
+          <img src="assets/logo.png" alt="Nexus: Ruptura" class="lobby-mini-logo" />
+          <div>
+            <h1>Sala de Espera</h1>
+            <span class="lobby-sub">Universo inicial: <strong>O Alerta</strong></span>
+          </div>
+        </div>
+
+        <div class="lobby-invite-group">
+          <div id="lobbyCodePill" class="code-pill clickable-code-pill" role="button" tabindex="0" title="Clique para copiar o código da sala">
+            <span>Código:</span>
+            <strong id="lobbyInviteCode">------</strong>
+          </div>
+          <button id="btnCopyRoomCode" type="button" class="btn-secondary btn-sm" title="Copiar apenas o código/ID da sala">
+            🔑 Copiar código
+          </button>
+          <button id="btnCopyInvite" type="button" class="btn-secondary btn-sm" title="Copiar link completo de convite">
+            🔗 Copiar link
+          </button>
+          <button id="btnToggleHorizonLobby" type="button" class="btn-ghost btn-sm horizon-lobby-btn" aria-pressed="false" title="Jogar pelo celular como controle sem ver o tabuleiro">
+            📱 Modo Horizon: <span id="hzLobbyStatusText">OFF</span>
+          </button>
+          <button id="btnLobbyCloseSession" type="button" class="btn-ghost btn-sm" style="color:#fca5a5;border-color:rgba(239,68,68,0.35)">
+            Encerrar Sessão
+          </button>
+          <button id="btnBackToDirectory" type="button" class="btn-ghost btn-sm">
+            Sair
+          </button>
+        </div>
+      </header>
+
+      <!-- Barra de Modo de Personagens (Escolha Livre vs Sem Escolha / Sorteio) -->
+      <div id="lobbyCharModeBar" class="lobby-char-mode-bar">
+        <div class="char-mode-info">
+          <span class="char-mode-kicker">MODO DA PARTIDA</span>
+          <span id="lobbyCharModeDesc" class="char-mode-desc">Cada jogador escolhe seu personagem · Ordem dos turnos sorteada ao entrar na partida.</span>
+        </div>
+        <div id="lobbyCharModeControls" class="char-mode-toggle-group">
+          <button id="btnModeChooseChar" type="button" class="char-mode-btn active">
+            🎭 Escolher Personagens
+          </button>
+          <button id="btnModeRandomChar" type="button" class="char-mode-btn">
+            🎲 Sem Escolha (Sorteio)
+          </button>
+        </div>
+        <span id="lobbyCharModeGuestBadge" class="char-mode-guest-badge hidden">🎭 Escolher Personagens</span>
+      </div>
+
+      <div class="lobby-grid">
+        <!-- Coluna Esquerda: Jogadores na Sala -->
+        <div class="lobby-card lobby-players-card">
+          <div class="lobby-card-header">
+            <h2>Jogadores na Sala (<span id="lobbyPlayerCount">1</span>/8)</h2>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button id="btnShuffleTurnOrder" type="button" class="btn-ghost btn-xs hidden" title="Sortear ordem de turnos aleatoriamente">
+                🎲 Sortear Ordem
+              </button>
+              <button id="btnAddExtraAgent" type="button" class="btn-ghost btn-xs" title="Adicionar mais um personagem na mesa">
+                + Jogador (neste PC)
+              </button>
+            </div>
+          </div>
+          <span id="lobbyTurnOrderHint" class="muted-hint">🔀 A ordem dos jogadores será sorteada automaticamente assim que entrarem na partida!</span>
+          <ul id="lobbyPlayersList" class="lobby-players-list"></ul>
+        </div>
+
+        <!-- Banner exibido quando o Modo Sem Escolha (Sorteio) está ativo -->
+        <div id="lobbyRandomModeBanner" class="lobby-card lobby-random-mode-card hidden">
+          <div class="random-mode-icon">🎲</div>
+          <h3>Personagens e Ordem Sorteados Automaticamente</h3>
+          <p>Neste modo os jogadores <strong>não escolhem</strong> os personagens. Assim que a partida iniciar, o sistema sorteará <strong>1 personagem exclusivo para cada jogador</strong> e definirá aleatoriamente a <strong>ordem dos turnos</strong>!</p>
+          <span class="random-mode-cta">Clique em <strong>✅ Pronto!</strong> abaixo para confirmar presença.</span>
+        </div>
+
+        <!-- Centro: Arte do personagem sob o mouse + Habilidades -->
+        <div id="lobbyDetailCard" class="lobby-card lobby-detail-card">
+          <div id="lobbyCharDetail" class="char-detail-banner"></div>
+        </div>
+
+        <!-- Direita: Lista de Avatares -->
+        <div id="lobbyListCard" class="lobby-card lobby-list-card">
+          <div class="lobby-card-header">
+            <h2>Escolha seu Avatar</h2>
+            <span class="muted-hint hidden"></span>
+          </div>
+          <div id="lobbyCharactersGrid" class="char-name-list"></div>
+        </div>
+      </div>
+
+      <footer class="lobby-footer">
+        <button id="btnLobbyReady" type="button" class="btn-secondary btn-lg lobby-ready-btn">
+          ✅ Pronto
+        </button>
+        <button id="btnLobbyStartSimulator" type="button" class="btn-primary btn-lg">
+          🚀 Iniciar Partida
+        </button>
+        <div id="lobbyGuestWaitNotice" class="lobby-guest-wait-notice hidden">
+          ⏳ Aguardando todos ficarem prontos para o anfitrião iniciar...
+        </div>
+        <button id="btnLobbyStartPlaytest" type="button" class="btn-secondary btn-lg hidden">
+          Iniciar em Modo Playtest (Dados Físicos)
+        </button>
+      </footer>
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       TELA 3: MESA DE JOGO FIEL AO MOCKUP OFICIAL
+       - TOPO: Logo + RODADA + Hexágonos dos Personagens (da vez maior e brilhante!)
+       - ESQUERDA: 〈 NOME DO UNIVERSO 〉 + Lista numerada limpa de regras/moduladores
+       - CENTRO: Tabuleiro Principal
+       - BAIXO: Título "DADOS" + Dados 3D na mesa para clicar e rolar + Resultados de todos
+       - DIREITA: Arte grande do Personagem + NOME DO JOGADOR em destaque + Habilidades dele
+       ==================================================================== -->
+  <div id="gameView" class="app-shell hidden">
+    <!-- BARRA DO TOPO FIEL AO MOCKUP -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <img src="assets/logo.png" alt="Nexus: Ruptura" class="topbar-logo" />
+      </div>
+
+      <!-- CENTRO DO TOPO: "RODADA" + HEXÁGONOS DOS PERSONAGENS NA ORDEM DE TURNOS -->
+      <div class="top-turn-track-wrap">
+        <span id="roundCounterText" class="mockup-round-title">RODADA 1</span>
+        <span id="playersCountLabel" class="hidden">1</span>
+        <div id="topTurnOrderBar" class="top-turn-order-bar" title="Clique no hexágono de um jogador para ver o personagem e habilidades dele"></div>
+      </div>
+
+      <!-- DIREITA DO TOPO: FERRAMENTAS DISCRETAS -->
+      <div class="topbar-tools">
+        <span id="tableRoomCodeLabel" class="room-code-tag clickable-code-pill" role="button" tabindex="0" title="Clique para copiar o código da sala">SALA</span>
+        <button id="btnTableCopyCode" type="button" class="btn-ghost btn-xs" title="Copiar apenas o código/ID da sala">🔑 Código</button>
+        <button id="btnTableCopyLink" type="button" class="btn-ghost btn-xs" title="Copiar link de convite">🔗 Convite</button>
+        <div class="camera-toolbar">
+          <button id="btnCamLock" type="button" class="cam-btn cam-lock-btn" title="Tabuleiro fixo — clique para liberar movimento e zoom">🔒 Fixo</button>
+          <button id="btnCamZoomOut" type="button" class="cam-btn hidden" title="Afastar">−</button>
+          <button id="btnCamZoomIn" type="button" class="cam-btn hidden" title="Aproximar">+</button>
+          <button id="btnCamTilt" type="button" class="cam-btn hidden" title="Alternar visão 2D / 3D">3D</button>
+          <button id="btnCamRotateLeft" type="button" class="cam-btn hidden" title="Girar à esquerda">⟲</button>
+          <button id="btnCamRotateRight" type="button" class="cam-btn hidden" title="Girar à direita">⟳</button>
+          <button id="btnCamReset" type="button" class="cam-btn hidden" title="Centralizar tabuleiro">⛶</button>
+        </div>
+        <button id="btnSwitchModeToggle" type="button" class="btn-ghost btn-xs hidden">
+          <span id="lblSwitchMode">Playtest</span>
+        </button>
+        <button id="btnHorizonMode" type="button" class="btn-ghost btn-xs" title="Modo Horizon (controle individual sem tabuleiro)">📱 Horizon</button>
+        <button id="btnFullscreenMode" type="button" class="btn-ghost btn-xs" title="Modo Tela Cheia (tabuleiro em tela inteira)">⛶ Tela Cheia</button>
+        <button id="btnReturnLobby" type="button" class="btn-ghost btn-xs">Lobby</button>
+        <button id="btnResetPlayers" type="button" class="btn-ghost btn-xs" title="Reiniciar partida">↺</button>
+        <button id="btnTableCloseSession" type="button" class="btn-ghost btn-xs btn-danger-outline" title="Encerrar sessão">✕</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- ================================================================
+           COLUNA ESQUERDA: UNIVERSO (BOTÃO LER MODULADORES) + ARTE DO PERSONAGEM
+           ================================================================ -->
+      <aside id="leftUniverseDock" class="mockup-left-panel">
+        <div class="mockup-universe-header">
+          <span class="angle-bracket">〈</span>
+          <div class="mockup-universe-title-wrap">
+            <h2 id="leftUniverseTitleText" class="mockup-universe-title">O ALERTA</h2>
+            <select id="universeSelect" class="mockup-universe-select" title="Trocar Universo Ativo"></select>
+          </div>
+          <span class="angle-bracket">〉</span>
+          <button id="btnChangeUniverse" type="button" class="uni-swap-btn" title="Trocar universo" aria-label="Trocar universo">⇄</button>
+          <button id="btnToggleLeftHud" type="button" class="btn-ghost btn-xs mobile-only-close">✕</button>
+        </div>
+
+        <div class="mockup-left-actions universe-quick-actions">
+          <button id="btnOpenUniverseInfo" type="button" class="btn-moduladores">📜 Ler Moduladores</button>
+          <button id="btnOpenEventsTable" type="button" class="btn-ghost btn-xs" title="Tabela de Eventos (2 a 12)">🎲 Eventos</button>
+        </div>
+
+        <!-- Elementos ocultos de compatibilidade (as regras agora abrem no modal local ao clicar em Ler Moduladores) -->
+        <div id="universeObjectiveBar" class="hidden"></div>
+        <div id="universeDescriptionBox" class="hidden"></div>
+        <ol id="leftUniverseModulatorsList" class="hidden"></ol>
+
+        <div id="leftUniverseBody" class="mockup-left-body">
+          <!-- ARTE EM DESTAQUE DO PERSONAGEM NO CANTO ESQUERDO -->
+          <div id="playersList" class="mockup-character-showcase"></div>
+
+          <!-- CENTRAL DE DADOS, EVENTOS E CATACLISMA ABAIXO DO PERSONAGEM -->
+          <div id="tableDiceTray" class="left-dice-dock" data-universe-theme="o-alerta">
+            <div id="localPlayersBar" class="local-players-bar hidden"></div>
+
+            <!-- Topo: Seletor 1D6 / 2D6 -->
+            <div class="left-dice-top-row">
+              <div class="dice-count-switch" role="group" aria-label="1 ou 2 dados">
+                <button id="btnSetDice1" type="button" class="dice-count-pill active">1D6</button>
+                <button id="btnSetDice2" type="button" class="dice-count-pill">2D6</button>
+                <button id="btnToggleDiceCount" type="button" class="hidden">1D</button>
+              </div>
+              <div class="latest-roll-banner hidden">
+                <span id="diceSummaryText" class="latest-roll-kicker">DADOS</span>
+                <strong id="diceSumValue" class="latest-roll-value">—</strong>
+              </div>
+            </div>
+
+            <!-- Centro: Dados 3D clicáveis + Botão Passar Vez -->
+            <div class="left-dice-main-row">
+              <div class="mockup-dice-row">
+                <div id="tableDiceClickArea" class="mockup-physical-dice-pair" title="Clique diretamente nos dados para rolar!">
+                  <div id="cubeMoveDie1" class="scene-3d scene-mockup-die"><div class="cube-3d"></div></div>
+                  <div id="cubeMoveDie2" class="scene-3d scene-mockup-die"><div class="cube-3d"></div></div>
+                </div>
+                <span id="dicePlusOne" class="dice-plus-one hidden" title="Trilha do Ablon-13 (Rodada 3+): você pode andar +1 casa extra se quiser">+1</span>
+              </div>
+              <button id="btnRollDice" type="button" class="hidden">Rolar</button>
+              <button id="btnNextTurnSidebar" type="button" class="pass-turn-btn left-pass-turn-btn" title="Avançar para o próximo jogador da fila">
+                Passar Vez ⏭
+              </button>
+            </div>
+
+            <!-- Resumo enxuto de rolagens -->
+            <div id="allPlayersRollsStrip" class="all-players-rolls-strip left-rolls-strip"></div>
+
+            <!-- Rolagem de Evento Nexus (?) -->
+            <div class="left-event-actions-row">
+              <button id="btnRollEventTop" type="button" class="btn-rupture-bottom left-rupture-btn" title="Abrir e rolar Tabela de Eventos Nexus (2D6)">
+                <div class="hidden">
+                  <div id="cubeEventDie1" class="scene-3d"><div class="cube-3d"></div></div>
+                  <div id="cubeEventDie2" class="scene-3d"><div class="cube-3d"></div></div>
+                </div>
+                <span>⚡ Evento (?)</span>
+                <small id="topEventStatusText">2D6</small>
+              </button>
+            </div>
+
+            <!-- DADO DE DUELO (exclusivo do universo Elísia — mesmo slot do dado da Gaia!) -->
+            <div id="duelZone" class="cataclysm-zone left-cataclysm-zone left-duel-zone hidden" role="button" tabindex="0" title="Clique para desafiar outro jogador para um duelo (1D6)">
+              <div class="left-cataclysm-info">
+                <span class="cataclysm-label duel-zone-label">DUELO</span>
+                <small id="duelZoneStatus" class="cataclysm-status">Clique no dado p/ desafiar</small>
+              </div>
+              <div id="duelDieClick" class="cataclysm-die-click duel-die-click" title="Clique para desafiar um jogador para um Duelo (1D6)">
+                <div id="cubeDuelDie" class="scene-3d scene-mockup-die gaia-die duel-3d-die"><div class="cube-3d"></div></div>
+              </div>
+            </div>
+
+            <!-- DADO DO CATACLISMA (exclusivo do universo Ira de Gaia) -->
+            <div id="cataclysmZone" class="cataclysm-zone left-cataclysm-zone hidden">
+              <div class="left-cataclysm-info">
+                <span class="cataclysm-label">CATACLISMA</span>
+                <small id="cataclysmStatus" class="cataclysm-status">Role ao fim de cada rodada</small>
+              </div>
+              <div id="cataclysmDieClick" class="cataclysm-die-click" title="Clique para rolar o Cataclisma (fim de rodada)">
+                <div id="cubeCataclysmDie" class="scene-3d scene-mockup-die gaia-die"><div class="cube-3d"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="eventPanelCard" class="event-spotlight-card hidden">
+            <div class="event-spotlight-header">
+              <span>⚡ ÚLTIMO EVENTO NEXUS</span>
+              <span id="eventUniverseLabel" class="event-universe-pill">O Alerta</span>
+            </div>
+            <div id="eventEffectBox" class="event-effect-box">
+              <div class="event-empty-state">
+                Parou em <b>?</b> → clique em <b>Evento (?)</b> abaixo.
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ================================================================
+           CENTRO: FAIXA DE MECÂNICAS DO UNIVERSO (QUANDO ATIVA) + TABULEIRO
+           ================================================================ -->
+      <section class="mockup-center-stage">
+        <!-- Barra superior enxuta para Ablon-13 (Meteoro + Canhão) e Overdrive (6 Peças), oculta nos outros universos -->
+        <div id="universeTopHudBar" class="universe-top-hud-bar">
+          <div id="bottomMeteorHud" class="top-meteor-hud hidden">
+            <div class="bottom-meteor-top">
+              <div class="bottom-meteor-title-wrap">
+                <span class="bottom-meteor-title">☄️ METEORO: <strong id="bottomMeteorVal">0/12</strong></span>
+                <span id="bottomMeteorSub" class="bottom-meteor-sub">Nenhuma casa destruída</span>
+              </div>
+              <div class="bottom-meteor-btns">
+                <button id="btnBottomMeteorPrev" type="button" class="btn-ghost btn-xs" title="Recuar Meteoro">-1</button>
+                <button id="btnBottomMeteorNext" type="button" class="btn-ghost btn-xs" title="Avançar Meteoro">+1</button>
+              </div>
+            </div>
+            <div class="bottom-meteor-badges">
+              <span id="bottomMeteorBonusBadge" class="meteor-rule-badge hidden">⚡ +1 DADO (RODADA 3+)</span>
+              <span id="bottomMeteorRuptureBadge" class="meteor-rule-badge danger hidden">🚫 '?' OFF (30/79 ATIVAS)</span>
+            </div>
+            <div id="bottomMeteorSteps" class="left-meteor-steps"></div>
+          </div>
+
+          <div id="specialMechanicsWrap" class="special-mechanics-wrap hidden">
+            <div id="meteorTrackSection" class="meteor-track-section hidden" style="display:none">
+              <strong id="meteorStatusLabel">0/12</strong>
+              <small id="meteorDestructionInfo"></small>
+              <button id="btnMeteorPrev" type="button">-1</button>
+              <button id="btnMeteorNext" type="button">+1</button>
+              <button id="btnMeteorReset" type="button">↺</button>
+              <div id="meteorTrackGrid"></div>
+            </div>
+
+            <div id="tokensBarSection" class="tokens-bar hidden">
+              <span id="tokensStatusText" class="tokens-status">6 Peças: 0 no mapa</span>
+              <div class="tokens-actions">
+                <button id="btnSpawnTokens" type="button" class="btn-ghost btn-xs">Sortear 6 Peças</button>
+                <button id="btnClearTokens" type="button" class="btn-ghost btn-xs">✕</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="boardViewport" class="board-viewport">
+          <div id="turnNoticeBanner" class="turn-notice-banner hidden">
+            <span id="turnNoticeText">Vez do Jogador</span>
+          </div>
+
+          <div id="mesa3d" class="mesa-3d">
+            <div id="boardBgLayer" class="board-bg-layer"></div>
+            <div class="board-grid-overlay"></div>
+            <div id="boardTintOverlay" class="board-tint-overlay"></div>
+            <div id="gaiaUnderFxLayer" class="gaia-under-fx-layer" aria-hidden="true"></div>
+            <svg id="boardSvg" class="board-svg" viewBox="-8 -6 1456 826" preserveAspectRatio="none"></svg>
+            <div id="standeesLayer" class="standees-layer"></div>
+            <div id="gaiaOverFxLayer" class="gaia-over-fx-layer" aria-hidden="true"></div>
+          </div>
+
+          <button id="btnMobileDrawerToggle" type="button" class="mobile-drawer-btn" aria-expanded="false">
+            🎲 Dados &amp; Personagem
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- ====================================================================
+         MODO HORIZON: PAINEL DE CONTROLE INDIVIDUAL NO CELULAR (SEM TABULEIRO)
+         ==================================================================== -->
+    <section id="horizonPanel" class="horizon-panel hidden" aria-label="Controle Modo Horizon">
+      <header class="hz-header">
+        <div class="hz-header-left">
+          <span class="hz-brand-badge">📱 HORIZON</span>
+          <span id="hzUniverseBadge" class="hz-universe-badge">O ALERTA</span>
+          <button id="hzBtnRules" type="button" class="btn-ghost btn-xs">📜 Moduladores</button>
+        </div>
+        <div class="hz-header-right">
+          <button id="hzBtnShowBoard" type="button" class="btn-ghost btn-xs" title="Alternar para visualização do tabuleiro">🗺️ Tabuleiro</button>
+          <button id="hzBtnLeave" type="button" class="btn-ghost btn-xs btn-danger-outline" title="Sair da partida">🚪 Sair</button>
+        </div>
+      </header>
+
+      <!-- Banner de Turno + Seletor de agentes locais (se houver mais de 1 no mesmo celular) -->
+      <div id="hzTurnBanner" class="hz-turn-banner">
+        <span id="hzTurnBannerText">⏳ Aguardando turno...</span>
+        <span id="hzRoundTag" class="hz-round-tag">Rodada 1</span>
+      </div>
+      <div id="hzLocalAgentsBar" class="hz-local-agents hidden"></div>
+
+      <div class="hz-scroll-body">
+        <!-- 1. CARTA / RESUMO DO PERSONAGEM -->
+        <div id="hzCharacterCard" class="hz-char-card"></div>
+
+        <!-- 2. ALERTA DE PONTO DE RUPTURA (?) QUANDO ATIVO -->
+        <button id="hzRuptureCalloutBtn" type="button" class="hz-rupture-callout hidden">
+          <span>⚡ PONTO DE RUPTURA ATIVO!</span>
+          <small>Toque para abrir e rolar o Evento Nexus (2D6)</small>
+        </button>
+
+        <!-- 3. ROLAGEM DE DADOS + MOVIMENTAÇÃO AUTOMÁTICA PELO DADO -->
+        <div class="hz-section-card hz-dice-card">
+          <div class="hz-card-top">
+            <span class="hz-section-title">🎲 ROLAGEM DE DADOS</span>
+            <div class="dice-count-switch">
+              <button id="hzBtn1D" type="button" class="dice-count-pill active">1D6</button>
+              <button id="hzBtn2D" type="button" class="dice-count-pill">2D6</button>
+            </div>
+          </div>
+
+          <button id="hzBtnRollMain" type="button" class="hz-big-roll-btn">
+            <div id="hzDiceDisplay" class="hz-dice-values">—</div>
+            <span id="hzRollSubLabel" class="hz-roll-sub">TOQUE AQUI PARA ROLAR</span>
+          </button>
+
+          <!-- Botões inteligentes de mover pelo resultado do dado -->
+          <div id="hzAutoMoveWrap" class="hz-auto-move-wrap hidden"></div>
+        </div>
+
+        <!-- 4. MOVIMENTAÇÃO MANUAL & DE EVENTOS (SEM VER O TABULEIRO) -->
+        <div class="hz-section-card hz-move-card">
+          <div class="hz-card-top">
+            <span class="hz-section-title">🧭 MOVIMENTAÇÃO (EVENTOS / AJUSTES)</span>
+            <span id="hzCurrentTileLabel" class="hz-tile-pill">Casa 0 / 80</span>
+          </div>
+
+          <div class="hz-step-grid">
+            <button type="button" class="hz-step-btn neg" data-hz-delta="-5">-5</button>
+            <button type="button" class="hz-step-btn neg" data-hz-delta="-3">-3</button>
+            <button type="button" class="hz-step-btn neg" data-hz-delta="-1">-1</button>
+            <button type="button" class="hz-step-btn pos" data-hz-delta="1">+1</button>
+            <button type="button" class="hz-step-btn pos" data-hz-delta="3">+3</button>
+            <button type="button" class="hz-step-btn pos" data-hz-delta="5">+5</button>
+          </div>
+
+          <form id="hzGotoTileForm" class="hz-goto-row">
+            <label for="hzInpGotoTile" class="hz-goto-lbl">Ir p/ casa:</label>
+            <input id="hzInpGotoTile" type="number" min="0" max="80" placeholder="0–80" class="clean-input hz-goto-input" />
+            <button type="submit" class="btn-secondary btn-sm">Mover ➔</button>
+          </form>
+        </div>
+
+        <!-- 5. EVENTOS, AÇÕES DO UNIVERSO & PASSAR VEZ -->
+        <div class="hz-actions-footer">
+          <div class="hz-secondary-actions">
+            <button id="hzBtnEvent" type="button" class="btn-rupture-bottom hz-action-btn">⚡ Evento (?) 2D6</button>
+            <button id="hzBtnEventsTable" type="button" class="btn-ghost btn-sm hz-action-btn">🎲 Ver Tabela</button>
+            <button id="hzBtnDuel" type="button" class="btn-duel hz-action-btn hidden">⚔️ Iniciar Duelo</button>
+            <button id="hzBtnCataclysm" type="button" class="btn-secondary hz-action-btn hz-cataclysm-btn hidden">🌋 Rolar Cataclisma</button>
+            <button id="hzBtnResortPieces" type="button" class="btn-secondary hz-action-btn hidden">💾 Re-sortear Fichas</button>
+          </div>
+
+          <button id="hzBtnNextTurn" type="button" class="pass-turn-btn hz-pass-turn-btn">
+            Passar Vez ⏭
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- HUD DO MODO TELA CHEIA & CELULAR: BARRA LATERAL ESQUERDA (NUNCA COBRE A PARTE INFERIOR DO TABULEIRO) -->
+    <div id="fsDock" class="fs-dock fs-sidebar-dock hidden">
+      <!-- Botão flutuante discreto quando a barra lateral estiver recolhida -->
+      <button id="fsBtnExpandSidebar" type="button" class="fs-expand-tab hidden" title="Mostrar barra lateral de controles">
+        ▶ HUD
+      </button>
+
+      <!-- Barra lateral vertical à esquerda -->
+      <aside id="fsSidebarPanel" class="fs-main-bar fs-sidebar-panel" aria-label="Controles da partida">
+        <!-- 1. Topo: Universo + Regras + Trocar + Recolher -->
+        <div class="fs-group fs-universe-group">
+          <div class="fs-sidebar-head-row">
+            <span id="fsUniverseName" class="fs-universe-name">O ALERTA</span>
+            <button id="fsBtnCollapseSidebar" type="button" class="fs-collapse-btn" title="Recolher barra lateral">◀</button>
+          </div>
+          <div class="fs-top-actions-row">
+            <button id="fsBtnRules" type="button" class="fs-icon-btn" title="Regras do Universo">📜</button>
+            <button id="fsBtnSwapUniverse" type="button" class="fs-icon-btn uni-swap-btn" title="Trocar universo">⇄</button>
+          </div>
+        </div>
+
+        <span class="fs-sep"></span>
+
+        <!-- 2. Centro rolável: Ordem de Turnos + Passar Vez -->
+        <div class="fs-group fs-turns-group">
+          <div id="fsTurnOrder" class="fs-turn-order"></div>
+          <button id="fsBtnNextTurn" type="button" class="fs-side-wide-btn fs-next-btn" title="Passar Vez">
+            <span>⏭</span>
+            <small>Vez</small>
+          </button>
+        </div>
+
+        <span class="fs-sep"></span>
+
+        <!-- 3. Dados + Evento + Habilidades + Ações do Universo -->
+        <div class="fs-group fs-dice-group">
+          <div id="fsLocalChips" class="fs-local-chips hidden"></div>
+          <div class="fs-dice-toggle">
+            <button id="fsBtn1D" type="button" class="fs-mini-pill active">1D</button>
+            <button id="fsBtn2D" type="button" class="fs-mini-pill">2D</button>
+          </div>
+          <button id="fsBtnRollDice" type="button" class="fs-roll-btn" title="Clique para rolar os dados">
+            <span class="fs-roll-ico">🎲</span>
+            <strong id="fsRollValue">—</strong>
+          </button>
+          <span id="fsPlusOne" class="dice-plus-one fs-plus-one hidden" title="Ablon-13 (Rodada 3+): +1 casa opcional">+1</span>
+          <div class="fs-quick-grid">
+            <button id="fsBtnEvent" type="button" class="fs-icon-btn fs-event-btn" title="Ativar Ponto de Ruptura (Evento 2D6)">⚡</button>
+            <button id="fsBtnMyHeroQuick" type="button" class="fs-icon-btn fs-hero-quick-btn" title="Minhas Habilidades e Ficha">🃏</button>
+            <button id="fsBtnDuel" type="button" class="fs-icon-btn fs-duel-btn hidden" title="Iniciar Duelo (Elísia)">⚔️</button>
+            <button id="fsBtnCataclysm" type="button" class="fs-icon-btn fs-cataclysm-btn hidden" title="Rolar Dado do Cataclisma (Ira de Gaia)">🌪️</button>
+          </div>
+        </div>
+
+        <span class="fs-sep"></span>
+
+        <!-- 4. Rodapé da barra lateral: Centralizar Mapa + Menu de Configurações -->
+        <div class="fs-group fs-settings-wrap">
+          <button id="fsBtnQuickCenter" type="button" class="fs-icon-btn fs-center-quick-btn" title="Centralizar tabuleiro">⛶</button>
+          <button id="fsBtnSettings" type="button" class="fs-icon-btn fs-settings-btn" title="Configurações da Sala">⚙️</button>
+        </div>
+      </aside>
+
+      <!-- Menu Popover de Configurações (abre ao lado direito da barra lateral) -->
+      <div id="fsSettingsMenu" class="fs-settings-menu hidden">
+        <div id="fsMenuRoomBox" class="fs-menu-room clickable-code-pill" title="Clique para copiar o código da sala">Sala: <strong id="fsMenuRoomCode">------</strong></div>
+        <button id="fsMenuHorizonMode" type="button" class="fs-menu-item accent">📱 Alternar p/ Modo Horizon</button>
+        <button id="fsMenuMyAbilities" type="button" class="fs-menu-item accent">⚡ Minhas Habilidades</button>
+        <button id="fsMenuBrowserFs" type="button" class="fs-menu-item">⛶ Tela Cheia do Navegador</button>
+        <button id="fsMenuCopyCode" type="button" class="fs-menu-item">🔑 Copiar Código da Sala</button>
+        <button id="fsMenuCopyLink" type="button" class="fs-menu-item">🔗 Copiar Link de Convite</button>
+        <button id="fsMenuCamLock" type="button" class="fs-menu-item">🔒 Tabuleiro Fixo</button>
+        <div id="fsMenuCamTools" class="fs-menu-cam-row hidden">
+          <button id="fsCamOut" type="button" class="btn-ghost btn-xs">−</button>
+          <button id="fsCamIn" type="button" class="btn-ghost btn-xs">+</button>
+          <button id="fsCamReset" type="button" class="btn-ghost btn-xs">⛶ Centralizar</button>
+        </div>
+        <button id="fsMenuEventsTable" type="button" class="fs-menu-item">🎲 Tabela de Eventos (2–12)</button>
+        <button id="fsMenuLobby" type="button" class="fs-menu-item">🏠 Voltar ao Lobby</button>
+        <button id="fsMenuReset" type="button" class="fs-menu-item">↺ Reiniciar Partida</button>
+        <button id="fsMenuCloseSession" type="button" class="fs-menu-item danger">✕ Encerrar Sessão</button>
+        <div class="fs-menu-divider desktop-only-fs-exit"></div>
+        <button id="fsMenuExitFullscreen" type="button" class="fs-menu-item accent desktop-only-fs-exit">↙ Sair da Tela Cheia</button>
+      </div>
+
+      <!-- Pílulas informativas discretas no TOPO da tela (nunca na parte inferior do tabuleiro!) -->
+      <div class="fs-info-row">
+        <div id="fsAblonBar" class="fs-pill-card fs-ablon-bar hidden"></div>
+        <div id="fsRollsLog" class="fs-pill-card fs-rolls-log hidden"></div>
+        <div id="fsLastEvent" class="fs-pill-card fs-last-event hidden"></div>
+      </div>
+    </div>
+
+    <!-- Modal de Ficha do Personagem (APENAS ARTE DO PERSONAGEM + TEXTO ATUALIZADO, SEM IMAGEM DE CARTA ANTIGA) -->
+    <div id="cardPreviewModal" class="modal-overlay hidden">
+      <div class="modal-backdrop" id="cardPreviewBackdrop"></div>
+      <div class="modal-dialog char-modal-dialog">
+        <div class="modal-header">
+          <strong id="cardPreviewTitle">Personagem</strong>
+          <button id="btnCloseCardPreview" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
+        </div>
+        <div class="char-clean-sheet">
+          <div class="char-clean-portrait-wrap">
+            <img id="cardPreviewImg" src="assets/char_08_blue.jpg" alt="Personagem" class="char-clean-portrait" />
+          </div>
+          <div class="char-clean-abilities">
+            <div class="ability-box">
+              <div class="ability-box-head">
+                <span class="ability-title">Habilidade</span>
+                <span id="cardPreviewAbilityUsage" class="usage-pill">Constante</span>
+              </div>
+              <p id="cardPreviewAbilityText"></p>
+            </div>
+            <div class="ability-box awakening">
+              <div class="ability-box-head">
+                <span class="ability-title">⚡ Despertar Nexus</span>
+                <span id="cardPreviewAwakeningUsage" class="usage-pill">Constante</span>
+              </div>
+              <p id="cardPreviewAwakeningText"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Local de Habilidades & Despertar do Personagem (abre apenas para quem clicar) -->
+    <div id="heroAbilitiesModal" class="modal-overlay hidden">
+      <div class="modal-backdrop" id="heroAbilitiesBackdrop"></div>
+      <div class="modal-dialog hero-abilities-dialog">
+        <div class="modal-header">
+          <strong id="heroAbilitiesModalTitle">⚡ Habilidades do Personagem</strong>
+          <button id="btnCloseHeroAbilities" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
+        </div>
+        <div id="heroAbilitiesModalBody" class="hero-abilities-modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Modal de Regras do Universo -->
+    <div id="universeInfoModal" class="modal-overlay hidden">
+      <div class="modal-backdrop" id="universeInfoBackdrop"></div>
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <strong id="universeInfoModalTitle">Regras do Universo</strong>
+          <button id="btnCloseUniverseInfo" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
+        </div>
+        <div id="universeInfoModalBody" class="universe-info-body"></div>
+      </div>
+    </div>
+
+    <!-- Modal da Tabela de Eventos (2 a 12) -->
+    <div id="eventsTableModal" class="modal-overlay hidden">
+      <div class="modal-backdrop" id="eventsTableBackdrop"></div>
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <strong id="eventsTableModalTitle">Tabela de Eventos (2 a 12)</strong>
+          <button id="btnCloseEventsTable" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
+        </div>
+        <div id="eventsTableModalList" class="events-table-modal-list"></div>
+      </div>
+    </div>
+
+    <!-- Modal de Uso de Habilidade do Personagem -->
+    <div id="useAbilityModal" class="modal-overlay hidden">
+      <div class="modal-backdrop" id="useAbilityBackdrop"></div>
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <strong id="useAbilityModalTitle">Usar Habilidade</strong>
+          <button id="btnCloseUseAbility" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
+        </div>
+        <div id="useAbilityModalBody" class="char-clean-abilities"></div>
+      </div>
+    </div>
+
+    <!-- Modal de Ponto de Ruptura (?): Grid/Roleta de Eventos 2 a 12 + Animação 2D6 + Resolução Manual -->
+    <div id="ruptureRouletteModal" class="modal-overlay hidden">
+      <div class="modal-backdrop" id="ruptureRouletteBackdrop"></div>
+      <div class="modal-dialog rupture-modal-dialog">
+        <div class="modal-header">
+          <div>
+            <strong id="ruptureModalTitle">⚡ Ponto de Ruptura Detectado!</strong>
+            <div id="ruptureModalSub" class="clean-sub-label">Role os 2 dados (2D6) para sortear o Evento Nexus</div>
+          </div>
+          <button id="btnCloseRuptureModal" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
+        </div>
+
+        <!-- Palco de Animação dos 2 Dados 3D -->
+        <div class="rupture-dice-stage">
+          <div class="rupture-dice-pair">
+            <div id="modalEventDie1" class="scene-3d scene-lg event-die"><div class="cube-3d"></div></div>
+            <div id="modalEventDie2" class="scene-3d scene-lg event-die"><div class="cube-3d"></div></div>
+          </div>
+          <div id="ruptureRollControls" class="rupture-roll-controls"></div>
+        </div>
+
+        <!-- Grid / Roleta Visual com os Eventos de 2 a 12 do Universo Ativo -->
+        <div id="ruptureEventsGrid" class="rupture-events-grid"></div>
+
+        <!-- Caixa de Destaque do Evento Sorteado + Painel de Resolução Manual pelo Jogador -->
+        <div id="ruptureResultPanel" class="rupture-result-panel hidden"></div>
+      </div>
+    </div>
+
+    <!-- Modal / Animação de Troca de Universo (Hexágono Roleta + Regras + Confirmação Coletiva) -->
+    <div id="universeTransitionModal" class="modal-overlay universe-transition-overlay hidden">
+      <div class="modal-backdrop universe-transition-backdrop" id="universeTransitionBackdrop"></div>
+
+      <!-- ESTÁGIO 1: HEXÁGONO DE ROLETA DOS UNIVERSOS DISPONÍVEIS -->
+      <div id="hexRouletteStage" class="hex-roulette-stage hidden">
+        <span id="hexRouletteKicker" class="hex-roulette-kicker">⚡ RUPTURA DETECTADA!</span>
+        <p id="hexRouletteSub" class="hex-roulette-sub">Sorteando entre os Universos disponíveis na partida...</p>
+
+        <div id="hexRouletteWrap" class="hex-roulette-wrap">
+          <svg class="hex-roulette-svg" viewBox="0 0 360 320" aria-hidden="true">
+            <polygon class="hex-svg-outer" points="95,12 265,12 350,160 265,308 95,308 10,160" />
+            <polygon class="hex-svg-mid" points="103,26 257,26 334,160 257,294 103,294 26,160" />
+            <polygon class="hex-svg-inner" points="112,42 248,42 316,160 248,278 112,278 44,160" />
+          </svg>
+          <div class="hex-roulette-content">
+            <div id="hexRouletteIcon" class="hex-roulette-icon"></div>
+            <div id="hexRouletteName" class="hex-roulette-name">SORTEANDO...</div>
+            <span id="hexRouletteStatusTag" class="hex-roulette-status-tag">SINCRONIZANDO MULTIVERSO</span>
+          </div>
+        </div>
+
+        <div id="hexRoulettePoolList" class="hex-roulette-pool"></div>
+      </div>
+
+      <!-- ESTÁGIO 2: REGRAS DO UNIVERSO SELECIONADO + CONFIRMAÇÃO DE TODOS OS JOGADORES -->
+      <div id="universeRulesDialog" class="modal-dialog universe-transition-dialog">
+        <div id="universePortalVfx" class="universe-portal-vfx">
+          <div class="portal-ring ring-1"></div>
+          <div class="portal-ring ring-2"></div>
+          <div class="portal-ring ring-3"></div>
+          <span class="portal-kicker" id="universeTransitionKicker">⚡ RUPTURA DETECTADA · COLAPSO DIMENSIONAL</span>
+          <h2 id="universeTransitionTitle" class="portal-universe-title">NOVO UNIVERSO ATIVO</h2>
+          <p id="universeTransitionSubtitle" class="portal-universe-sub"></p>
+        </div>
+
+        <div id="universeQuakeBanner" class="universe-quake-banner">
+          <strong>💥 ABALO DIMENSIONAL (-10 CASAS):</strong>
+          <span>Assim que todos os jogadores confirmarem abaixo, todos os agentes voltarão as casas automaticamente!</span>
+        </div>
+
+        <div id="universeTransitionRulesBox" class="universe-transition-rules"></div>
+
+        <!-- Painel de Confirmação Coletiva (Todos confirmam -> dispara Abalo Dimensional) -->
+        <div id="universeConfirmSection" class="universe-confirm-section hidden">
+          <div class="universe-confirm-head">
+            <span id="universeConfirmCounter" class="universe-confirm-counter">Confirmações: 0 / 0</span>
+            <button id="btnForceConfirmAll" type="button" class="btn-ghost btn-xs hidden" title="Apenas Anfitrião: avançar caso algum jogador esteja ausente">
+              ⚡ Avançar por todos (Host)
+            </button>
+          </div>
+          <div id="universeConfirmPlayersList" class="universe-confirm-players"></div>
+          <button id="btnConfirmUniverseRules" type="button" class="btn-primary btn-lg universe-confirm-btn">
+            ✅ Confirmar Regras
+          </button>
+        </div>
+
+        <div id="universeManualFooter" class="universe-transition-footer">
+          <button id="btnApplyDimensionalQuake" type="button" class="btn-primary btn-lg btn-quake-trigger hidden">
+            💥 Ativar Abalo Dimensional (-10 casas)
+          </button>
+          <p id="quakeWaitingNotice" class="quake-waiting-notice hidden">
+            ⏳ Aguardando o agente ativar o Abalo Dimensional...
+          </p>
+          <button id="btnCloseUniverseTransition" type="button" class="btn-primary btn-lg">
+            Entendido · Continuar Partida
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================
+       TELA DE INTRODUÇÃO CINEMATOGRÁFICA DA MISSÃO
+       ==================================================================== -->
+  <div id="missionIntroOverlay" class="mission-intro-overlay hidden" role="dialog" aria-modal="true" aria-live="polite">
+    <div class="cine-letterbox cine-letterbox-top" aria-hidden="true"></div>
+    <div class="cine-letterbox cine-letterbox-bottom" aria-hidden="true"></div>
+    <div class="cine-scanlines" aria-hidden="true"></div>
+
+    <div class="mission-intro-center">
+      <!-- Fase 1: Carregando -->
+      <div id="missionStageLoading" class="mission-stage">
+        <span class="cine-kicker">NEXUS: RUPTURA ONLINE</span>
+        <h2 class="mission-loading-title">Sua missão está carregando...</h2>
+        <div class="mission-progress-track">
+          <div id="missionProgressBar" class="mission-progress-bar"></div>
+        </div>
+      </div>
+
+      <!-- Fase 2: Missão + Agentes + Boa sorte! -->
+      <div id="missionStageBrief" class="mission-stage hidden">
+        <span class="cine-kicker">RUPTURA IDENTIFICADA · INICIANDO OPERAÇÃO</span>
+        <h1 id="missionIntroTitle" class="mission-title">Missão: O Alerta</h1>
+        <p id="missionIntroAgents" class="mission-agents">Agentes: —</p>
+        <p id="missionIntroLuck" class="mission-luck">Boa sorte!</p>
+      </div>
+    </div>
+
+    <button id="btnSkipMissionIntro" type="button" class="mission-skip-btn">Pular introdução ▸</button>
+  </div>
+
+  <!-- Modal Admin: Gerenciar e Fechar Salas sem precisar entrar -->
+  <div id="adminRoomsModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="adminRoomsBackdrop"></div>
+    <div class="modal-dialog admin-rooms-dialog">
+      <div class="modal-header">
+        <strong>🔐 Gerenciar Salas Abertas (Admin)</strong>
+        <button id="btnCloseAdminRooms" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
+      </div>
+
+      <form id="adminAuthForm" class="admin-auth-form">
+        <label for="inpAdminPassword" class="clean-label">Preto, Branco ou Verde?</label>
+        <div class="join-inline-form">
+          <input
+            id="inpAdminPassword"
+            type="password"
+            placeholder="Digite sua resposta"
+            autocomplete="off"
+            class="clean-input"
+            required
+          />
+          <button type="submit" class="btn-primary" style="width:auto;padding:10px 18px">Confirmar</button>
+        </div>
+        <p id="adminFeedback" class="feedback-msg hidden"></p>
+      </form>
+
+      <div id="adminRoomsPanel" class="admin-rooms-panel hidden">
+        <div class="admin-rooms-toolbar">
+          <span id="adminRoomsCount" class="clean-sub-label">0 salas abertas</span>
+          <div style="display:flex;gap:8px">
+            <button id="btnAdminRefreshRooms" type="button" class="btn-ghost btn-xs">↻ Atualizar</button>
+            <button id="btnAdminCloseAllRooms" type="button" class="btn-ghost btn-xs btn-danger-outline">⚠️ Fechar Todas</button>
+          </div>
+        </div>
+        <p id="adminPanelFeedback" class="feedback-msg hidden"></p>
+        <div id="adminRoomsList" class="admin-rooms-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="audio-panel">
+    <div id="audioSliders" class="audio-sliders hidden">
+      <label>Música <input id="rngMusic" type="range" min="0" max="100" /></label>
+      <label>Efeitos <input id="rngSfx" type="range" min="0" max="100" /></label>
+      <button id="btnMute" type="button" class="btn-ghost btn-xs">Silenciar</button>
+    </div>
+    <button id="btnAudioToggle" type="button" class="audio-toggle" title="Som e música">🔊</button>
+  </div>
+  <script src="board-data.js?v=20261207e"></script>
+  <script src="app.js?v=20261207e"></script>
+</body>
+</html>

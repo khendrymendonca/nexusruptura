@@ -1,0 +1,26 @@
+PASTA DE AUDIO (musicas e efeitos)
+==================================
+Coloque aqui arquivos .mp3 .ogg .wav ou .m4a com estes nomes FIXOS.
+O jogo detecta sozinho em ate 8 segundos (ou aperte F5).
+
+MUSICAS (tocam em loop)
+  musica_lobby         Sala de Espera / tela inicial
+  musica_mesa          Musica padrao da mesa (se o universo nao tiver a sua)
+  musica_o-alerta      Universo O Alerta
+  musica_ablon-13      Universo Ablon-13
+  musica_a-praga       Universo A Praga
+  musica_overdrive     Universo Overdrive (Code 404)
+  musica_elisia        Universo Elisia
+  musica_ira-de-gaia   Universo Ira de Gaia
+  (a musica troca sozinha quando o universo muda)
+
+EFEITOS
+  som_dado             Rolagem do dado de movimento
+  som_dado_evento      Rolagem 2D6 dos eventos (senao existir, usa som_dado)
+  som_ruptura          Quando um Ponto de Ruptura e ativado
+  som_universo         Quando o universo muda
+  som_cataclisma       Dado do Cataclisma (Ira de Gaia)
+
+Exemplo: audio\musica_lobby.mp3
+Cada jogador ajusta volume ou silencia no botao de alto-falante (canto inferior direito).
+Dica: use arquivos pequenos (ate ~5 MB) para carregar rapido para quem joga pelo link da internet.

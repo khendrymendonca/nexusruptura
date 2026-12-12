@@ -1,0 +1,3290 @@
+/**
+ * NEXUS: RUPTURA VIRTUAL — Servidor Multialayer Online com Persistência em Disco
+ * Arquitetura insairada no Zombicide BG-Games:
+ * - Sem dependências externas (Node.js puro) e sem Supabase.
+ * - Persistência atômica em arquivos JSON por sala em ./data/rooms/{CODE}.json.
+ * - Identidade persistente por jogador via Bearer Token salvo no localStorage (sobrevive a F5 / fechar navegador).
+ * - Sincronização em tempo real via HTTP Short-Polling (/api/rooms/:code/state) + Controle de Revisão (revision).
+ */
+
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const os = require("os");
+const zlib = require("zlib");
+const dns = require("dns");
+
+const PORT = process.env.PORT || 3030;
+const PUBLIC_DIR = path.join(__dirname, "public");
+const ROOMS_DIR = path.join(__dirname, "data", "rooms");
+const CLOSED_ROOMS_FILE = path.join(__dirname, "data", "closed_rooms.json");
+const TUNNEL_URL_FILE = path.join(__dirname, "data", "tunnel_url.txt");
+const { spawn } = require("child_process");
+
+// Proteção global anti-crash: evita que erros transitórios de socket/disco derrubem partidas ativas
+process.on("uncaughtException", (err) => {
+  console.error("⚠️ [ANTI-CRASH] Exceção não capturada interceptada:", err && err.message ? err.message : err);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("⚠️ [ANTI-CRASH] Promise rejeitada interceptada:", reason);
+});
+
+let detectedLanIp = "localhost";
+let lastLanIpCheckAt = 0;
+let publicTunnelUrl = process.env.EXISTING_TUNNEL_URL || null;
+let reusedExistingTunnel = false;
+
+function isCloudflaredAlreadyRunning() {
+  if (process.platform !== "win32") return false;
+  try {
+    const { execFileSync } = require("child_process");
+    const out = execFileSync("tasklist", ["/FI", "IMAGENAME eq cloudflared.exe", "/NH"], {
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    return /cloudflared\.exe/i.test(out);
+  } catch {
+    return false;
+  }
+}
+
+try {
+  // Reaproveita tunnel_url.txt anterior se SKIP_TUNNEL=1 OU se o cloudflared.exe já estiver ativo num auto-restart rápido
+  const cfAlive = isCloudflaredAlreadyRunning();
+  if (!publicTunnelUrl && (process.env.SKIP_TUNNEL === "1" || cfAlive) && fs.existsSync(TUNNEL_URL_FILE)) {
+    const saved = fs.readFileSync(TUNNEL_URL_FILE, "utf8").trim();
+    if (saved.startsWith("https://")) {
+      publicTunnelUrl = saved;
+      if (cfAlive) reusedExistingTunnel = true;
+    }
+  }
+} catch {}
+
+function refreshNetworkAddresses(force = false) {
+  const now = Date.now();
+  if (!force && now - lastLanIpCheckAt < 30000) return;
+  lastLanIpCheckAt = now;
+  try {
+    const nets = os.networkInterfaces();
+    for (const name of Object.keys(nets)) {
+      for (const net of nets[name] || []) {
+        if (net.family === "IPv4" && !net.internal && !net.address.startsWith("169.254.")) {
+          detectedLanIp = net.address;
+          return;
+        }
+      }
+    }
+  } catch {}
+}
+refreshNetworkAddresses(true);
+
+function resolveCloudflaredBin() {
+  const envPath = process.env.CLOUDFLARED_PATH;
+  if (envPath && fs.existsSync(envPath)) return envPath;
+  const isWin = process.platform === "win32";
+  const local = path.join(__dirname, "tools", isWin ? "cloudflared.exe" : "cloudflared");
+  if (fs.existsSync(local)) return local;
+  if (!isWin) {
+    // Android (Termux) / Linux / macOS: procura o cloudflared instalado no PATH
+    for (const dir of String(process.env.PATH || "").split(path.delimiter)) {
+      if (!dir) continue;
+      const p = path.join(dir, "cloudflared");
+      try { if (fs.existsSync(p)) return p; } catch {}
+    }
+  }
+  return local;
+}
+const CLOUDFLARED_BIN = resolveCloudflaredBin();
+let activeTunnelProc = null;
+let pendingTunnelUrl = null;
+let tunnelVerifyTimer = null;
+
+const cfAuthNs1Resolver = new dns.Resolver();
+const cfAuthNs2Resolver = new dns.Resolver();
+try {
+  // Nameservers autoritativos reais de trycloudflare.com (kevin & marjory):
+  // Consultar diretamente os autoritativos NUNCA gera cache negativo (NXDOMAIN de 60s) no roteador/DNS local!
+  cfAuthNs1Resolver.setServers(["172.64.33.191", "108.162.193.191", "173.245.59.191"]);
+  cfAuthNs2Resolver.setServers(["173.245.58.193", "172.64.32.193", "108.162.192.193"]);
+} catch {}
+
+function flushWindowsDnsCacheAsync() {
+  if (process.platform !== "win32") return;
+  try {
+    const fp = spawn("ipconfig", ["/flushdns"], { stdio: "ignore", windowsHide: true });
+    fp.on("error", () => {});
+  } catch {}
+}
+
+function publishVerifiedTunnelUrl(url, label) {
+  if (!url || publicTunnelUrl === url) return;
+  flushWindowsDnsCacheAsync();
+  publicTunnelUrl = url;
+  pendingTunnelUrl = null;
+  try {
+    fs.writeFileSync(TUNNEL_URL_FILE, publicTunnelUrl, "utf8");
+  } catch {}
+  console.log(`🌐 ${label}: ${publicTunnelUrl}`);
+  if (typeof broadcastAllRoomsState === "function") {
+    broadcastAllRoomsState();
+  }
+}
+
+function resolveWithResolver(resolver, hostname) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(false);
+      }
+    }, 2500);
+    try {
+      resolver.resolve4(hostname, (err, addresses) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(!err && Array.isArray(addresses) && addresses.length > 0);
+        }
+      });
+    } catch {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(false);
+      }
+    }
+  });
+}
+
+// Aguarda AMBOS os nameservers autoritativos (kevin & marjory.ns.cloudflare.com) publicarem o registro
+// antes de tocar no DNS local ou exibir a URL — impede 100% que o DNS local (ex: 192.168.0.111) grave NXDOMAIN por 60s!
+function verifyAndPublishTunnelUrl(candidateUrl, procRef, label) {
+  if (!candidateUrl || publicTunnelUrl === candidateUrl || pendingTunnelUrl === candidateUrl) return;
+  pendingTunnelUrl = candidateUrl;
+  if (tunnelVerifyTimer) {
+    clearTimeout(tunnelVerifyTimer);
+    tunnelVerifyTimer = null;
+  }
+
+  let hostname = "";
+  try {
+    hostname = new URL(candidateUrl).hostname;
+  } catch {
+    publishVerifiedTunnelUrl(candidateUrl, label);
+    return;
+  }
+
+  // Não exibe a URL clicável antes da propagação para ninguém abrir cedo demais e gravar NXDOMAIN no cache!
+  console.log("⏳ Túnel conectado na Cloudflare — sincronizando DNS global (~15 a 25s), aguarde o link ficar pronto...");
+  let attempts = 0;
+  const maxAttempts = 24; // ~36s de teto máximo antes de liberar por fallback
+
+  const checkDns = async () => {
+    if (procRef && activeTunnelProc !== procRef) return;
+    attempts += 1;
+
+    const [okNs1, okNs2] = await Promise.all([
+      resolveWithResolver(cfAuthNs1Resolver, hostname),
+      resolveWithResolver(cfAuthNs2Resolver, hostname),
+    ]);
+
+    if (procRef && activeTunnelProc !== procRef) return;
+
+    if (okNs1 && okNs2) {
+      // Margem extra de 4s para todos os nós Anycast da Cloudflare sincronizarem antes da 1ª consulta no DNS local
+      tunnelVerifyTimer = setTimeout(() => {
+        if (procRef && activeTunnelProc !== procRef) return;
+        dns.lookup(hostname, (localErr) => {
+          if (procRef && activeTunnelProc !== procRef) return;
+          if (!localErr) {
+            publishVerifiedTunnelUrl(candidateUrl, label);
+          } else {
+            tunnelVerifyTimer = setTimeout(() => {
+              if (procRef && activeTunnelProc !== procRef) return;
+              publishVerifiedTunnelUrl(candidateUrl, label);
+            }, 3500);
+          }
+        });
+      }, 4000);
+      return;
+    }
+
+    if (attempts >= maxAttempts) {
+      publishVerifiedTunnelUrl(candidateUrl, label);
+      return;
+    }
+    tunnelVerifyTimer = setTimeout(checkDns, 1500);
+  };
+
+  tunnelVerifyTimer = setTimeout(checkDns, 1500);
+}
+
+function startOnlineTunnel() {
+  if (process.env.SKIP_TUNNEL === "1" || reusedExistingTunnel) {
+    if (publicTunnelUrl) {
+      console.log(`🌐 LINK ONLINE MANTIDO ATIVO: ${publicTunnelUrl}`);
+    }
+    return;
+  }
+  if (activeTunnelProc) return;
+
+  // Prioridade 1: Cloudflare Quick Tunnel (tools/cloudflared.exe) — protocolo HTTP/2 evita bloqueios de UDP/QUIC em roteadores residenciais
+  if (fs.existsSync(CLOUDFLARED_BIN)) {
+    try {
+      const cfArgs = [
+        "tunnel",
+        "--url",
+        `http://127.0.0.1:${PORT}`,
+        "--no-autoupdate",
+        "--protocol",
+        "http2",
+      ];
+      const proc = spawn(CLOUDFLARED_BIN, cfArgs, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+      activeTunnelProc = proc;
+      const extractCfUrl = (chunk) => {
+        const text = String(chunk || "");
+        const m = text.match(/https:\/\/[a-zA-Z0-9-]+\.trycloudflare\.com/);
+        if (m && m[0] && publicTunnelUrl !== m[0] && pendingTunnelUrl !== m[0]) {
+          verifyAndPublishTunnelUrl(m[0], proc, "LINK ONLINE CLOUDFLARE (DNS PRONTO / QUALQUER REDE)");
+        }
+      };
+      if (proc.stdout) {
+        proc.stdout.on("data", extractCfUrl);
+        proc.stdout.on("error", () => {});
+      }
+      if (proc.stderr) {
+        proc.stderr.on("data", extractCfUrl);
+        proc.stderr.on("error", () => {});
+      }
+      proc.on("close", () => {
+        if (activeTunnelProc === proc) {
+          activeTunnelProc = null;
+          publicTunnelUrl = null;
+          pendingTunnelUrl = null;
+        }
+        setTimeout(startOnlineTunnel, 3000);
+      });
+      proc.on("error", () => {
+        if (activeTunnelProc === proc) {
+          activeTunnelProc = null;
+          publicTunnelUrl = null;
+          pendingTunnelUrl = null;
+        }
+      });
+      return;
+    } catch {
+      activeTunnelProc = null;
+    }
+  }
+
+  // Fallback: SSH Reverso com chave dedicada fixa (para manter o mesmo subdomínio caso reconecte)
+  try {
+    const sshKeyPath = path.join(__dirname, "data", "tunnel_ssh_key");
+    if (!fs.existsSync(sshKeyPath)) {
+      try {
+        const { execFileSync } = require("child_process");
+        execFileSync("ssh-keygen", ["-t", "ed25519", "-f", sshKeyPath, "-N", "", "-q"], { windowsHide: true });
+      } catch {}
+    }
+    const sshArgs = [
+      "-C",
+      "-T",
+      ...(fs.existsSync(sshKeyPath) ? ["-i", sshKeyPath] : []),
+      "-o",
+      "StrictHostKeyChecking=no",
+      "-o",
+      "TCPKeepAlive=yes",
+      "-o",
+      "ServerAliveInterval=15",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "ExitOnForwardFailure=yes",
+      `-R80:127.0.0.1:${PORT}`,
+      "serveo.net",
+    ];
+    const proc = spawn("ssh", sshArgs, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    activeTunnelProc = proc;
+    const extractUrl = (chunk) => {
+      const text = String(chunk || "");
+      const m = text.match(/https:\/\/[a-zA-Z0-9.-]+\.serveousercontent\.com/);
+      if (m && m[0] && publicTunnelUrl !== m[0]) {
+        publicTunnelUrl = m[0];
+        try {
+          fs.writeFileSync(TUNNEL_URL_FILE, publicTunnelUrl, "utf8");
+        } catch {}
+        console.log(`🌐 LINK ONLINE SSH (QUALQUER REDE/INTERNET): ${publicTunnelUrl}`);
+      }
+    };
+    if (proc.stdout) {
+      proc.stdout.on("data", extractUrl);
+      proc.stdout.on("error", () => {});
+    }
+    if (proc.stderr) {
+      proc.stderr.on("data", extractUrl);
+      proc.stderr.on("error", () => {});
+    }
+    proc.on("close", () => {
+      if (activeTunnelProc === proc) activeTunnelProc = null;
+      setTimeout(startOnlineTunnel, 2500);
+    });
+    proc.on("error", () => {
+      if (activeTunnelProc === proc) activeTunnelProc = null;
+    });
+  } catch {
+    activeTunnelProc = null;
+  }
+}
+
+if (!fs.existsSync(ROOMS_DIR)) {
+  fs.mkdirSync(ROOMS_DIR, { recursive: true });
+}
+
+const CHARACTERS = [
+  { id: "orion",    name: "Orion",    colorName: "Azul",     color: "#38bdf8", border: "#bae6fd", abilityUsage: "Constante",        awakeningUsage: "Constante" },
+  { id: "venus",    name: "Venus",    colorName: "Pink",     color: "#ec4899", border: "#fbcfe8", abilityUsage: "Constante",        awakeningUsage: "Único (Universo)" },
+  { id: "paradox",  name: "Paradox",  colorName: "Vermelho", color: "#ef4444", border: "#fecaca", abilityUsage: "Único (Partida)",  awakeningUsage: "Constante" },
+  { id: "nebula",   name: "Nebula",   colorName: "Branco",   color: "#e2e8f0", border: "#ffffff", abilityUsage: "Constante",        awakeningUsage: "Constante" },
+  { id: "firestar", name: "Firestar", colorName: "Amarelo",  color: "#f59e0b", border: "#fef08a", abilityUsage: "Constante",        awakeningUsage: "Único (Universo)" },
+  { id: "lyra",     name: "Lyra",     colorName: "Pistache", color: "#84cc16", border: "#d9f99d", abilityUsage: "Único (Partida)",  awakeningUsage: "Único (Universo)" },
+  { id: "altair",   name: "Altair",   colorName: "Marrom",   color: "#b45309", border: "#fcd34d", abilityUsage: "Constante",        awakeningUsage: "Único (Universo)" },
+  { id: "nyx",      name: "Nyx",      colorName: "Preto",    color: "#475569", border: "#cbd5e1", abilityUsage: "Constante",        awakeningUsage: "Constante" },
+];
+
+// Cache em memória espelhado no disco (fonte primária da verdade; grava no disco de forma assíncrona e resiliente ao Google Drive)
+const roomsCache = new Map();
+const closedRoomsCache = new Map(); // code -> closedAt timestamp (diferencia sala encerrada pelo host de falha de leitura/restart)
+const pendingRoomFlushes = new Map(); // code -> timeoutId
+const flushingRooms = new Set();
+const dirtyRoomsWhileFlushing = new Set();
+const processedCmdIdsByRoom = new Map(); // code -> Array<string> (idempotência para retries de rede)
+
+function rememberProcessedCmd(code, cmdId) {
+  if (!cmdId) return false;
+  const cleanId = String(cmdId).slice(0, 64);
+  let list = processedCmdIdsByRoom.get(code);
+  if (!list) {
+    list = [];
+    processedCmdIdsByRoom.set(code, list);
+  }
+  if (list.includes(cleanId)) return true;
+  list.push(cleanId);
+  if (list.length > 80) list.shift();
+  return false;
+}
+
+function loadClosedRoomsRegistry() {
+  try {
+    if (!fs.existsSync(CLOSED_ROOMS_FILE)) return;
+    const raw = fs.readFileSync(CLOSED_ROOMS_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    if (parsed && typeof parsed === "object") {
+      for (const [code, ts] of Object.entries(parsed)) {
+        if (Number(ts) > cutoff) {
+          closedRoomsCache.set(code.toUpperCase(), Number(ts));
+        }
+      }
+    }
+  } catch {}
+}
+
+function persistClosedRoomsRegistry() {
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const obj = {};
+  for (const [code, ts] of closedRoomsCache.entries()) {
+    if (ts > cutoff) obj[code] = ts;
+    else closedRoomsCache.delete(code);
+  }
+  fs.promises.writeFile(CLOSED_ROOMS_FILE, JSON.stringify(obj), "utf-8").catch(() => {});
+}
+
+function generateCode(len = 12) {
+  return crypto.randomBytes(Math.ceil(len / 2)).toString("hex").slice(0, len).toUpperCase();
+}
+
+function generateToken() {
+  return crypto.randomBytes(24).toString("hex");
+}
+
+function roomFilePath(code) {
+  const safeCode = String(code || "").toUpperCase().replace(/[^A-F0-9]/g, "");
+  return path.join(ROOMS_DIR, `${safeCode}.json`);
+}
+
+function tryReadRoomJsonFile(candidatePath) {
+  try {
+    if (!fs.existsSync(candidatePath)) return null;
+    const raw = fs.readFileSync(candidatePath, "utf-8");
+    if (!raw || !raw.trim()) return null;
+    const room = JSON.parse(raw);
+    if (room && room.code && Array.isArray(room.players) && room.table) {
+      return room;
+    }
+  } catch {}
+  return null;
+}
+
+function loadRoom(code) {
+  const clean = String(code || "").toUpperCase().trim();
+  if (!/^[A-F0-9]{6,12}$/.test(clean)) return null;
+  if (closedRoomsCache.has(clean)) return null;
+  if (roomsCache.has(clean)) return roomsCache.get(clean);
+
+  const file = roomFilePath(clean);
+  // Tenta o arquivo principal e, se o Google Drive bloqueou/interrompeu um rename anterior, recupera do .bak ou .tmp
+  const room =
+    tryReadRoomJsonFile(file) ||
+    tryReadRoomJsonFile(`${file}.bak`) ||
+    tryReadRoomJsonFile(`${file}.tmp`);
+
+  if (room) {
+    room.code = clean;
+    roomsCache.set(clean, room);
+    return room;
+  }
+  return null;
+}
+
+async function flushRoomToDisk(code) {
+  if (flushingRooms.has(code)) {
+    dirtyRoomsWhileFlushing.add(code);
+    return;
+  }
+  const room = roomsCache.get(code);
+  if (!room || room.closed || closedRoomsCache.has(code)) return;
+
+  flushingRooms.add(code);
+  const file = roomFilePath(code);
+  const tmpFile = `${file}.tmp`;
+  const bakFile = `${file}.bak`;
+  try {
+    const serialized = JSON.stringify(room, null, 2);
+    // Mantém backup da última versão íntegra antes de substituir
+    try {
+      if (fs.existsSync(file)) {
+        const st = await fs.promises.stat(file);
+        if (st.size > 20) {
+          await fs.promises.copyFile(file, bakFile);
+        }
+      }
+    } catch {}
+
+    await fs.promises.writeFile(tmpFile, serialized, "utf-8");
+    try {
+      await fs.promises.rename(tmpFile, file);
+    } catch (renameErr) {
+      // No Google Drive for Desktop (Windows), rename pode falhar com EPERM/EBUSY durante a indexação: espera e faz fallback seguro
+      await new Promise((r) => setTimeout(r, 150));
+      try {
+        await fs.promises.rename(tmpFile, file);
+      } catch {
+        await fs.promises.writeFile(file, serialized, "utf-8");
+        await fs.promises.unlink(tmpFile).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.warn(`⚠️ Aviso ao persistir sala ${code} no disco (mantida em RAM):`, err.message || err);
+  } finally {
+    flushingRooms.delete(code);
+    if (dirtyRoomsWhileFlushing.has(code)) {
+      dirtyRoomsWhileFlushing.delete(code);
+      scheduleRoomFlush(code, 250);
+    }
+  }
+}
+
+function scheduleRoomFlush(code, delayMs = 300) {
+  const prev = pendingRoomFlushes.get(code);
+  if (prev) clearTimeout(prev);
+  const timer = setTimeout(() => {
+    pendingRoomFlushes.delete(code);
+    flushRoomToDisk(code);
+  }, delayMs);
+  if (typeof timer.unref === "function") timer.unref();
+  pendingRoomFlushes.set(code, timer);
+}
+
+const sseClientsByRoom = new Map(); // code -> Set<{ res, playerId, token, heartbeat }>
+
+function broadcastRoomState(room) {
+  if (!room || !room.code) return;
+  const clients = sseClientsByRoom.get(room.code);
+  if (!clients || clients.size === 0) return;
+
+  // Monta a base compartilhada uma única vez e só personaliza youId/isHost por destinatário (0ms de overhead!)
+  const basePayload = buildClientPayload(room, null);
+  for (const client of Array.from(clients)) {
+    const { res, token, playerId } = client;
+    if (!res || res.writableEnded || res.destroyed) {
+      clearInterval(client.heartbeat);
+      clients.delete(client);
+      continue;
+    }
+    const p =
+      (token && room.players.find((pl) => pl.token === token)) ||
+      (playerId && room.players.find((pl) => pl.id === playerId)) ||
+      null;
+    if (p) p.lastSeen = Date.now();
+    const spec = !p && token && Array.isArray(room.spectators) ? room.spectators.find((s) => s.token === token) : null;
+    if (spec) spec.lastSeen = Date.now();
+    const msg = JSON.stringify({
+      ...basePayload,
+      youId: p ? p.id : null,
+      isHost: Boolean(p && p.id === room.hostId),
+      spectator: Boolean(spec),
+    });
+    try {
+      res.write(`event: state\ndata: ${msg}\n\n`);
+    } catch {
+      clearInterval(client.heartbeat);
+      clients.delete(client);
+    }
+  }
+}
+
+function broadcastAllRoomsState() {
+  for (const room of roomsCache.values()) {
+    if (room && !room.closed) {
+      broadcastRoomState(room);
+    }
+  }
+}
+
+function broadcastRoomClosed(code) {
+  const clients = sseClientsByRoom.get(code);
+  if (!clients || clients.size === 0) return;
+  const payload = JSON.stringify({ roomClosed: true, code });
+  for (const client of Array.from(clients)) {
+    clearInterval(client.heartbeat);
+    try {
+      if (client.res && !client.res.writableEnded && !client.res.destroyed) {
+        client.res.write(`event: closed\ndata: ${payload}\n\n`);
+        client.res.end();
+      }
+    } catch {}
+  }
+  sseClientsByRoom.delete(code);
+}
+
+function saveRoom(room) {
+  if (!room || !room.code) return;
+  const clean = String(room.code).toUpperCase().trim();
+  room.code = clean;
+  room.updatedAt = Date.now();
+  closedRoomsCache.delete(clean);
+  roomsCache.set(clean, room);
+  broadcastRoomState(room);
+  scheduleRoomFlush(clean, 250);
+}
+
+function deleteRoom(code) {
+  const clean = String(code || "").toUpperCase().trim();
+  if (!clean) return;
+  const pending = pendingRoomFlushes.get(clean);
+  if (pending) {
+    clearTimeout(pending);
+    pendingRoomFlushes.delete(clean);
+  }
+  dirtyRoomsWhileFlushing.delete(clean);
+  roomsCache.delete(clean);
+  processedCmdIdsByRoom.delete(clean);
+  closedRoomsCache.set(clean, Date.now());
+  persistClosedRoomsRegistry();
+  broadcastRoomClosed(clean);
+
+  const file = roomFilePath(clean);
+  for (const target of [file, `${file}.tmp`, `${file}.bak`]) {
+    try {
+      if (fs.existsSync(target)) fs.unlinkSync(target);
+    } catch {}
+  }
+}
+
+function preloadRoomsFromDisk() {
+  loadClosedRoomsRegistry();
+  try {
+    if (!fs.existsSync(ROOMS_DIR)) return;
+    const files = fs.readdirSync(ROOMS_DIR);
+    const codes = new Set();
+    for (const f of files) {
+      const m = f.match(/^([A-F0-9]{6,12})\.json(?:\.(?:tmp|bak))?$/i);
+      if (m) codes.add(m[1].toUpperCase());
+    }
+    for (const code of codes) {
+      if (!closedRoomsCache.has(code)) {
+        const loaded = loadRoom(code);
+        // Se recuperou de um .tmp órfão sem .json principal, agenda gravação limpa
+        if (loaded && !fs.existsSync(roomFilePath(code))) {
+          scheduleRoomFlush(code, 500);
+        }
+      }
+    }
+  } catch {}
+}
+
+function listAllRooms() {
+  preloadRoomsFromDisk();
+  return Array.from(roomsCache.values()).filter((r) => r && !r.closed && !closedRoomsCache.has(r.code));
+}
+
+function listOpenRooms() {
+  try {
+    return listAllRooms()
+      .filter((room) => room.visibility === "open")
+      .map((room) => sanitizeRoomForPublic(room))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 30);
+  } catch {
+    return [];
+  }
+}
+
+function sanitizeRoomForPublic(room) {
+  return {
+    code: room.code,
+    roomName: room.roomName,
+    visibility: room.visibility,
+    status: room.status,
+    revision: room.revision,
+    updatedAt: room.updatedAt,
+    activeUniverseId: room.table.activeUniverseId,
+    round: room.table.round,
+    playerCount: room.players.length,
+    players: room.players.map((p, idx) => ({
+      id: p.id,
+      playerNumber: idx + 1,
+      name: p.name,
+      charId: p.charId,
+      ready: Boolean(p.ready),
+      isHost: p.id === room.hostId,
+      position: p.position,
+      isZombie: p.isZombie,
+      pieces: p.pieces,
+      online: Date.now() - (p.lastSeen || 0) < 15000,
+    })),
+  };
+}
+
+function activeSpectators(room) {
+  const now = Date.now();
+  return (Array.isArray(room.spectators) ? room.spectators : []).filter((s) => now - (s.lastSeen || 0) < 60000);
+}
+
+function buildClientPayload(room, player, isSpectator = false) {
+  refreshNetworkAddresses();
+  return {
+    spectator: Boolean(isSpectator),
+    spectatorCount: activeSpectators(room).length,
+    revision: room.revision,
+    youId: player ? player.id : null,
+    isHost: Boolean(player && player.id === room.hostId),
+    networkInfo: {
+      lanUrl: `http://${detectedLanIp}:${PORT}`,
+      publicUrl: publicTunnelUrl,
+      tunnelPending: Boolean(!publicTunnelUrl && pendingTunnelUrl),
+    },
+    room: {
+      code: room.code,
+      roomName: room.roomName,
+      visibility: room.visibility,
+      characterMode: room.characterMode === "random" ? "random" : "choose",
+      status: room.status,
+      hostId: room.hostId,
+      createdAt: room.createdAt,
+      updatedAt: room.updatedAt,
+      players: room.players.map((p, idx) => {
+        const ch = p.charId ? CHARACTERS.find((c) => c.id === p.charId) : null;
+        return {
+          id: p.id,
+          ownerId: p.ownerId || p.id,
+          playerNumber: idx + 1,
+          name: p.name,
+          charId: ch ? ch.id : null,
+          charName: ch ? ch.name : "Escolhendo...",
+          colorName: ch ? ch.colorName : "Sem personagem",
+          color: ch ? ch.color : "#64748b",
+          border: ch ? ch.border : "#94a3b8",
+          hasChosenChar: Boolean(ch),
+          ready: Boolean(p.ready),
+          position: p.position,
+          offsetX: p.offsetX || 0,
+          offsetY: p.offsetY || 0,
+          isZombie: Boolean(p.isZombie),
+          pieces: p.pieces || 0,
+          abilityUsed: Boolean(p.abilityUsed),
+          awakeningUsed: Boolean(p.awakeningUsed),
+          copiedAwakeningFrom: p.copiedAwakeningFrom || null,
+          canAdjustEvenRoll: Boolean(p.canAdjustEvenRoll),
+          evenAdjustedThisRoll: Boolean(p.evenAdjustedThisRoll),
+          lastRoll: p.lastRoll || null,
+          isHost: p.id === room.hostId,
+          online: Date.now() - (p.lastSeen || 0) < 15000,
+        };
+      }),
+    },
+    table: room.table,
+  };
+}
+
+function canControlTarget(actor, target) {
+  if (!actor || !target) return false;
+  return target.id === actor.id || target.ownerId === actor.id;
+}
+
+function shuffleArrayInPlace(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function pickAvailableCharacter(room, preferredId = null) {
+  const taken = new Set(room.players.map((p) => p.charId).filter(Boolean));
+  if (preferredId && !taken.has(preferredId) && CHARACTERS.some((c) => c.id === preferredId)) {
+    return preferredId;
+  }
+  const available = CHARACTERS.find((c) => !taken.has(c.id));
+  return available ? available.id : CHARACTERS[room.players.length % CHARACTERS.length].id;
+}
+
+function pickRandomAvailableCharacter(room) {
+  const taken = new Set(room.players.map((p) => p.charId).filter(Boolean));
+  const pool = CHARACTERS.filter((c) => !taken.has(c.id));
+  if (pool.length > 0) {
+    return pool[Math.floor(Math.random() * pool.length)].id;
+  }
+  return CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)].id;
+}
+
+function assignRandomCharactersToAll(room) {
+  const pool = shuffleArrayInPlace([...CHARACTERS]);
+  room.players.forEach((p, idx) => {
+    p.charId = pool[idx % pool.length].id;
+  });
+}
+
+function checkTokenPickup(room, p) {
+  const tok = room.table.blackTokens.find((tk) => !tk.collected && tk.tileId === p.position);
+  if (tok) {
+    tok.collected = true;
+    p.pieces = (p.pieces || 0) + 1;
+    addHistory(room, `⚙️ ${p.name} coletou uma peça na casa ${p.position}!`, "highlight");
+  }
+}
+
+function applyMovementPassives(room, mover, oldPos, newPos, notesArr) {
+  // 1. Altair (Constante): Sempre que ultrapassar um jogador durante o seu movimento, faça-o recuar 1 casa.
+  // 2. Orion Despertar (Constante, quando não está no universo inicial): Se ultrapassar pelo menos 1 jogador, +1 casa extra.
+  let surpassedAny = false;
+  if (newPos > oldPos) {
+    room.players.forEach((other) => {
+      if (other.id !== mover.id && other.charId && other.position > oldPos && other.position < newPos) {
+        surpassedAny = true;
+        if (mover.charId === "altair") {
+          other.position = Math.max(0, other.position - 1);
+          notesArr.push(`Altair fez ${other.name} recuar 1 casa`);
+        }
+      }
+    });
+  }
+
+  const hasNexusAwakened = room.table.activeUniverseId !== "o-alerta";
+  const effectiveAwakeningChar = mover.charId === "paradox" && mover.copiedAwakeningFrom ? mover.copiedAwakeningFrom : mover.charId;
+  if (hasNexusAwakened && effectiveAwakeningChar === "orion" && surpassedAny && newPos < 80) {
+    newPos = Math.min(80, newPos + 1);
+    notesArr.push(`Despertar Orion +1 casa por ultrapassar`);
+  }
+
+  mover.position = newPos;
+  mover.offsetX = 0;
+  mover.offsetY = 0;
+
+  // 3. Venus (Constante): Se houver outro jogador na mesma casa que você (ou cair na casa de Venus), o outro volta 1 casa.
+  room.players.forEach((other) => {
+    if (other.id !== mover.id && other.charId && other.position === mover.position && mover.position > 0 && mover.position < 80) {
+      if (mover.charId === "venus") {
+        other.position = Math.max(0, other.position - 1);
+        notesArr.push(`Passiva Venus: ${other.name} voltou 1 casa`);
+      } else if (other.charId === "venus") {
+        mover.position = Math.max(0, mover.position - 1);
+        notesArr.push(`Passiva de ${other.name} (Venus): ${mover.name} voltou 1 casa`);
+      }
+    }
+  });
+
+  checkTokenPickup(room, mover);
+}
+
+const UNIVERSE_THEMES = {
+  "o-alerta": "o-alerta",
+  "a-praga": "a-praga",
+  "ablon-13": "ablon-13",
+  "overdrive": "code-404",
+  "elisia": "elisia",
+  "ira-de-gaia": "ruptura-dimensional",
+};
+
+const RUPTURE_TILES = new Set([5, 10, 15, 20, 25, 35, 40, 45, 50, 55, 60, 65, 70, 75]);
+
+const RUPTURE_SUMS_BY_UNIVERSE = {
+  "o-alerta": [2, 12],
+  "a-praga": [2],
+  "ablon-13": [2],
+  "overdrive": [2],
+  "elisia": [2, 12],
+  "ira-de-gaia": [2],
+};
+
+function isRuptureEventForUniverse(universeId, sum) {
+  const list = RUPTURE_SUMS_BY_UNIVERSE[universeId] || [2, 12];
+  return list.includes(Number(sum));
+}
+
+const UNIVERSE_MIN_PLAYERS = {
+  "o-alerta": 2,
+  "ablon-13": 2,
+  "ira-de-gaia": 2,
+  "a-praga": 3,
+  "overdrive": 3,
+  "elisia": 5,
+};
+
+function isUniverseCompatible(universeId, playerCount) {
+  const min = UNIVERSE_MIN_PLAYERS[universeId] || 2;
+  return (Number(playerCount) || 0) >= min;
+}
+
+function buildShuffledUniverseDeck(playerCount) {
+  const count = Number(playerCount) || 0;
+  // 2 jogadores: apenas Ablon-13 e Ira de Gaia (além de O Alerta inicial)
+  // 3+ jogadores: libera A Praga e Overdrive
+  // 5+ jogadores: libera Elísia
+  const pool = ["ablon-13", "ira-de-gaia"];
+  if (count >= 3) {
+    pool.push("a-praga", "overdrive");
+  }
+  if (count >= 5) {
+    pool.push("elisia");
+  }
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool;
+}
+
+const UNIVERSES_WITH_TOKENS = new Set(["ablon-13", "overdrive"]);
+
+// Sorteia uma casa para uma peça/ficha: 2d6 (menor = dezena, maior = unidade), sem repetir casa
+function rollTokenTile(usedTiles) {
+  for (let attempts = 0; attempts < 200; attempts++) {
+    const d1 = Math.floor(Math.random() * 6) + 1;
+    const d2 = Math.floor(Math.random() * 6) + 1;
+    const tileId = Math.min(d1, d2) * 10 + Math.max(d1, d2);
+    if (!usedTiles.has(tileId) && tileId >= 11 && tileId <= 66) return tileId;
+  }
+  for (let tileId = 11; tileId <= 66; tileId++) {
+    if (!usedTiles.has(tileId) && tileId % 10 >= 1 && tileId % 10 <= 6) return tileId;
+  }
+  return 11;
+}
+
+function spawnBlackTokens(room) {
+  const usedTiles = new Set();
+  const tokens = [];
+  while (tokens.length < 6) {
+    const tileId = rollTokenTile(usedTiles);
+    usedTiles.add(tileId);
+    tokens.push({ tileId, collected: false });
+  }
+  tokens.sort((a, b) => a.tileId - b.tileId);
+  room.table.blackTokens = tokens;
+  return tokens;
+}
+
+// Cada troca de universo é "outra partida": reseta tudo, mantendo apenas os personagens e suas posições
+function resetUniverseState(room, nextU) {
+  const t = room.table;
+  t.round = 1;
+  t.blackTokens = [];
+  room.players.forEach((p) => {
+    p.pieces = 0;
+    p.isZombie = false;
+    p.awakeningUsed = false;
+    p.canAdjustEvenRoll = false;
+    p.evenAdjustedThisRoll = false;
+    p.lastRoll = null;
+    if (p.charId === "paradox") p.copiedAwakeningFrom = null;
+  });
+  t.meteorPosition = 0;
+  t.lastEventResult = null;
+  t.pendingRupturePrompt = null;
+  t.finalIncursionPrompt = null;
+  t.pendingLandingHighlight = null;
+  t.activeRuptureAlert = null;
+  t.duel = null;
+  t.cataclysmPending = false;
+  t.activeCataclysm = null;
+  t.cataclysmDie = null;
+  t.recentRolls = [];
+  t.lastDiceRollerName = null;
+  t.lastDiceRollerId = null;
+  t.history = [];
+  if (UNIVERSES_WITH_TOKENS.has(nextU)) {
+    const tokens = spawnBlackTokens(room);
+    addHistory(room, `⚙️ 6 peças sorteadas nas casas: ${tokens.map((tk) => tk.tileId).join(", ")}.`, "highlight");
+  }
+}
+
+function activateNextUniverse(room, triggerSource, actorName, options = {}) {
+  const t = room.table;
+  const fromUniverseId = t.activeUniverseId;
+  const requiresDimensionalQuake = options.requiresDimensionalQuake !== false;
+  const activePlayers = room.players.filter((p) => Boolean(p.charId));
+  const requiredPlayerIds = (activePlayers.length ? activePlayers : room.players).map((p) => p.id);
+
+  if ((t.universeChangesCount || 0) >= 2) {
+    t.universeTransitionSeqCounter = (t.universeTransitionSeqCounter || t.lastUniverseTransition?.seq || 0) + 1;
+    t.lastUniverseTransition = {
+      seq: t.universeTransitionSeqCounter,
+      fromUniverseId,
+      toUniverseId: fromUniverseId,
+      candidateUniverseIds: [fromUniverseId],
+      showHexRoulette: false,
+      universeChanged: false,
+      changeNumber: t.universeChangesCount || 2,
+      triggeredBy: actorName || "Jogador",
+      triggeredByPlayerId: options.triggeredByPlayerId || null,
+      triggerSource: triggerSource || "Ruptura Detectada",
+      requiresConfirmation: true,
+      requiredPlayerIds,
+      confirmedPlayerIds: [],
+      allConfirmed: false,
+      requiresDimensionalQuake,
+      quakeSteps: options.quakeSteps || -10,
+      quakeApplied: !requiresDimensionalQuake,
+    };
+    addHistory(
+      room,
+      `💥 ${triggerSource}! Limite de 2 trocas de Universo atingido (mantém-se ${fromUniverseId.toUpperCase()}). ${
+        requiresDimensionalQuake ? `Aguardando confirmação dos jogadores para o Abalo Dimensional (${options.quakeSteps || -10} casas)!` : ""
+      }`,
+      "highlight"
+    );
+    return t.lastUniverseTransition;
+  }
+
+  const activePlayerCount = activePlayers.length || room.players.length;
+  t.universeDeck = Array.isArray(t.universeDeck)
+    ? t.universeDeck.filter((u) => u !== t.activeUniverseId && isUniverseCompatible(u, activePlayerCount))
+    : [];
+  if (t.universeDeck.length === 0) {
+    t.universeDeck = buildShuffledUniverseDeck(activePlayerCount).filter((u) => u !== t.activeUniverseId);
+  }
+  const availableInDeck = [...t.universeDeck];
+  const nextU = t.universeDeck.shift();
+  if (!nextU) return null;
+
+  // Se havia apenas 1 universo restante no deck (ex: 2ª troca em mesa de 2 jogadores), inclui os compatíveis na animação visual do hexágono antes de cravar no sorteado
+  let candidateUniverseIds = availableInDeck;
+  if (candidateUniverseIds.length < 2) {
+    const compatPool = buildShuffledUniverseDeck(activePlayerCount);
+    candidateUniverseIds = Array.from(new Set([...compatPool, nextU]));
+  }
+
+  t.universeChangesCount = (t.universeChangesCount || 0) + 1;
+  t.activeUniverseId = nextU;
+  t.currentThemeId = UNIVERSE_THEMES[nextU] || "multiverso-original";
+
+  resetUniverseState(room, nextU);
+
+  t.universeTransitionSeqCounter = (t.universeTransitionSeqCounter || t.lastUniverseTransition?.seq || 0) + 1;
+  t.lastUniverseTransition = {
+    seq: t.universeTransitionSeqCounter,
+    fromUniverseId,
+    toUniverseId: nextU,
+    candidateUniverseIds,
+    showHexRoulette: true,
+    universeChanged: true,
+    changeNumber: t.universeChangesCount,
+    triggeredBy: actorName || "Jogador",
+    triggeredByPlayerId: options.triggeredByPlayerId || null,
+    triggerSource: triggerSource || "Ruptura Detectada",
+    requiresConfirmation: true,
+    requiredPlayerIds,
+    confirmedPlayerIds: [],
+    allConfirmed: false,
+    requiresDimensionalQuake,
+    quakeSteps: options.quakeSteps || -10,
+    quakeApplied: !requiresDimensionalQuake,
+  };
+
+  addHistory(
+    room,
+    `🌌 ${triggerSource}! Novo Universo Ativo (${t.universeChangesCount}/2): ${nextU.toUpperCase()}! ${
+      requiresDimensionalQuake ? `Aguardando confirmação de todos para o Abalo Dimensional (${options.quakeSteps || -10} casas)!` : ""
+    }`,
+    "highlight"
+  );
+  return t.lastUniverseTransition;
+}
+
+function triggerRuptureOnLanding(room, targetP, triggerAllowed = true) {
+  const t = room.table;
+  if (!triggerAllowed || targetP.isZombie) {
+    return;
+  }
+
+  // Ira de Gaia — Tsunami: todas as casas especiais ficam inativas nesta rodada
+  const tsunamiActive = t.activeUniverseId === "ira-de-gaia" && t.activeCataclysm && t.activeCataclysm.kind === "tsunami";
+  if (tsunamiActive && (targetP.position === 30 || targetP.position === 79 || RUPTURE_TILES.has(targetP.position))) {
+    addHistory(room, `🌊 ${targetP.name} parou na Casa ${targetP.position}, mas as casas especiais estão inativas pelo Tsunami!`, "info");
+    return;
+  }
+
+  // Casa 30: Ponto de Convergência (1ª vez na partida troca de universo com hexágono + confirmação + Abalo Dimensional de -10 casas; depois fica desabilitado!)
+  if (targetP.position === 30) {
+    if (!t.convergence30Used) {
+      t.convergence30Used = true;
+      t.activeRuptureAlert = null;
+      activateNextUniverse(room, "Ponto de Convergência (Casa 30)", targetP.name, {
+        requiresDimensionalQuake: true,
+        quakeSteps: -10,
+        triggeredByPlayerId: targetP.id,
+      });
+    } else {
+      addHistory(room, `📍 ${targetP.name} parou na Casa 30 (Ponto de Convergência já utilizado e desabilitado nesta partida).`);
+    }
+    return;
+  }
+
+  // Casa 79: Incursão Final — Evento Épico onde TODOS os jogadores acompanham a rolagem de 1D6 ao vivo!
+  if (targetP.position === 79) {
+    t.activeRuptureAlert = null;
+    t.finalIncursionSeq = (t.finalIncursionSeq || 0) + 1;
+    t.finalIncursionPrompt = {
+      seq: t.finalIncursionSeq,
+      playerId: targetP.id,
+      playerName: targetP.name,
+      charId: targetP.charId,
+      status: "awaiting_roll",
+      rollValue: null,
+      rotation: null,
+      collapsed: false,
+      rolledSeq: 0,
+    };
+    addHistory(
+      room,
+      `⚠️ INCURSÃO FINAL! ${targetP.name} alcançou a Casa 79! Todos os agentes acompanham a rolagem decisiva de 1D6!`,
+      "highlight"
+    );
+    return;
+  }
+
+  // Casas de Evento Nexus (?): 5, 10, 15, 20, 25, 35, 40, 45, 50, 55, 60, 65, 70, 75
+  const isRuptureTile = RUPTURE_TILES.has(targetP.position);
+  if (!isRuptureTile) {
+    if (t.activeRuptureAlert && t.activeRuptureAlert.playerId === targetP.id) {
+      t.activeRuptureAlert = null;
+    }
+    return;
+  }
+
+  const meteorDisabled = t.activeUniverseId === "ablon-13" && (t.meteorPosition || 0) >= 7;
+  if (meteorDisabled) {
+    addHistory(
+      room,
+      `🚫 ${targetP.name} parou na casa ${targetP.position} (?), mas os Pontos de Ruptura estão desabilitados pelo Meteoro Ablon-13 (Rodada 7+)!`,
+      "info"
+    );
+    return;
+  }
+
+  t.ruptureAlertSeqCounter = (t.ruptureAlertSeqCounter || 0) + 1;
+  t.activeRuptureAlert = {
+    seq: t.ruptureAlertSeqCounter,
+    tileId: targetP.position,
+    playerId: targetP.id,
+    playerName: targetP.name,
+  };
+
+  // Abre a tela de eventos exclusivamente para o jogador que caiu no Ponto de Ruptura!
+  t.rupturePromptSeq = (t.rupturePromptSeq || t.pendingRupturePrompt?.seq || 0) + 1;
+  t.pendingRupturePrompt = {
+    seq: t.rupturePromptSeq,
+    playerId: targetP.id,
+    playerName: targetP.name,
+    charId: targetP.charId,
+    tileId: targetP.position,
+    universeId: t.activeUniverseId,
+    status: "awaiting_roll",
+  };
+  addHistory(
+    room,
+    `⚡ ${targetP.name} caiu no Ponto de Ruptura (Casa ${targetP.position}) e está rolando o Evento Nexus (2D6).`,
+    "event"
+  );
+}
+
+function addHistory(room, text, type = "info") {
+  room.table.history.unshift({
+    id: crypto.randomBytes(6).toString("hex"),
+    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+    text,
+    type,
+  });
+  if (room.table.history.length > 60) {
+    room.table.history.length = 60;
+  }
+}
+
+function createInitialRoom({ nickname, roomName, visibility, characterMode }) {
+  let code = generateCode(12);
+  while (loadRoom(code)) {
+    code = generateCode(12);
+  }
+
+  const playerId = "p_" + crypto.randomBytes(6).toString("hex");
+  const token = generateToken();
+  const cleanNick = String(nickname || "Agente 1").trim().slice(0, 24) || "Agente 1";
+  const cleanRoomName = String(roomName || `Mesa de ${cleanNick}`).trim().slice(0, 60) || `Mesa de ${cleanNick}`;
+
+  const room = {
+    code,
+    roomName: cleanRoomName,
+    visibility: visibility === "open" ? "open" : "closed",
+    characterMode: characterMode === "random" ? "random" : "choose", // 'choose' | 'random'
+    status: "lobby", // 'lobby' ou 'started'
+    revision: 1,
+    hostId: playerId,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    players: [
+      {
+        id: playerId,
+        token,
+        name: cleanNick,
+        charId: null, // Jogador escolhe no Lobby antes de entrar na mesa
+        ready: false,
+        position: 0,
+        offsetX: 0,
+        offsetY: 0,
+        isZombie: false,
+        pieces: 0,
+        lastSeen: Date.now(),
+      },
+    ],
+    table: {
+      round: 1,
+      activePlayerIndex: 0,
+      isPlaytestMode: false,
+      activeUniverseId: "o-alerta",
+      currentThemeId: "multiverso-original",
+      universeChangesCount: 0,
+      universeDeck: [],
+      convergence30Used: false,
+      lastUniverseTransition: null,
+      pendingRupturePrompt: null,
+      diceCount: 1,
+      diceValues: [1, 6],
+      diceRotation: {
+        d1: { x: 0, y: 0 },
+        d2: { x: 0, y: 0 },
+      },
+      lastMoveSteps: 1,
+      lastRollSeq: 0,
+      eventDiceValues: [3, 4],
+      eventDiceRotation: {
+        d1: { x: 0, y: 0 },
+        d2: { x: 0, y: 0 },
+      },
+      lastEventRollSeq: 0,
+      lastEventResult: null,
+      meteorPosition: 0,
+      blackTokens: [],
+      history: [
+        {
+          id: "init",
+          time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+          text: `Sala ${code} criada por ${cleanNick}.`,
+          type: "system",
+        },
+      ],
+    },
+  };
+
+  saveRoom(room);
+  return { room, player: room.players[0], token };
+}
+
+// Dado do Cataclisma (Ira de Gaia): 1 Terremoto | 2-3 Vulcão | 4-5 Tsunami | 6 Tornado
+const GAIA_CATACLYSMS = {
+  1: { kind: "terremoto", icon: "🏚️", title: "Terremoto", effect: "Todos rolam -2 no dado de movimento (mínimo 1). Se tirar 6, avança normalmente." },
+  2: { kind: "vulcao", icon: "🌋", title: "Erupção Vulcânica", effect: "Se ao rolar o dado cair em uma casa ímpar, volta 2 casas." },
+  3: { kind: "vulcao", icon: "🌋", title: "Erupção Vulcânica", effect: "Se ao rolar o dado cair em uma casa ímpar, volta 2 casas." },
+  4: { kind: "tsunami", icon: "🌊", title: "Tsunami", effect: "Todas as casas especiais ficam inativas nesta rodada." },
+  5: { kind: "tsunami", icon: "🌊", title: "Tsunami", effect: "Todas as casas especiais ficam inativas nesta rodada." },
+  6: { kind: "tornado", icon: "🌪️", title: "Tornado", effect: "Recue o valor rolado no dado de movimento nesta rodada." },
+};
+
+// Ângulos 3D exatos das 6 faces do cubo em CSS (igual ao dados.js do Zombicide)
+const DIE_FACE_ANGLES = {
+  1: { x: 0, y: 0 },
+  2: { x: 0, y: -180 },
+  3: { x: 0, y: -90 },
+  4: { x: 0, y: 90 },
+  5: { x: -90, y: 0 },
+  6: { x: 90, y: 0 },
+};
+
+function randomSpinAngles(faceValue) {
+  const base = DIE_FACE_ANGLES[faceValue] || DIE_FACE_ANGLES[1];
+  const extraSpinsX = (Math.floor(Math.random() * 3) + 2) * 360;
+  const extraSpinsY = (Math.floor(Math.random() * 3) + 2) * 360;
+  return {
+    x: base.x + extraSpinsX,
+    y: base.y + extraSpinsY,
+  };
+}
+
+function parseJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    let settled = false;
+    req.on("data", (chunk) => {
+      if (settled) return;
+      body += chunk;
+      if (body.length > 2e6) {
+        settled = true;
+        req.destroy();
+        reject(new Error("Payload muito grande"));
+      }
+    });
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      if (!body || !body.trim()) return resolve({});
+      try {
+        resolve(JSON.parse(body));
+      } catch {
+        reject(new Error("JSON inválido"));
+      }
+    });
+    req.on("aborted", () => {
+      if (settled) return;
+      settled = true;
+      const err = new Error("Requisição abortada pelo cliente");
+      err.clientAborted = true;
+      reject(err);
+    });
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      if (err) err.clientAborted = true;
+      reject(err);
+    });
+  });
+}
+
+function sendJson(res, status, data) {
+  if (!res || res.writableEnded || res.destroyed) return;
+  try {
+    const rawStr = JSON.stringify(data ?? {});
+    const rawBuf = Buffer.from(rawStr, "utf8");
+    const headers = {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    };
+    if (!res.headersSent) {
+      if (res._acceptsGzip && rawBuf.length > 512) {
+        const compressed = zlib.gzipSync(rawBuf, { level: 6 });
+        headers["Content-Encoding"] = "gzip";
+        headers["Content-Length"] = compressed.length;
+        res.writeHead(status, headers);
+        res.end(compressed);
+        return;
+      }
+      headers["Content-Length"] = rawBuf.length;
+      res.writeHead(status, headers);
+    }
+    res.end(rawBuf);
+  } catch {}
+}
+
+function getBearerToken(req) {
+  const auth = req.headers["authorization"] || "";
+  if (auth.toLowerCase().startsWith("bearer ")) {
+    return auth.slice(7).trim();
+  }
+  return "";
+}
+
+function handleCommand(room, player, cmd) {
+  const type = cmd.type;
+  const t = room.table;
+
+  switch (type) {
+    case "lobby.setCharacterMode": {
+      if (player.id !== room.hostId) {
+        throw new Error("Apenas o anfitrião pode alterar o modo de seleção de personagens.");
+      }
+      if (room.status === "started") {
+        throw new Error("Não é possível alterar o modo de personagens com a partida em andamento.");
+      }
+      const nextMode = cmd.characterMode === "random" ? "random" : "choose";
+      if (room.characterMode === nextMode) break;
+      room.characterMode = nextMode;
+      if (nextMode === "random") {
+        room.players.forEach((p) => {
+          p.charId = null;
+        });
+        addHistory(room, `🎲 Modo de personagens alterado para: SORTEIO AUTOMÁTICO (ninguém escolhe; será sorteado ao iniciar).`, "highlight");
+      } else {
+        room.players.forEach((p) => {
+          if (!p.charId) p.ready = false;
+        });
+        addHistory(room, `🎭 Modo de personagens alterado para: ESCOLHA LIVRE (cada jogador escolhe seu agente).`, "highlight");
+      }
+      break;
+    }
+
+    case "lobby.selectCharacter": {
+      if (room.characterMode === "random") {
+        throw new Error("Neste modo os personagens são sorteados automaticamente ao iniciar a partida!");
+      }
+      const targetPlayer = (() => {
+        const cand = cmd.playerId ? room.players.find((p) => p.id === cmd.playerId) : null;
+        if (cand && (player.id === room.hostId || canControlTarget(player, cand))) return cand;
+        return player;
+      })();
+      const charId = String(cmd.charId || "");
+      if (!CHARACTERS.some((c) => c.id === charId)) {
+        throw new Error("Personagem inválido.");
+      }
+      const alreadyTaken = room.players.find((p) => p.id !== targetPlayer.id && p.charId === charId);
+      if (alreadyTaken) {
+        throw new Error(`Este agente já está em uso por ${alreadyTaken.name}.`);
+      }
+      targetPlayer.charId = charId;
+      if (room.status !== "started") {
+        targetPlayer.ready = false;
+      }
+      const ch = CHARACTERS.find((c) => c.id === charId);
+      addHistory(room, `${targetPlayer.name} escolheu o agente ${ch.name} (${ch.colorName}).`);
+      break;
+    }
+
+    case "lobby.toggleReady": {
+      const targetList = cmd.playerId
+        ? room.players.filter((p) => p.id === cmd.playerId && (player.id === room.hostId || canControlTarget(player, p)))
+        : room.players.filter((p) => canControlTarget(player, p));
+      if (!targetList.length) break;
+      if (room.characterMode !== "random") {
+        const unchosen = targetList.filter((p) => !p.charId);
+        if (unchosen.length > 0) {
+          throw new Error(`Escolha um personagem primeiro para: ${unchosen.map((p) => p.name).join(", ")}.`);
+        }
+      }
+      const allReadyNow = targetList.every((p) => Boolean(p.ready));
+      const nextReady = typeof cmd.ready === "boolean" ? cmd.ready : !allReadyNow;
+      targetList.forEach((p) => {
+        p.ready = nextReady;
+      });
+      break;
+    }
+
+    case "lobby.updateName": {
+      const newName = String(cmd.name || "").trim().slice(0, 24);
+      if (newName.length >= 2) {
+        player.name = newName;
+      }
+      break;
+    }
+
+    case "lobby.updateRoom": {
+      if (player.id !== room.hostId) throw new Error("Apenas o anfitrião pode configurar a sala.");
+      if (typeof cmd.roomName === "string") {
+        room.roomName = cmd.roomName.trim().slice(0, 60) || room.roomName;
+      }
+      if (cmd.visibility === "open" || cmd.visibility === "closed") {
+        room.visibility = cmd.visibility;
+      }
+      break;
+    }
+
+    case "lobby.addBotOrLocalPlayer": {
+      if (room.players.length >= 8) throw new Error("Limite máximo de 8 jogadores atingido.");
+      const idx = room.players.length + 1;
+      const isRandomChars = room.characterMode === "random";
+      const assignedCharId =
+        isRandomChars && room.status !== "started"
+          ? null
+          : isRandomChars
+            ? pickRandomAvailableCharacter(room)
+            : pickAvailableCharacter(room);
+      const ch = assignedCharId ? CHARACTERS.find((c) => c.id === assignedCharId) : null;
+      room.players.push({
+        id: "p_" + crypto.randomBytes(6).toString("hex"),
+        token: generateToken(),
+        ownerId: player.id, // Pode ser controlado pelo criador
+        name: cmd.name ? String(cmd.name).trim().slice(0, 24) : `Agente ${idx}`,
+        charId: ch ? ch.id : null,
+        ready: isRandomChars ? Boolean(player.ready) : false,
+        position: 0,
+        offsetX: 0,
+        offsetY: 0,
+        isZombie: false,
+        pieces: 0,
+        lastSeen: Date.now(),
+      });
+      addHistory(
+        room,
+        ch
+          ? `${player.name} adicionou um slot de agente (${ch.name}).`
+          : `${player.name} adicionou um slot de agente (personagem será sorteado).`
+      );
+      break;
+    }
+
+    case "lobby.removePlayer": {
+      if (player.id !== room.hostId) throw new Error("Apenas o anfitrião pode remover jogadores.");
+      const targetId = cmd.playerId;
+      if (targetId === room.hostId) throw new Error("O anfitrião não pode remover a si mesmo.");
+      const idx = room.players.findIndex((p) => p.id === targetId);
+      if (idx !== -1) {
+        const removed = room.players.splice(idx, 1)[0];
+        if (t.activePlayerIndex >= room.players.length) {
+          t.activePlayerIndex = 0;
+        }
+        addHistory(room, `${removed.name} saiu da mesa.`);
+      }
+      break;
+    }
+
+    case "lobby.reorderPlayer": {
+      const idx = room.players.findIndex((p) => p.id === cmd.playerId);
+      if (idx === -1) break;
+      const dir = Number(cmd.direction) < 0 ? -1 : 1;
+      const newIdx = idx + dir;
+      if (newIdx >= 0 && newIdx < room.players.length) {
+        const [item] = room.players.splice(idx, 1);
+        room.players.splice(newIdx, 0, item);
+        addHistory(room, `🔄 Ordem de turnos atualizada (${item.name} → #${newIdx + 1}).`);
+      }
+      break;
+    }
+
+    case "lobby.shuffleTurnOrder": {
+      for (let i = room.players.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [room.players[i], room.players[j]] = [room.players[j], room.players[i]];
+      }
+      t.activePlayerIndex = 0;
+      addHistory(room, `🎲 Ordem de turnos sorteada aleatoriamente por ${player.name}!`, "highlight");
+      break;
+    }
+
+    case "lobby.startGame": {
+      const isRandomChars = room.characterMode === "random";
+      if (room.status !== "started") {
+        if (player.id !== room.hostId) {
+          throw new Error("Apenas o anfitrião (Host) da sala pode iniciar a partida.");
+        }
+        if (!isRandomChars) {
+          const unchosen = room.players.filter((p) => !p.charId);
+          if (unchosen.length > 0) {
+            throw new Error(`Aguardando escolha de personagem de: ${unchosen.map((p) => p.name).join(", ")}.`);
+          }
+        }
+        const notReady = room.players.filter((p) => !p.ready);
+        if (notReady.length > 0) {
+          throw new Error(`Aguardando todos ficarem prontos (faltam: ${notReady.map((p) => p.name).join(", ")}).`);
+        }
+
+        // Se o modo for sem escolha ("random"), sorteia 1 personagem exclusivo para cada jogador ao iniciar!
+        if (isRandomChars) {
+          assignRandomCharactersToAll(room);
+        }
+
+        // Sorteia automaticamente a ordem dos jogadores assim que entram na partida!
+        shuffleArrayInPlace(room.players);
+        t.activePlayerIndex = 0;
+
+        room.status = "started";
+        t.isPlaytestMode = Boolean(cmd.isPlaytestMode);
+        t.universeDeck = buildShuffledUniverseDeck(room.players.length);
+        t.universeChangesCount = 0;
+
+        const orderSummary = room.players
+          .map((p, i) => {
+            const ch = CHARACTERS.find((c) => c.id === p.charId);
+            return `${i + 1}º ${p.name}${ch ? ` (${ch.name})` : ""}`;
+          })
+          .join(" · ");
+        addHistory(
+          room,
+          isRandomChars
+            ? `🎲 Partida iniciada! Personagens e ordem dos turnos sorteados: ${orderSummary}.`
+            : `🎲 Partida iniciada! Ordem dos turnos sorteada: ${orderSummary}.`,
+          "highlight"
+        );
+      } else {
+        if (!player.charId) {
+          if (isRandomChars) {
+            player.charId = pickRandomAvailableCharacter(room);
+          } else {
+            throw new Error("Escolha um personagem antes de entrar na partida.");
+          }
+        }
+        player.ready = true;
+      }
+      break;
+    }
+
+    case "table.setMode": {
+      t.isPlaytestMode = Boolean(cmd.isPlaytestMode);
+      break;
+    }
+
+    case "table.setDiceCount": {
+      t.diceCount = cmd.count === 2 ? 2 : 1;
+      break;
+    }
+
+    case "table.rollMoveDice": {
+      let roller = player;
+      if (cmd.asPlayerId) {
+        const tgt = room.players.find((p) => p.id === cmd.asPlayerId);
+        if (tgt && canControlTarget(player, tgt)) roller = tgt;
+      }
+      // MESA REAL LIVRE: Qualquer jogador pode clicar nos dados da mesa e rolar 1 ou 2 dados a qualquer momento (inclusive fora do turno para resolver eventos como "Todos rolam 1d6"!).
+      // Os resultados ficam salvos no jogador e na mesa para que TODOS os jogadores vejam o resultado de cada um!
+      if (cmd.count === 1 || cmd.count === 2) {
+        t.diceCount = cmd.count;
+      }
+      const d1 = Math.floor(Math.random() * 6) + 1;
+      const d2 = Math.floor(Math.random() * 6) + 1;
+      const sum = t.diceCount === 2 ? d1 + d2 : d1;
+
+      t.diceValues = [d1, d2];
+      t.diceRotation = {
+        d1: randomSpinAngles(d1),
+        d2: randomSpinAngles(d2),
+      };
+      t.lastRollSeq = (t.lastRollSeq || 0) + 1;
+      t.lastMoveSteps = sum;
+      t.lastDiceRollerName = roller.name;
+      t.lastDiceRollerId = roller.id;
+      t.pendingLandingHighlight = t.suppressMovementHighlightForEvent
+        ? null
+        : {
+            playerId: roller.id,
+            steps: sum,
+            seq: t.lastRollSeq,
+          };
+
+      const ch = roller.charId ? CHARACTERS.find((c) => c.id === roller.charId) : null;
+      const rollRecord = {
+        playerId: roller.id,
+        playerName: roller.name,
+        charName: ch ? ch.name : "",
+        color: ch ? ch.color : "#38bdf8",
+        count: t.diceCount,
+        d1,
+        d2,
+        sum,
+        seq: t.lastRollSeq,
+        time: Date.now(),
+      };
+      roller.lastRoll = rollRecord;
+
+      if (!Array.isArray(t.recentRolls)) t.recentRolls = [];
+      t.recentRolls = [rollRecord, ...t.recentRolls.filter((r) => r.playerId !== roller.id)].slice(0, 8);
+
+      const rollDesc = t.diceCount === 1 ? `1D6 = [${d1}]` : `2D6 = [${d1}] ou [${d2}]`;
+      addHistory(room, `🎲 ${roller.name} rolou na mesa: ${rollDesc}.`, "roll");
+      break;
+    }
+
+    case "table.activateRupturePoint": {
+      if (t.activeUniverseId === "ablon-13" && (t.meteorPosition || 0) >= 7) {
+        throw new Error("Os Pontos de Ruptura (?) estão desativados a partir da Rodada 7 da trilha do Ablon-13!");
+      }
+      // Quando um jogador cai em um Ponto de Ruptura (?) e clica em "Ativar Ponto de Ruptura", abre a tabela/grid de eventos para todos na sala!
+      t.activeRuptureAlert = null;
+      t.rupturePromptSeq = (t.rupturePromptSeq || 0) + 1;
+      t.pendingRupturePrompt = {
+        seq: t.rupturePromptSeq,
+        playerId: player.id,
+        playerName: player.name,
+        charId: player.charId,
+        tileId: player.position,
+        universeId: t.activeUniverseId,
+        status: "awaiting_roll",
+      };
+      addHistory(
+        room,
+        `⚡ ${player.name} ativou o Ponto de Ruptura (Casa ${player.position})! Aguardando rolagem na Tabela de Eventos.`,
+        "event"
+      );
+      break;
+    }
+
+    case "table.dismissRupturePrompt": {
+      if (t.pendingRupturePrompt) {
+        if (cmd.reason === "orion_ignore") {
+          addHistory(room, `🛡️ ${player.name} (Orion) escolheu ignorar o Ponto de Ruptura!`, "highlight");
+        }
+        t.pendingRupturePrompt = null;
+      }
+      if (t.lastEventResult && t.lastEventResult.isRupture) t.lastEventResult = null;
+      t.activeRuptureAlert = null;
+      break;
+    }
+
+    case "table.resortPieces": {
+      // Overdrive (Hackeado): o jogador que perdeu a casa re-sorteia TODAS as suas fichas de volta na trilha
+      const targetP = room.players.find((p) => p.id === cmd.playerId) || player;
+      const n = targetP.pieces || 0;
+      if (n <= 0) throw new Error(`${targetP.name} não possui fichas para re-sortear.`);
+      const used = new Set(t.blackTokens.filter((tk) => !tk.collected).map((tk) => tk.tileId));
+      const placed = [];
+      for (let i = 0; i < n; i++) {
+        const tileId = rollTokenTile(used);
+        used.add(tileId);
+        t.blackTokens.push({ tileId, collected: false });
+        placed.push(tileId);
+      }
+      targetP.pieces = 0;
+      t.blackTokens.sort((a, b) => a.tileId - b.tileId);
+      addHistory(room, `🎲 ${targetP.name} perdeu ${n} ficha(s) e elas voltaram à trilha nas casas: ${placed.join(", ")}.`, "highlight");
+      break;
+    }
+
+    case "table.startDuel": {
+      if (t.activeUniverseId !== "elisia") throw new Error("Duelos só existem no universo Elísia.");
+      const challenger = room.players.find((p) => p.id === cmd.challengerId) || room.players[t.activePlayerIndex] || player;
+      const target = room.players.find((p) => p.id === cmd.targetId);
+      if (!target || target.id === challenger.id) throw new Error("Escolha qual jogador será desafiado.");
+      if (!canControlTarget(player, challenger) && player.id !== room.hostId) {
+        throw new Error("Você só pode desafiar usando o seu próprio personagem.");
+      }
+      t.duelSeq = (t.duelSeq || 0) + 1;
+      t.duel = {
+        seq: t.duelSeq,
+        challengerId: challenger.id,
+        targetId: target.id,
+        challengerName: challenger.name,
+        targetName: target.name,
+        challengerRoll: null,
+        targetRoll: null,
+        status: "rolling",
+        winnerId: null,
+        outcome: "",
+      };
+      addHistory(room, `⚔️ ${challenger.name} desafiou ${target.name} para um DUELO!`, "highlight");
+      break;
+    }
+
+    case "table.duelRoll": {
+      const d = t.duel;
+      if (!d || d.status !== "rolling") throw new Error("Não há duelo aguardando rolagem.");
+      const asId = cmd.asPlayerId || player.id;
+      const side = asId === d.challengerId ? "challenger" : asId === d.targetId ? "target" : null;
+      if (!side) throw new Error("Esse jogador não participa do duelo.");
+      const roller = room.players.find((p) => p.id === asId);
+      if (!canControlTarget(player, roller) && player.id !== room.hostId) {
+        throw new Error("Você só pode rolar pelo seu próprio personagem.");
+      }
+      if (d[`${side}Roll`] !== null) throw new Error("Esse jogador já rolou neste duelo.");
+      d[`${side}Roll`] = Math.floor(Math.random() * 6) + 1;
+      t.lastDuelRollSeq = (t.lastDuelRollSeq || 0) + 1;
+      if (d.challengerRoll !== null && d.targetRoll !== null) {
+        const challenger = room.players.find((p) => p.id === d.challengerId);
+        const target = room.players.find((p) => p.id === d.targetId);
+        const won = d.challengerRoll > d.targetRoll;
+        if (won) {
+          challenger.position = Math.min(80, challenger.position + 2);
+          d.winnerId = challenger.id;
+          d.outcome = `${challenger.name} venceu (${d.challengerRoll} x ${d.targetRoll}) e avança +2 casas!`;
+        } else {
+          challenger.position = target.position;
+          d.winnerId = target.id;
+          d.outcome = `${challenger.name} perdeu (${d.challengerRoll} x ${d.targetRoll}${
+            d.challengerRoll === d.targetRoll ? ", empate conta como derrota" : ""
+          }) e recua para a casa ${target.position}.`;
+        }
+        challenger.offsetX = 0;
+        challenger.offsetY = 0;
+        d.status = "done";
+        addHistory(room, `⚔️ DUELO: ${d.outcome}`, "highlight");
+      }
+      break;
+    }
+
+    case "table.endDuel": {
+      t.duel = null;
+      break;
+    }
+
+    case "table.triggerDimensionalQuake": {
+      // Abalo Dimensional: Todos os jogadores recuam 10 casas (sem ativar efeito de casa e respeitando imunes como Despertar de Nebula)
+      const hasNexusAwakened = t.activeUniverseId !== "o-alerta";
+      room.players.forEach((p) => {
+        if (!p.charId) return;
+        const effectiveAwakening = p.charId === "paradox" && p.copiedAwakeningFrom ? p.copiedAwakeningFrom : p.charId;
+        if (hasNexusAwakened && effectiveAwakening === "nebula") {
+          return;
+        }
+        p.position = Math.max(0, p.position - 10);
+        p.offsetX = 0;
+        p.offsetY = 0;
+      });
+
+      // Limite Dimensional: Máximo de 2 ativações de novos Universos após O Alerta
+      let universeMsg = "Limite de 2 trocas atingido — mantém-se o Universo atual.";
+      if ((t.universeChangesCount || 0) < 2) {
+        if (!Array.isArray(t.universeDeck) || t.universeDeck.length === 0) {
+          t.universeDeck = buildShuffledUniverseDeck(room.players.length).filter((u) => u !== t.activeUniverseId);
+        }
+        const nextU = t.universeDeck.shift();
+        if (nextU) {
+          t.universeChangesCount = (t.universeChangesCount || 0) + 1;
+          resetUniverseState(room, nextU);
+          t.activeUniverseId = nextU;
+          t.currentThemeId = UNIVERSE_THEMES[nextU] || "multiverso-original";
+          universeMsg = `Novo Universo revelado (${t.universeChangesCount}/2): ${nextU.toUpperCase()}!`;
+        }
+      }
+
+      if (t.lastEventResult) t.lastEventResult.applied = true;
+      t.pendingRupturePrompt = null;
+      addHistory(room, `💥 ABALO DIMENSIONAL! Todos recuaram 10 casas! ${universeMsg}`, "highlight");
+      break;
+    }
+
+    case "table.manualEventAction": {
+      // Permite ao jogador da vez executar ações manuais pedidas pelos Eventos Nexus (ex: recuar/avançar outro jogador, trocar lugar, recuar ímpares/pares)
+      const kind = cmd.actionKind;
+      const hasNexusAwakened = t.activeUniverseId !== "o-alerta";
+      const isImmune = (p) => {
+        const eff = p.charId === "paradox" && p.copiedAwakeningFrom ? p.copiedAwakeningFrom : p.charId;
+        return hasNexusAwakened && eff === "nebula";
+      };
+
+      if (kind === "moveTarget") {
+        const targetP = room.players.find((p) => p.id === cmd.targetPlayerId);
+        if (!targetP) throw new Error("Selecione um jogador alvo.");
+        if (isImmune(targetP)) {
+          addHistory(room, `🛡️ ${targetP.name} (Despertar Nebula) é imune a movimentos de Eventos Nexus!`, "highlight");
+        } else {
+          const delta = Number(cmd.delta) || 0;
+          const oldP = targetP.position;
+          targetP.position = Math.max(0, Math.min(80, oldP + delta));
+          checkTokenPickup(room, targetP);
+          addHistory(room, `⚡ Evento aplicado por ${player.name}: ${targetP.name} foi da casa ${oldP} → ${targetP.position}.`, "event");
+        }
+      } else if (kind === "moveParity") {
+        const wantOdd = Boolean(cmd.odd);
+        const delta = Number(cmd.delta) || -1;
+        room.players.forEach((p) => {
+          if (!p.charId || p.position === 0 || isImmune(p)) return;
+          if ((p.position % 2 !== 0) === wantOdd) {
+            p.position = Math.max(0, Math.min(80, p.position + delta));
+          }
+        });
+        addHistory(room, `⚡ Evento moveu jogadores em casas ${wantOdd ? "ímpares" : "pares"} (${delta > 0 ? "+" : ""}${delta}).`, "event");
+      }
+      if (t.lastEventResult) t.lastEventResult.applied = true;
+      break;
+    }
+
+    case "table.rollEventDice": {
+      t.activeRuptureAlert = null;
+      const eventUniverseId = t.pendingRupturePrompt?.universeId || t.activeUniverseId;
+      const d1 = Math.floor(Math.random() * 6) + 1;
+      const d2 = Math.floor(Math.random() * 6) + 1;
+      const sum = d1 + d2;
+      t.eventDiceValues = [d1, d2];
+      t.eventDiceRotation = {
+        d1: randomSpinAngles(d1),
+        d2: randomSpinAngles(d2),
+      };
+      t.lastEventRollSeq = (t.lastEventRollSeq || 0) + 1;
+
+      const isRupture = isRuptureEventForUniverse(eventUniverseId, sum);
+      let transitionInfo = null;
+      if (isRupture) {
+        transitionInfo = activateNextUniverse(
+          room,
+          `Ruptura Detectada (${d1}+${d2}=${sum})`,
+          player.name,
+          { requiresDimensionalQuake: true, quakeSteps: -10 }
+        );
+      }
+
+      t.lastEventResult = {
+        d1,
+        d2,
+        sum,
+        universeId: eventUniverseId,
+        isRupture,
+        transition: transitionInfo,
+        applied: false,
+        seq: t.lastEventRollSeq,
+        rolledByName: player.name,
+        rolledById: player.id,
+        tileId: t.pendingRupturePrompt?.tileId ?? player.position,
+      };
+      if (t.pendingRupturePrompt) {
+        t.pendingRupturePrompt.status = "rolled";
+        t.pendingRupturePrompt.sum = sum;
+        t.pendingRupturePrompt.d1 = d1;
+        t.pendingRupturePrompt.d2 = d2;
+      }
+      addHistory(room, `⚡ ${player.name} rolou Evento Nexus (2D6): [${d1} + ${d2} = ${sum}].`, "event");
+      break;
+    }
+
+    case "table.forceEventSum": {
+      const eventUniverseId = t.pendingRupturePrompt?.universeId || t.activeUniverseId;
+      const sum = Math.max(2, Math.min(12, Number(cmd.sum) || 7));
+      const d1 = Math.min(6, Math.max(1, Math.floor(sum / 2)));
+      const d2 = sum - d1;
+      t.eventDiceValues = [d1, d2];
+      t.eventDiceRotation = {
+        d1: randomSpinAngles(d1),
+        d2: randomSpinAngles(d2),
+      };
+      t.lastEventRollSeq = (t.lastEventRollSeq || 0) + 1;
+
+      const isRupture = isRuptureEventForUniverse(eventUniverseId, sum);
+      let transitionInfo = null;
+      if (isRupture) {
+        transitionInfo = activateNextUniverse(
+          room,
+          `Ruptura Detectada (Evento #${sum})`,
+          player.name,
+          { requiresDimensionalQuake: true, quakeSteps: -10 }
+        );
+      }
+
+      t.lastEventResult = {
+        d1,
+        d2,
+        sum,
+        universeId: eventUniverseId,
+        isRupture,
+        transition: transitionInfo,
+        applied: false,
+        seq: t.lastEventRollSeq,
+        rolledByName: player.name,
+        rolledById: player.id,
+      };
+      if (t.pendingRupturePrompt) {
+        t.pendingRupturePrompt.status = "rolled";
+        t.pendingRupturePrompt.sum = sum;
+        t.pendingRupturePrompt.d1 = d1;
+        t.pendingRupturePrompt.d2 = d2;
+      }
+      addHistory(room, `🃏 ${player.name} ativou o Evento #${sum} da tabela.`, "event");
+      break;
+    }
+
+    case "table.movePlayer": {
+      // MESA REAL LIVRE: Qualquer jogador pode mover peões manualmente a qualquer momento.
+      // Se cair em um Ponto de Ruptura, o próprio jogador clica em "Ativar Ponto de Ruptura" na mesa!
+      const targetP = cmd.playerId
+        ? room.players.find((p) => p.id === cmd.playerId)
+        : player;
+      if (!targetP) throw new Error("Jogador não encontrado.");
+
+      const oldPos = targetP.position;
+      if (typeof cmd.tileId === "number") {
+        targetP.position = Math.max(0, Math.min(80, Math.round(cmd.tileId)));
+      } else if (typeof cmd.delta === "number") {
+        targetP.position = Math.max(0, Math.min(80, targetP.position + Math.round(cmd.delta)));
+      }
+      targetP.offsetX = typeof cmd.offsetX === "number" ? cmd.offsetX : 0;
+      targetP.offsetY = typeof cmd.offsetY === "number" ? cmd.offsetY : 0;
+      if (t.pendingLandingHighlight && t.pendingLandingHighlight.playerId === targetP.id && targetP.position !== oldPos) {
+        t.pendingLandingHighlight = null;
+      }
+
+      // Coleta de ficha na casa
+      const tok = t.blackTokens.find((tk) => !tk.collected && tk.tileId === targetP.position);
+      if (tok) {
+        tok.collected = true;
+        targetP.pieces = (targetP.pieces || 0) + 1;
+        addHistory(room, `⚙️ ${targetP.name} coletou uma peça na casa ${targetP.position}!`, "highlight");
+      }
+
+      if (oldPos !== targetP.position && !cmd.silent) {
+        const moverLabel =
+          targetP.id === player.id
+            ? `${targetP.name} moveu`
+            : `${player.name} moveu ${targetP.name}`;
+        addHistory(room, `📍 ${moverLabel} da casa ${oldPos} → ${targetP.position}.`);
+        // Dispara automaticamente Ponto de Ruptura (?), Casa 30 (Ponto de Convergência) ou Casa 79 (Incursão Final)!
+        triggerRuptureOnLanding(room, targetP, !cmd.skipTileTrigger);
+      }
+      break;
+    }
+
+    case "table.toggleAbilityUsed": {
+      const targetP = room.players.find((p) => p.id === cmd.playerId) || player;
+      if (cmd.kind === "awakening") {
+        targetP.awakeningUsed = !targetP.awakeningUsed;
+      } else {
+        targetP.abilityUsed = !targetP.abilityUsed;
+      }
+      break;
+    }
+
+    case "table.moveAllPlayers": {
+      const delta = Number(cmd.delta) || 0;
+      const hasNexusAwakened = t.activeUniverseId !== "o-alerta";
+      room.players.forEach((p) => {
+        const effectiveAwakening = p.charId === "paradox" && p.copiedAwakeningFrom ? p.copiedAwakeningFrom : p.charId;
+        // Nebula Despertar (Constante): Não pode ser movido por efeitos de Eventos Nexus
+        if (hasNexusAwakened && effectiveAwakening === "nebula") {
+          return;
+        }
+        p.position = Math.max(0, Math.min(80, p.position + delta));
+        p.offsetX = 0;
+        p.offsetY = 0;
+      });
+      if (t.lastEventResult) t.lastEventResult.applied = true;
+      addHistory(room, `🌐 Evento moveu os jogadores ${delta > 0 ? "+" : ""}${delta} casas (imunes ignoraram).`, "event");
+      break;
+    }
+
+    case "table.applyEventEffect": {
+      const activeP = room.players[t.activePlayerIndex] || player;
+      if (t.lastEventResult) t.lastEventResult.applied = true;
+      const hasNexusAwakened = t.activeUniverseId !== "o-alerta";
+      const effectiveAwakening = activeP && (activeP.charId === "paradox" && activeP.copiedAwakeningFrom ? activeP.copiedAwakeningFrom : activeP.charId);
+
+      if (cmd.effectType === "infectSelf" && activeP) {
+        activeP.isZombie = true;
+        addHistory(room, `🧟 ${activeP.name} foi infectado pelo Evento Nexus!`, "highlight");
+      } else if (cmd.effectType === "collectNearestToken" && activeP) {
+        const available = t.blackTokens.filter((tk) => !tk.collected);
+        if (available.length > 0) {
+          available.sort((a, b) => Math.abs(a.tileId - activeP.position) - Math.abs(b.tileId - activeP.position));
+          available[0].collected = true;
+          activeP.pieces = (activeP.pieces || 0) + 1;
+          addHistory(room, `⚙️ ${activeP.name} atraiu a peça da casa ${available[0].tileId}!`, "highlight");
+        } else {
+          activeP.pieces = (activeP.pieces || 0) + 1;
+        }
+      } else if (cmd.effectType === "selfMove" && activeP) {
+        if (hasNexusAwakened && effectiveAwakening === "nebula") {
+          addHistory(room, `🛡️ ${activeP.name} (Despertar Nebula) não pode ser movido por Eventos Nexus!`, "highlight");
+        } else {
+          const delta = Number(cmd.delta) || 0;
+          const oldPos = activeP.position;
+          activeP.position = Math.max(0, Math.min(80, oldPos + delta));
+          addHistory(room, `⚡ Evento moveu ${activeP.name}: casa ${oldPos} → ${activeP.position}.`, "event");
+        }
+      } else if (cmd.effectType === "meteorDelta") {
+        const delta = Number(cmd.delta) || -1;
+        t.meteorPosition = Math.max(0, Math.min(12, (t.meteorPosition || 0) + delta));
+        addHistory(room, `☄️ Evento moveu o marcador de Ablon-13 para ${t.meteorPosition}/12.`, "event");
+      }
+      break;
+    }
+
+    case "table.useAbility": {
+      const actor = cmd.playerId ? room.players.find((p) => p.id === cmd.playerId) : player;
+      if (!actor || !actor.charId) throw new Error("Personagem não selecionado.");
+      if (!canControlTarget(player, actor)) {
+        throw new Error("Você só pode usar a habilidade do seu próprio personagem!");
+      }
+
+      const kind = cmd.kind === "awakening" ? "awakening" : "ability";
+      const hasNexusAwakened = t.activeUniverseId !== "o-alerta";
+      if (kind === "awakening" && !hasNexusAwakened) {
+        throw new Error("O Despertar Nexus só fica ativo após ativar outro Universo (além de O Alerta)!");
+      }
+
+      const charIdToExecute =
+        kind === "awakening" && actor.charId === "paradox" && actor.copiedAwakeningFrom && cmd.subAction !== "copy"
+          ? actor.copiedAwakeningFrom
+          : actor.charId;
+
+      if (kind === "ability") {
+        if (actor.charId === "paradox") {
+          if (actor.abilityUsed) throw new Error("Paradox já usou esta habilidade única nesta partida.");
+          const chosenSum = Math.max(3, Math.min(11, Number(cmd.sum) || 7));
+          actor.abilityUsed = true;
+          const d1 = Math.min(6, Math.max(1, Math.floor(chosenSum / 2)));
+          const d2 = chosenSum - d1;
+          const eventUniverseId = t.pendingRupturePrompt?.universeId || t.activeUniverseId;
+          t.eventDiceValues = [d1, d2];
+          t.eventDiceRotation = { d1: randomSpinAngles(d1), d2: randomSpinAngles(d2) };
+          t.lastEventRollSeq = (t.lastEventRollSeq || 0) + 1;
+          t.lastEventResult = {
+            d1,
+            d2,
+            sum: chosenSum,
+            universeId: eventUniverseId,
+            isRupture: false,
+            applied: false,
+            seq: t.lastEventRollSeq,
+            rolledByName: actor.name,
+            rolledById: actor.id,
+          };
+          if (t.pendingRupturePrompt) {
+            t.pendingRupturePrompt.status = "rolled";
+            t.pendingRupturePrompt.sum = chosenSum;
+            t.pendingRupturePrompt.d1 = d1;
+            t.pendingRupturePrompt.d2 = d2;
+          }
+          addHistory(room, `✨ ${actor.name} usou Habilidade de Paradox (Único/Partida) e escolheu o Evento #${chosenSum}!`, "highlight");
+        } else if (actor.charId === "lyra") {
+          if (actor.abilityUsed) throw new Error("Lyra já usou esta habilidade única nesta partida.");
+          const leaderPos = room.players.reduce((max, p) => Math.max(max, p.position || 0), 0);
+          if (leaderPos - actor.position < 5) {
+            throw new Error(`Lyra precisa estar a pelo menos 5 casas atrás do líder (Casa ${leaderPos}) para usar esta habilidade.`);
+          }
+          actor.abilityUsed = true;
+          const oldPos = actor.position;
+          const notes = [];
+          applyMovementPassives(room, actor, oldPos, Math.min(80, oldPos + 6), notes);
+          addHistory(room, `✨ ${actor.name} usou Habilidade de Lyra (Único/Partida) e avançou 6 casas (${oldPos} → ${actor.position})!`, "highlight");
+        } else if (actor.charId === "firestar") {
+          if (!actor.canAdjustEvenRoll || actor.evenAdjustedThisRoll) {
+            throw new Error("Firestar só pode ajustar +1 ou -1 logo após rolar um número PAR no dado de movimento.");
+          }
+          const dir = Number(cmd.delta) >= 0 ? 1 : -1;
+          actor.evenAdjustedThisRoll = true;
+          actor.canAdjustEvenRoll = false;
+          const oldPos = actor.position;
+          const notes = [];
+          applyMovementPassives(room, actor, oldPos, Math.max(0, Math.min(80, oldPos + dir)), notes);
+          addHistory(room, `🔥 ${actor.name} usou Habilidade de Firestar (${dir > 0 ? "+1" : "-1"} em rolagem par): casa ${oldPos} → ${actor.position}.`, "highlight");
+        } else {
+          throw new Error("Esta habilidade é Constante (aplicada automaticamente durante o movimento/eventos).");
+        }
+      } else {
+        // DESPERTAR NEXUS
+        if (actor.charId === "paradox" && (!actor.copiedAwakeningFrom || cmd.subAction === "copy")) {
+          const targetP = room.players.find((p) => p.id === cmd.targetPlayerId && p.id !== actor.id && p.charId);
+          if (!targetP) throw new Error("Escolha outro jogador válido para copiar o Despertar.");
+          actor.copiedAwakeningFrom = targetP.charId;
+          actor.awakeningUsed = false;
+          const copiedCh = CHARACTERS.find((c) => c.id === targetP.charId);
+          addHistory(room, `⚡ ${actor.name} (Despertar Paradox) copiou o Despertar de ${targetP.name} (${copiedCh ? copiedCh.name : targetP.charId})!`, "highlight");
+          break;
+        }
+
+        if (charIdToExecute === "venus") {
+          if (actor.awakeningUsed) throw new Error("Este Despertar já foi usado neste Universo.");
+          const targetP = room.players.find((p) => p.id === cmd.targetPlayerId && p.id !== actor.id && p.charId);
+          if (!targetP) throw new Error("Escolha outro jogador válido como alvo.");
+
+          // Só consome o Despertar e move os peões quando a rolagem for efetivamente realizada!
+          t.eventRollChallenge = {
+            kind: "venus_awakening",
+            sum: "⚡",
+            title: `Despertar de Venus (${actor.name})`,
+            effect: `${targetP.name} vai avançar +1 casa e rolar 1D6: se tirar 1–3, ${actor.name} avança 3 casas; se tirar 4–6, ${actor.name} avança o resultado + 2. (Se fechar sem rolar, o Despertar não é gasto.)`,
+            diceCount: 1,
+            needsPick: false,
+            initiatorId: actor.id,
+            initiatorName: actor.name,
+            venusCasterId: actor.id,
+            venusCasterName: actor.name,
+            targetIds: [targetP.id],
+            rolls: {},
+            summaryRule: "venus_awakening",
+            venusApplied: false,
+          };
+        } else if (charIdToExecute === "firestar") {
+          if (actor.awakeningUsed) throw new Error("Este Despertar já foi usado neste Universo.");
+          const destTile = Number(cmd.targetTileId);
+          if (Number.isNaN(destTile) || destTile < 0 || destTile > 80) throw new Error("Informe uma casa válida (0 a 80).");
+          const dist = Math.abs(destTile - actor.position);
+          if (dist < 1 || dist > 5) throw new Error("Escolha uma casa até 5 espaços de distância (frente ou trás).");
+          const occupied = room.players.some((p) => p.id !== actor.id && p.charId && p.position === destTile);
+          if (occupied) throw new Error(`A casa ${destTile} está ocupada! Escolha uma casa livre.`);
+          actor.awakeningUsed = true;
+          const oldPos = actor.position;
+          actor.position = destTile;
+          checkTokenPickup(room, actor);
+          addHistory(room, `⚡ ${actor.name} usou Despertar de Firestar e moveu-se para a casa livre ${destTile} (de ${oldPos})!`, "highlight");
+        } else if (charIdToExecute === "lyra") {
+          if (actor.awakeningUsed) throw new Error("Este Despertar já foi usado neste Universo.");
+          const targetP = room.players.find((p) => p.id === cmd.targetPlayerId && p.id !== actor.id && p.charId);
+          if (!targetP) throw new Error("Escolha outro jogador válido como alvo.");
+          actor.awakeningUsed = true;
+          const oldA = actor.position;
+          const oldT = targetP.position;
+          actor.position = Math.min(80, actor.position + 5);
+          targetP.position = Math.min(80, targetP.position + 5);
+          checkTokenPickup(room, actor);
+          checkTokenPickup(room, targetP);
+          addHistory(room, `⚡ ${actor.name} usou Despertar de Lyra com ${targetP.name}: ambos avançaram +5 casas!`, "highlight");
+        } else if (charIdToExecute === "altair") {
+          if (actor.awakeningUsed) throw new Error("Este Despertar já foi usado neste Universo.");
+          const targetP = room.players.find((p) => p.id === cmd.targetPlayerId && p.id !== actor.id && p.charId);
+          if (!targetP) throw new Error("Escolha outro jogador válido para trocar de lugar.");
+          if (Math.abs(targetP.position - actor.position) > 5) {
+            throw new Error(`${targetP.name} está a mais de 5 casas de distância.`);
+          }
+          actor.awakeningUsed = true;
+          const tempPos = actor.position;
+          actor.position = targetP.position;
+          targetP.position = tempPos;
+          addHistory(room, `⚡ ${actor.name} usou Despertar de Altair e trocou de lugar com ${targetP.name} (Casas ${tempPos} ↔ ${actor.position})!`, "highlight");
+        } else if (charIdToExecute === "nyx") {
+          const activeP = room.players[t.activePlayerIndex];
+          if (!activeP || activeP.id !== actor.id) {
+            throw new Error("Use o Despertar de Nyx no seu turno (em vez de rolar o dado).");
+          }
+          const anyoneAheadWithin5 = room.players.some(
+            (p) => p.id !== actor.id && p.charId && p.position > actor.position && p.position <= actor.position + 5
+          );
+          if (anyoneAheadWithin5) {
+            throw new Error("Há jogadores a até 5 casas à sua frente! Não é possível usar o avanço furtivo de Nyx.");
+          }
+          const oldPos = actor.position;
+          const notes = [];
+          applyMovementPassives(room, actor, oldPos, Math.min(80, oldPos + 3), notes);
+          addHistory(room, `⚡ ${actor.name} usou Despertar de Nyx (caminho livre à frente) e avançou 3 casas (${oldPos} → ${actor.position})!`, "highlight");
+        } else {
+          throw new Error("Este Despertar é Constante e já funciona automaticamente.");
+        }
+      }
+      break;
+    }
+
+    case "table.nextTurn": {
+      if (room.players.length === 0) break;
+      const activeP = room.players[t.activePlayerIndex];
+      if (activeP && !canControlTarget(player, activeP) && player.id !== room.hostId) {
+        throw new Error(`Apenas ${activeP.name} (ou o anfitrião) pode encerrar o turno atual.`);
+      }
+      if (activeP) {
+        activeP.canAdjustEvenRoll = false;
+        activeP.evenAdjustedThisRoll = false;
+      }
+      t.pendingLandingHighlight = null;
+      t.activeRuptureAlert = null;
+      const nextIdx = (t.activePlayerIndex + 1) % room.players.length;
+      if (nextIdx === 0) {
+        t.round += 1;
+        if (t.activeUniverseId === "ablon-13" && t.meteorPosition < 12) {
+          t.meteorPosition += 1;
+          addHistory(room, `☄️ Fim da rodada! O Meteoro Ablon-13 avançou para ${t.meteorPosition}/12!`, "highlight");
+        }
+        if (t.activeUniverseId === "ira-de-gaia") {
+          t.cataclysmPending = true;
+          addHistory(room, `🌪️ Fim da rodada! A Terra revida: role o dado do CATACLISMA!`, "highlight");
+        }
+      }
+      t.activePlayerIndex = nextIdx;
+      const nextP = room.players[nextIdx];
+      addHistory(room, `⏭ Vez de ${nextP ? nextP.name : "próximo jogador"} (Rodada ${t.round}).`);
+      break;
+    }
+
+    case "table.rollCataclysm": {
+      if (t.activeUniverseId !== "ira-de-gaia") {
+        throw new Error("O dado do Cataclisma só existe no universo Ira de Gaia.");
+      }
+      const value = Math.floor(Math.random() * 6) + 1;
+      const cat = GAIA_CATACLYSMS[value];
+      t.lastCataclysmSeq = (t.lastCataclysmSeq || 0) + 1;
+      t.cataclysmDie = { value, rotation: randomSpinAngles(value) };
+      t.cataclysmPending = false;
+      t.activeCataclysm = {
+        seq: t.lastCataclysmSeq,
+        value,
+        kind: cat.kind,
+        icon: cat.icon,
+        title: cat.title,
+        effect: cat.effect,
+        rollerName: player.name,
+        round: t.round,
+      };
+      addHistory(room, `${cat.icon} CATACLISMA! ${player.name} rolou o dado de Gaia (${value}): ${cat.title}. ${cat.effect}`, "highlight");
+      break;
+    }
+
+    case "table.selectActivePlayer": {
+      if (player.id !== room.hostId) throw new Error("Apenas o anfitrião pode alterar de quem é a vez.");
+      const idx = Number(cmd.index);
+      if (idx >= 0 && idx < room.players.length) {
+        t.activePlayerIndex = idx;
+      }
+      break;
+    }
+
+    case "table.toggleZombie": {
+      const targetP = room.players.find((p) => p.id === cmd.playerId) || player;
+      if (!canControlTarget(player, targetP) && player.id !== room.hostId) {
+        throw new Error("Você só pode alterar o seu próprio personagem.");
+      }
+      targetP.isZombie = !targetP.isZombie;
+      addHistory(
+        room,
+        targetP.isZombie
+          ? `🧟 ${targetP.name} virou um Zumbi Caçador!`
+          : `💉 ${targetP.name} voltou a ser Sobrevivente.`
+      );
+      break;
+    }
+
+    case "table.adjustPieces": {
+      throw new Error("As fichas/senhas só podem ser obtidas coletando-as diretamente no tabuleiro!");
+    }
+
+    case "table.setUniverse": {
+      const fromUniverseId = t.activeUniverseId;
+      const nextU = String(cmd.universeId || "o-alerta");
+      if (nextU !== t.activeUniverseId) {
+        resetUniverseState(room, nextU);
+      }
+      t.activeUniverseId = nextU;
+      t.currentThemeId = String(cmd.themeId || UNIVERSE_THEMES[nextU] || "multiverso-original");
+      t.lastUniverseTransition = {
+        seq: (t.lastUniverseTransition?.seq || 0) + 1,
+        fromUniverseId,
+        toUniverseId: nextU,
+        universeChanged: nextU !== fromUniverseId,
+        changeNumber: t.universeChangesCount || 1,
+        triggeredBy: player.name,
+        triggerSource: "Alteração de Universo",
+        requiresDimensionalQuake: false,
+        quakeSteps: 0,
+      };
+      addHistory(room, `🌌 Universo alterado para: ${t.activeUniverseId.toUpperCase()}! Habilidades de Universo renovadas.`, "highlight");
+      break;
+    }
+
+    case "table.setTheme": {
+      t.currentThemeId = String(cmd.themeId || "multiverso-original");
+      break;
+    }
+
+    case "table.setMeteor": {
+      t.meteorPosition = Math.max(0, Math.min(12, Number(cmd.position) || 0));
+      addHistory(room, `☄️ Marcador do Meteoro ajustado para ${t.meteorPosition}/12.`);
+      break;
+    }
+
+    case "table.spawnTokens": {
+      const usedTiles = new Set();
+      const tokens = [];
+      let attempts = 0;
+      while (tokens.length < 6 && attempts < 100) {
+        attempts++;
+        const d1 = Math.floor(Math.random() * 6) + 1;
+        const d2 = Math.floor(Math.random() * 6) + 1;
+        const tileId = Math.min(d1, d2) * 10 + Math.max(d1, d2);
+        if (!usedTiles.has(tileId) && tileId >= 11 && tileId <= 66) {
+          usedTiles.add(tileId);
+          tokens.push({ tileId, collected: false });
+        }
+      }
+      tokens.sort((a, b) => a.tileId - b.tileId);
+      t.blackTokens = tokens;
+      addHistory(
+        room,
+        `⚫ 6 Peças sorteadas nas casas: ${tokens.map((tk) => tk.tileId).join(", ")}.`,
+        "highlight"
+      );
+      break;
+    }
+
+    case "table.collectToken": {
+      const tileId = Number(cmd.tileId);
+      const tok = t.blackTokens.find((tk) => !tk.collected && tk.tileId === tileId);
+      if (tok) {
+        tok.collected = true;
+        const activeP = room.players[t.activePlayerIndex] || player;
+        if (activeP) {
+          activeP.pieces = (activeP.pieces || 0) + 1;
+          addHistory(room, `⚙️ ${activeP.name} coletou a peça da casa ${tileId}!`, "highlight");
+        }
+      }
+      break;
+    }
+
+    case "table.clearTokens": {
+      t.blackTokens = [];
+      addHistory(room, `Peças removidas do tabuleiro.`);
+      break;
+    }
+
+    case "table.resetMatch": {
+      if (room.characterMode === "random") {
+        assignRandomCharactersToAll(room);
+      }
+      shuffleArrayInPlace(room.players);
+      room.players.forEach((p) => {
+        p.position = 0;
+        p.offsetX = 0;
+        p.offsetY = 0;
+        p.abilityUsed = false;
+      });
+      t.activePlayerIndex = 0;
+      t.activeUniverseId = "o-alerta";
+      t.currentThemeId = "multiverso-original";
+      t.universeChangesCount = 0;
+      t.universeDeck = buildShuffledUniverseDeck(room.players.length);
+      t.convergence30Used = false;
+      t.lastUniverseTransition = null;
+      resetUniverseState(room, "o-alerta");
+      const orderSummary = room.players
+        .map((p, i) => {
+          const ch = CHARACTERS.find((c) => c.id === p.charId);
+          return `${i + 1}º ${p.name}${ch ? ` (${ch.name})` : ""}`;
+        })
+        .join(" · ");
+      addHistory(room, `🔄 Partida reiniciada por ${player.name}! Nova ordem sorteada: ${orderSummary}.`, "highlight");
+      break;
+    }
+
+    case "table.rollFinalIncursion": {
+      const fp = room.table.finalIncursionPrompt;
+      if (!fp || fp.status !== "awaiting_roll") break;
+      const targetP = room.players.find((p) => p.id === fp.playerId);
+      if (targetP && !canControlTarget(player, targetP) && player.id !== room.hostId) {
+        throw new Error(`Apenas ${targetP.name} (ou o anfitrião) pode rolar o dado da Incursão Final.`);
+      }
+      const roll = Math.floor(Math.random() * 6) + 1;
+      const rotation = randomSpinAngles(roll);
+      room.table.finalIncursionRollSeq = (room.table.finalIncursionRollSeq || 0) + 1;
+      const rolledSeq = room.table.finalIncursionRollSeq;
+
+      if (roll >= 4) {
+        const rollerName = targetP ? targetP.name : fp.playerName || player.name;
+        const trans = activateNextUniverse(room, `Incursão Final (Casa 79 · 1D6=${roll})`, rollerName, {
+          requiresDimensionalQuake: true,
+          quakeSteps: -20,
+          triggeredByPlayerId: fp.playerId,
+        });
+        // Mantém o resultado da rolagem épica visível para todos animarem o 1D6 antes de entrar no Hexágono!
+        room.table.finalIncursionPrompt = {
+          ...fp,
+          status: "rolled",
+          rollValue: roll,
+          rotation,
+          collapsed: true,
+          rolledSeq,
+          transitionSeq: trans ? trans.seq : null,
+        };
+        addHistory(
+          room,
+          `💥 INCURSÃO FINAL (Casa 79): ${rollerName} rolou 1D6 = [${roll}] (4+)! COLAPSO DIMENSIONAL ATIVADO!`,
+          "highlight"
+        );
+      } else {
+        fp.status = "rolled";
+        fp.rollValue = roll;
+        fp.rotation = rotation;
+        fp.collapsed = false;
+        fp.rolledSeq = rolledSeq;
+        addHistory(
+          room,
+          `🛡️ INCURSÃO FINAL (Casa 79): ${fp.playerName} rolou 1D6 = [${roll}] (1 a 3 — Sobreviveu sem colapso!).`,
+          "highlight"
+        );
+      }
+      break;
+    }
+
+    case "table.dismissFinalIncursion": {
+      room.table.finalIncursionPrompt = null;
+      break;
+    }
+
+    case "table.confirmUniverseTransition": {
+      const trans = room.table.lastUniverseTransition;
+      if (!trans) break;
+      if (!Array.isArray(trans.confirmedPlayerIds)) {
+        trans.confirmedPlayerIds = [];
+      }
+      const activePlayers = room.players.filter((p) => Boolean(p.charId));
+      const requiredList = activePlayers.length ? activePlayers : room.players;
+      trans.requiredPlayerIds = requiredList.map((p) => p.id);
+
+      if (cmd.forceAll && player.id === room.hostId) {
+        trans.confirmedPlayerIds = [...trans.requiredPlayerIds];
+      } else {
+        for (const p of requiredList) {
+          if (canControlTarget(player, p) && !trans.confirmedPlayerIds.includes(p.id)) {
+            trans.confirmedPlayerIds.push(p.id);
+          }
+        }
+      }
+
+      const allConfirmed =
+        trans.requiredPlayerIds.length > 0 &&
+        trans.requiredPlayerIds.every((id) => trans.confirmedPlayerIds.includes(id));
+
+      if (allConfirmed && !trans.allConfirmed) {
+        trans.allConfirmed = true;
+        room.table.finalIncursionPrompt = null;
+
+        if (trans.requiresDimensionalQuake !== false && !trans.quakeApplied) {
+          const stepsAbs = Math.abs(trans.quakeSteps || 10);
+          room.players.forEach((p) => {
+            if (!p.charId) return;
+            p.position = Math.max(0, (p.position || 0) - stepsAbs);
+            p.offsetX = 0;
+            p.offsetY = 0;
+          });
+          trans.quakeApplied = true;
+          if (room.table.lastEventResult && room.table.lastEventResult.transition) {
+            room.table.lastEventResult.transition.quakeApplied = true;
+          }
+          room.table.quakeAnimSeqCounter = (room.table.quakeAnimSeqCounter || 0) + 1;
+          room.table.lastQuakeAnim = {
+            seq: room.table.quakeAnimSeqCounter,
+            steps: stepsAbs,
+            triggeredBy: "Confirmação Coletiva",
+            at: Date.now(),
+          };
+          addHistory(
+            room,
+            `💥 Todos os jogadores confirmaram! ABALO DIMENSIONAL disparado — todos voltaram ${stepsAbs} casas!`,
+            "highlight"
+          );
+        } else {
+          addHistory(room, `✅ Todos os jogadores confirmaram as regras de ${trans.toUniverseId.toUpperCase()}!`, "info");
+        }
+      }
+      break;
+    }
+
+    case "table.applyDimensionalQuake": {
+      const trans = room.table.lastUniverseTransition;
+      if (!trans || trans.requiresDimensionalQuake === false || trans.quakeApplied) {
+        break;
+      }
+      const stepsAbs = Math.abs(trans.quakeSteps || 10);
+      room.players.forEach((p) => {
+        if (!p.charId) return;
+        p.position = Math.max(0, (p.position || 0) - stepsAbs);
+      });
+      trans.quakeApplied = true;
+      if (room.table.lastEventResult && room.table.lastEventResult.transition) {
+        room.table.lastEventResult.transition.quakeApplied = true;
+      }
+      room.table.quakeAnimSeqCounter = (room.table.quakeAnimSeqCounter || 0) + 1;
+      room.table.lastQuakeAnim = {
+        seq: room.table.quakeAnimSeqCounter,
+        steps: stepsAbs,
+        triggeredBy: player.name,
+        at: Date.now(),
+      };
+      addHistory(
+        room,
+        `💥 ABALO DIMENSIONAL ativado por ${player.name}! Todos os agentes foram lançados ${stepsAbs} casas para trás!`,
+        "highlight"
+      );
+      break;
+    }
+
+    case "table.eventChallengePickTarget": {
+      const ch = room.table.eventRollChallenge;
+      if (!ch || !ch.needsPick) break;
+      const targetId = String(cmd.targetPlayerId || "");
+      const targetP = room.players.find((p) => p.id === targetId && p.charId);
+      if (!targetP) throw new Error("Jogador alvo não encontrado.");
+      ch.needsPick = false;
+      ch.targetIds = [ch.initiatorId, targetP.id].filter(Boolean);
+      addHistory(room, `🎯 ${player.name} escolheu ${targetP.name} para a rolagem do Evento Nexus.`, "event");
+      break;
+    }
+
+    case "table.eventChallengeRoll": {
+      const ch = room.table.eventRollChallenge;
+      if (!ch || ch.needsPick) break;
+      const pid = String(cmd.asPlayerId || player.id);
+      if (!Array.isArray(ch.targetIds) || !ch.targetIds.includes(pid)) {
+        throw new Error("Este jogador não participa desta rolagem.");
+      }
+      ch.rolls = ch.rolls || {};
+      if (ch.rolls[pid]) break;
+      const diceCount = ch.diceCount === 2 ? 2 : 1;
+      const values = [];
+      for (let i = 0; i < diceCount; i++) {
+        values.push(Math.floor(Math.random() * 6) + 1);
+      }
+      const sum = values.reduce((a, b) => a + b, 0);
+      ch.rolls[pid] = { values, sum };
+      const roller = room.players.find((p) => p.id === pid);
+
+      if (ch.kind === "venus_awakening" && !ch.venusApplied) {
+        ch.venusApplied = true;
+        const gain = sum <= 3 ? 3 : sum + 2;
+        const caster = room.players.find((p) => p.id === ch.venusCasterId);
+        if (caster) {
+          caster.awakeningUsed = true;
+          let oldRollerPos = roller ? roller.position : 0;
+          if (roller) {
+            applyMovementPassives(room, roller, oldRollerPos, Math.min(80, oldRollerPos + 1), []);
+          }
+          const oldPos = caster.position;
+          const notes = [];
+          applyMovementPassives(room, caster, oldPos, Math.min(80, oldPos + gain), notes);
+          const ruptureDisabledByMeteor = room.table.activeUniverseId === "ablon-13" && (room.table.meteorPosition || 0) >= 7;
+          if (!ruptureDisabledByMeteor && !caster.isZombie && RUPTURE_TILES.has(caster.position) && caster.position !== oldPos) {
+            room.table.ruptureAlertSeqCounter = (room.table.ruptureAlertSeqCounter || 0) + 1;
+            room.table.activeRuptureAlert = {
+              seq: room.table.ruptureAlertSeqCounter,
+              tileId: caster.position,
+              playerId: caster.id,
+              playerName: caster.name,
+            };
+          }
+          ch.effect = `${roller ? roller.name : player.name} avançou +1 casa (${oldRollerPos} → ${roller ? roller.position : oldRollerPos}) e rolou [${sum}]! ${caster.name} avançou +${gain} casas (${oldPos} → ${caster.position})!`;
+          addHistory(
+            room,
+            `⚡ Despertar de Venus: ${roller ? roller.name : player.name} (+1 casa: ${oldRollerPos} → ${roller ? roller.position : oldRollerPos}) rolou [${sum}] → ${caster.name} avançou +${gain} casas (${oldPos} → ${caster.position})!`,
+            "highlight"
+          );
+          break;
+        }
+      }
+
+      addHistory(
+        room,
+        `🎲 ${roller ? roller.name : player.name} rolou [${values.join(" + ")}]${diceCount > 1 ? ` = ${sum}` : ""} no desafio de evento.`,
+        "event"
+      );
+      break;
+    }
+
+    case "table.eventChallengeClose": {
+      room.table.eventRollChallenge = null;
+      break;
+    }
+
+    case "room.close": {
+      const isHost = player.id === room.hostId;
+      const providedPwd = String(cmd.password || "").trim();
+      if (!isHost && providedPwd !== "070812") {
+        throw new Error("Senha incorreta! Apenas o Admin da sala (ou quem possui a senha) pode fechar a sessão.");
+      }
+      room.closed = true;
+      deleteRoom(room.code);
+      break;
+    }
+
+    default:
+      throw new Error(`Comando desconhecido: ${type}`);
+  }
+
+  if (!room.closed) {
+    room.revision += 1;
+    saveRoom(room);
+  }
+}
+
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+};
+
+const AUDIO_EXTS = new Set([".mp3", ".ogg", ".wav", ".m4a"]);
+const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+const CHARS_DIR = path.join(PUBLIC_DIR, "personagens");
+const EXTERNAL_CHARS_DIR = path.join(__dirname, "..", "Personagens");
+const AUDIO_DIR = path.join(PUBLIC_DIR, "audio");
+for (const d of [CHARS_DIR, AUDIO_DIR]) {
+  try {
+    fs.mkdirSync(d, { recursive: true });
+  } catch {}
+}
+
+// Lista as artes/áudios personalizados que o usuário colocou nas pastas (o cliente descobre sozinho o que existe)
+function listMediaFiles() {
+  const read = (dir, allowed) => {
+    try {
+      return fs
+        .readdirSync(dir, { withFileTypes: true })
+        .filter((f) => f.isFile() && allowed.has(path.extname(f.name).toLowerCase()))
+        .map((f) => {
+          let v = 0;
+          try {
+            v = Math.floor(fs.statSync(path.join(dir, f.name)).mtimeMs);
+          } catch {}
+          return { name: f.name, v };
+        });
+    } catch {
+      return [];
+    }
+  };
+  return {
+    personagens: read(CHARS_DIR, IMAGE_EXTS),
+    personagensExt: read(EXTERNAL_CHARS_DIR, IMAGE_EXTS),
+    audio: read(AUDIO_DIR, AUDIO_EXTS),
+  };
+}
+
+const COMPRESSIBLE_EXTS = new Set([".html", ".css", ".js", ".json", ".svg"]);
+// Cache em memória RAM para evitar latência de leitura no Google Drive (D:\Meu Drive) a cada requisição do túnel SSH
+const staticFilesCache = new Map();
+
+function getCachedStaticFile(filePath) {
+  try {
+    const now = Date.now();
+    const cached = staticFilesCache.get(filePath);
+    if (cached) {
+      // Imagens e fontes servem 100% direto da RAM sem tocar no Google Drive; HTML/CSS/JS revalidam no máximo a cada 3s
+      if (now - cached.checkedAt < 3000) {
+        return cached;
+      }
+      const stat = fs.statSync(filePath);
+      cached.checkedAt = now;
+      if (cached.mtimeMs === stat.mtimeMs) {
+        return cached;
+      }
+    }
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) return null;
+    const ext = path.extname(filePath).toLowerCase();
+    const rawBuffer = fs.readFileSync(filePath);
+    const gzipBuffer = COMPRESSIBLE_EXTS.has(ext) ? zlib.gzipSync(rawBuffer, { level: 9 }) : null;
+    const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+    const entry = {
+      rawBuffer,
+      gzipBuffer,
+      mtimeMs: stat.mtimeMs,
+      checkedAt: now,
+      ext,
+      mimeType: MIME_TYPES[ext] || "application/octet-stream",
+      etag,
+    };
+    staticFilesCache.set(filePath, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+function preloadStaticAssets(dirPath) {
+  try {
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    for (const item of entries) {
+      const fullPath = path.join(dirPath, item.name);
+      if (item.isDirectory()) {
+        if (item.name !== "audio") preloadStaticAssets(fullPath);
+      } else if (item.isFile()) {
+        getCachedStaticFile(fullPath);
+      }
+    }
+  } catch {}
+}
+
+function reconstructRoomFromClientSnapshot(code, body) {
+  const snapRoom = body && body.snapshotRoom;
+  const snapTable = body && body.snapshotTable;
+  if (!snapRoom || !snapTable || !Array.isArray(snapRoom.players) || snapRoom.players.length === 0) {
+    return null;
+  }
+  const claimPlayerId = String(body.playerId || "");
+  const claimToken = String(body.token || "").trim() || generateToken();
+
+  const players = snapRoom.players.slice(0, 8).map((sp, idx) => {
+    const isClaimer = sp.id === claimPlayerId;
+    return {
+      id: String(sp.id || `p_${crypto.randomBytes(6).toString("hex")}`),
+      ownerId: sp.ownerId || sp.id,
+      token: isClaimer ? claimToken : generateToken(),
+      needsTokenClaim: !isClaimer,
+      name: String(sp.name || `Agente ${idx + 1}`).trim().slice(0, 24),
+      charId: CHARACTERS.some((c) => c.id === sp.charId) ? sp.charId : null,
+      position: Math.max(0, Math.min(80, Number(sp.position) || 0)),
+      offsetX: Number(sp.offsetX) || 0,
+      offsetY: Number(sp.offsetY) || 0,
+      isZombie: Boolean(sp.isZombie),
+      pieces: Number(sp.pieces) || 0,
+      abilityUsed: Boolean(sp.abilityUsed),
+      awakeningUsed: Boolean(sp.awakeningUsed),
+      copiedAwakeningFrom: sp.copiedAwakeningFrom || null,
+      canAdjustEvenRoll: Boolean(sp.canAdjustEvenRoll),
+      evenAdjustedThisRoll: Boolean(sp.evenAdjustedThisRoll),
+      lastRoll: sp.lastRoll || null,
+      lastSeen: isClaimer ? Date.now() : Date.now() - 10000,
+    };
+  });
+
+  const hostExists = players.some((p) => p.id === snapRoom.hostId);
+  const restored = {
+    code,
+    roomName: String(snapRoom.roomName || `Sala ${code}`).slice(0, 60),
+    visibility: snapRoom.visibility === "closed" ? "closed" : "open",
+    characterMode: snapRoom.characterMode === "random" ? "random" : "choose",
+    status: snapRoom.status === "started" ? "started" : "lobby",
+    revision: Math.max(1, Number(body.revision) || 1),
+    hostId: hostExists ? snapRoom.hostId : players[0].id,
+    createdAt: Number(snapRoom.createdAt) || Date.now(),
+    updatedAt: Date.now(),
+    players,
+    table: snapTable,
+  };
+  if (!Array.isArray(restored.table.history)) restored.table.history = [];
+  saveRoom(restored);
+  return restored;
+}
+
+const server = http.createServer(async (req, res) => {
+  req.on("error", () => {});
+  res.on("error", () => {});
+  try {
+    res._acceptsGzip = /\bgzip\b/i.test(req.headers["accept-encoding"] || "");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      });
+      return res.end();
+    }
+
+    const parsedUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    const pathname = decodeURIComponent(parsedUrl.pathname);
+
+    // =========================================================================
+    // API REST MULTIPLAYER
+    // =========================================================================
+
+    if (pathname === "/health" && req.method === "GET") {
+      return sendJson(res, 200, { ok: true, uptime: process.uptime() });
+    }
+
+    if (pathname === "/api/network" && req.method === "GET") {
+      refreshNetworkAddresses();
+      return sendJson(res, 200, {
+        lanUrl: `http://${detectedLanIp}:${PORT}`,
+        publicUrl: publicTunnelUrl,
+        tunnelPending: Boolean(!publicTunnelUrl && pendingTunnelUrl),
+      });
+    }
+
+    if (pathname === "/api/admin/rooms" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      if (String(body.password || "").trim() !== "070812") {
+        return sendJson(res, 403, { error: "Senha de administrador incorreta." });
+      }
+      const rooms = listAllRooms()
+        .map((r) => ({
+          code: r.code,
+          roomName: r.roomName,
+          status: r.status,
+          visibility: r.visibility,
+          activeUniverseId: r.table?.activeUniverseId || "o-alerta",
+          round: r.table?.round || 1,
+          playerCount: (r.players || []).length,
+          players: (r.players || []).map((p) => ({ id: p.id, name: p.name, charId: p.charId })),
+          updatedAt: r.updatedAt || 0,
+        }))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      return sendJson(res, 200, { rooms });
+    }
+
+    if (pathname === "/api/admin/rooms/close" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      if (String(body.password || "").trim() !== "070812") {
+        return sendJson(res, 403, { error: "Senha de administrador incorreta." });
+      }
+      let closedCount = 0;
+      if (body.closeAll) {
+        const all = listAllRooms();
+        for (const r of all) {
+          deleteRoom(r.code);
+          closedCount += 1;
+        }
+      } else if (body.code) {
+        deleteRoom(body.code);
+        closedCount = 1;
+      }
+      const rooms = listAllRooms()
+        .map((r) => ({
+          code: r.code,
+          roomName: r.roomName,
+          status: r.status,
+          visibility: r.visibility,
+          activeUniverseId: r.table?.activeUniverseId || "o-alerta",
+          round: r.table?.round || 1,
+          playerCount: (r.players || []).length,
+          players: (r.players || []).map((p) => ({ id: p.id, name: p.name, charId: p.charId })),
+          updatedAt: r.updatedAt || 0,
+        }))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      return sendJson(res, 200, { closedCount, rooms });
+    }
+
+    if (pathname === "/api/media" && req.method === "GET") {
+      return sendJson(res, 200, listMediaFiles());
+    }
+
+    // 1. Listar salas abertas ou criar nova sala
+    if (pathname === "/api/rooms" && req.method === "GET") {
+      return sendJson(res, 200, { rooms: listOpenRooms() });
+    }
+
+    if (pathname === "/api/rooms" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const { room, player, token } = createInitialRoom({
+        nickname: body.nickname,
+        roomName: body.roomName,
+        visibility: body.visibility,
+        characterMode: body.characterMode,
+      });
+      return sendJson(res, 201, {
+        code: room.code,
+        token,
+        playerId: player.id,
+        ...buildClientPayload(room, player),
+      });
+    }
+
+    // 2. Rotas de uma sala específica: /api/rooms/:code[/action]
+    const roomMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9]+)(?:\/([a-z]+))?$/);
+    if (roomMatch) {
+      const code = roomMatch[1].toUpperCase();
+      const subAction = roomMatch[2] || "";
+
+      // Se a sala foi encerrada explicitamente pelo Host ou Admin, informa de forma definitiva (410 Gone)
+      if (closedRoomsCache.has(code)) {
+        return sendJson(res, 410, {
+          error: "A sessão desta sala foi encerrada pelo anfitrião.",
+          roomClosed: true,
+        });
+      }
+
+      let room = loadRoom(code);
+
+      // Auto-recuperação transparente: se o servidor reiniciou num ambiente efêmero (ex: Render) enquanto a partida estava ativa
+      if (subAction === "recover" && req.method === "POST") {
+        const body = await parseJsonBody(req);
+        const bearer = getBearerToken(req) || String(body.token || "").trim();
+        if (!room) {
+          room = reconstructRoomFromClientSnapshot(code, { ...body, token: bearer });
+          if (!room) {
+            return sendJson(res, 404, { error: "Não foi possível restaurar a sala.", roomMissing: true });
+          }
+        }
+        let recPlayer = bearer ? room.players.find((p) => p.token === bearer) : null;
+        if (!recPlayer && body.playerId) {
+          const candidate = room.players.find((p) => p.id === body.playerId);
+          if (candidate && candidate.needsTokenClaim && bearer) {
+            candidate.token = bearer;
+            candidate.needsTokenClaim = false;
+            recPlayer = candidate;
+            saveRoom(room);
+          }
+        }
+        if (recPlayer) {
+          recPlayer.lastSeen = Date.now();
+          return sendJson(res, 200, {
+            code: room.code,
+            token: recPlayer.token,
+            playerId: recPlayer.id,
+            ...buildClientPayload(room, recPlayer),
+          });
+        }
+        return sendJson(res, 401, { error: "Identidade não localizada na sala recuperada." });
+      }
+
+      if (!room) {
+        return sendJson(res, 404, {
+          error: "Sala não encontrada. Verifique o código digitado.",
+          roomMissing: true,
+        });
+      }
+
+      const token = getBearerToken(req) || String(parsedUrl.searchParams.get("token") || "").trim();
+      let player = token ? room.players.find((p) => p.token === token) : null;
+      if (!player && token) {
+        const claimId = parsedUrl.searchParams.get("pid") || "";
+        if (claimId) {
+          const claimable = room.players.find((p) => p.id === claimId && p.needsTokenClaim);
+          if (claimable) {
+            claimable.token = token;
+            claimable.needsTokenClaim = false;
+            player = claimable;
+            saveRoom(room);
+          }
+        }
+      }
+      if (player) {
+        player.lastSeen = Date.now();
+      }
+      let spectator = null;
+      if (!player && token && Array.isArray(room.spectators)) {
+        spectator = room.spectators.find((s) => s.token === token) || null;
+        if (spectator) spectator.lastSeen = Date.now();
+      }
+
+      // Stream SSE em Tempo Real Instantâneo (GET /api/rooms/:code/events?token=...)
+      if (subAction === "events" && req.method === "GET") {
+        if (!player && !spectator) {
+          return sendJson(res, 401, { error: "Sessão não identificada para stream.", sessionMismatch: true });
+        }
+        const viewer = player || spectator;
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          "Connection": "keep-alive",
+          "X-Accel-Buffering": "no",
+          "Access-Control-Allow-Origin": "*",
+        });
+        if (res.socket && typeof res.socket.setNoDelay === "function") {
+          res.socket.setNoDelay(true);
+        }
+        if (typeof res.flushHeaders === "function") {
+          res.flushHeaders();
+        }
+
+        let clients = sseClientsByRoom.get(room.code);
+        if (!clients) {
+          clients = new Set();
+          sseClientsByRoom.set(room.code, clients);
+        }
+
+        const clientEntry = {
+          res,
+          token: viewer.token,
+          playerId: player ? player.id : null,
+          heartbeat: setInterval(() => {
+            if (res.writableEnded || res.destroyed) {
+              clearInterval(clientEntry.heartbeat);
+              clients.delete(clientEntry);
+              return;
+            }
+            const curRoom = roomsCache.get(room.code);
+            const curPlayer = player && curRoom && curRoom.players.find((pl) => pl.id === player.id);
+            if (curPlayer) curPlayer.lastSeen = Date.now();
+            const curSpec = spectator && curRoom && (curRoom.spectators || []).find((s) => s.id === spectator.id);
+            if (curSpec) curSpec.lastSeen = Date.now();
+            try {
+              res.write(`: hb ${Date.now()}\n\n`);
+            } catch {
+              clearInterval(clientEntry.heartbeat);
+              clients.delete(clientEntry);
+            }
+          }, 12000),
+        };
+        if (typeof clientEntry.heartbeat.unref === "function") {
+          clientEntry.heartbeat.unref();
+        }
+        clients.add(clientEntry);
+
+        // Envia o estado inicial imediatamente na abertura do canal
+        try {
+          res.write(`event: state\ndata: ${JSON.stringify(buildClientPayload(room, player, Boolean(spectator)))}\n\n`);
+        } catch {}
+
+        const cleanup = () => {
+          clearInterval(clientEntry.heartbeat);
+          const set = sseClientsByRoom.get(room.code);
+          if (set) {
+            set.delete(clientEntry);
+            if (set.size === 0) sseClientsByRoom.delete(room.code);
+          }
+        };
+        req.on("close", cleanup);
+        req.on("aborted", cleanup);
+        res.on("close", cleanup);
+        return;
+      }
+
+      // Entrar em uma sala existente (POST /api/rooms/:code/join)
+      if (subAction === "join" && req.method === "POST") {
+        const body = await parseJsonBody(req);
+        // Modo espectador: entra somente para assistir (não ocupa vaga nem aparece como jogador)
+        if (!player && body.spectator) {
+          if (!Array.isArray(room.spectators)) room.spectators = [];
+          let spec = spectator;
+          if (!spec) {
+            if (room.spectators.length >= 30) {
+              return sendJson(res, 400, { error: "Limite de espectadores atingido nesta sala." });
+            }
+            spec = {
+              id: "s_" + crypto.randomBytes(6).toString("hex"),
+              token: generateToken(),
+              name: String(body.nickname || "Espectador").trim().slice(0, 24) || "Espectador",
+              joinedAt: Date.now(),
+              lastSeen: Date.now(),
+            };
+            room.spectators.push(spec);
+          }
+          spec.lastSeen = Date.now();
+          saveRoom(room);
+          return sendJson(res, 200, {
+            code: room.code,
+            token: spec.token,
+            playerId: null,
+            spectatorId: spec.id,
+            ...buildClientPayload(room, null, true),
+          });
+        }
+        if (!player && body.playerId) {
+          const claimable = room.players.find((p) => p.id === body.playerId && p.needsTokenClaim);
+          if (claimable) {
+            claimable.token = token || generateToken();
+            claimable.needsTokenClaim = false;
+            player = claimable;
+          }
+        }
+        // Reconexão inteligente por nome caso o jogador tenha perdido o localStorage durante uma partida em andamento
+        if (!player && body.nickname) {
+          const wantedNick = String(body.nickname).trim().toLowerCase();
+          if (wantedNick.length >= 2) {
+            const disconnectedSameNick = room.players.find(
+              (p) =>
+                (!p.ownerId || p.ownerId === p.id) &&
+                String(p.name || "").trim().toLowerCase() === wantedNick &&
+                Date.now() - (p.lastSeen || 0) > 12000
+            );
+            if (disconnectedSameNick) {
+              disconnectedSameNick.lastSeen = Date.now();
+              player = disconnectedSameNick;
+            }
+          }
+        }
+
+        if (player) {
+          // Jogador já faz parte da sala (reconexão)
+          if (body.nickname && String(body.nickname).trim().length >= 2) {
+            player.name = String(body.nickname).trim().slice(0, 24);
+          }
+          saveRoom(room);
+          return sendJson(res, 200, {
+            code: room.code,
+            token: player.token,
+            playerId: player.id,
+            ...buildClientPayload(room, player),
+          });
+        }
+
+        if (room.players.length >= 8) {
+          return sendJson(res, 400, { error: "Esta sala já está lotada (8/8 agentes)." });
+        }
+
+        const cleanNick = String(body.nickname || `Agente ${room.players.length + 1}`).trim().slice(0, 24);
+        const isRandomChars = room.characterMode === "random";
+        const preferredChar = isRandomChars
+          ? room.status === "started"
+            ? pickRandomAvailableCharacter(room)
+            : null
+          : body.charId && !room.players.some((p) => p.charId === body.charId) && CHARACTERS.some((c) => c.id === body.charId)
+            ? body.charId
+            : null;
+        const newPlayer = {
+          id: "p_" + crypto.randomBytes(6).toString("hex"),
+          token: generateToken(),
+          name: cleanNick || `Agente ${room.players.length + 1}`,
+          charId: preferredChar,
+          ready: Boolean(isRandomChars && room.status === "started" && preferredChar),
+          position: 0,
+          offsetX: 0,
+          offsetY: 0,
+          isZombie: false,
+          pieces: 0,
+          lastSeen: Date.now(),
+        };
+
+        room.players.push(newPlayer);
+        room.revision += 1;
+        addHistory(
+          room,
+          isRandomChars
+            ? `👋 ${newPlayer.name} entrou na sala (personagem por sorteio automático).`
+            : `👋 ${newPlayer.name} entrou na sala e está escolhendo seu personagem.`,
+          "system"
+        );
+        saveRoom(room);
+
+        return sendJson(res, 200, {
+          code: room.code,
+          token: newPlayer.token,
+          playerId: newPlayer.id,
+          ...buildClientPayload(room, newPlayer),
+        });
+      }
+
+      // Consultar estado da sala / Short-Polling leve (GET /api/rooms/:code?rev=...)
+      if (!subAction && req.method === "GET") {
+        if (!player && spectator) {
+          const sRev = parsedUrl.searchParams.get("rev");
+          if (sRev !== null && Number(sRev) === room.revision && room.status === "started") {
+            return sendJson(res, 200, { unchanged: true, revision: room.revision, spectator: true, youId: null, isHost: false });
+          }
+          return sendJson(res, 200, buildClientPayload(room, null, true));
+        }
+        if (!player) {
+          // Se não tem token ainda, retorna resumo público para a tela de convite
+          return sendJson(res, 200, {
+            publicOnly: true,
+            room: sanitizeRoomForPublic(room),
+          });
+        }
+        const clientRevParam = parsedUrl.searchParams.get("rev");
+        if (clientRevParam !== null && Number(clientRevParam) === room.revision && room.status === "started") {
+          return sendJson(res, 200, {
+            unchanged: true,
+            revision: room.revision,
+            youId: player.id,
+            isHost: player.id === room.hostId,
+            networkInfo: {
+              lanUrl: `http://${detectedLanIp}:${PORT}`,
+              publicUrl: publicTunnelUrl,
+              tunnelPending: Boolean(!publicTunnelUrl && pendingTunnelUrl),
+            },
+          });
+        }
+        return sendJson(res, 200, buildClientPayload(room, player));
+      }
+
+      // Enviar comando de jogo ou lobby (POST /api/rooms/:code/command)
+      if (subAction === "command" && req.method === "POST") {
+        if (!player && spectator) {
+          return sendJson(res, 403, { error: "Espectadores não podem executar ações na partida." });
+        }
+        if (!player) {
+          return sendJson(res, 401, { error: "Sua sessão nesta sala não foi identificada. Reconectando...", sessionMismatch: true });
+        }
+        const body = await parseJsonBody(req);
+        // Idempotência: se o mesmo comando já foi processado (retry automático do cliente após oscilação de rede), apenas devolve o estado atual
+        if (body && body.cmdId && rememberProcessedCmd(room.code, body.cmdId)) {
+          return sendJson(res, 200, buildClientPayload(room, player));
+        }
+        try {
+          handleCommand(room, player, body);
+          if (room.closed) {
+            return sendJson(res, 200, { closed: true, code: room.code });
+          }
+          return sendJson(res, 200, buildClientPayload(room, player));
+        } catch (cmdErr) {
+          return sendJson(res, 400, { error: cmdErr.message || "Não foi possível executar a ação." });
+        }
+      }
+    }
+
+    // =========================================================================
+    // SERVIDOR DE ARQUIVOS ESTÁTICOS (FRONTEND EM RAM + GZIP + ETAG)
+    // =========================================================================
+    let reqPath = pathname === "/" || pathname === "/mesa" ? "/index.html" : pathname;
+    let filePath;
+    let isExternalChars = false;
+    if (reqPath.startsWith("/personagens-ext/")) {
+      const extSuffix = path.normalize(reqPath.slice("/personagens-ext/".length)).replace(/^(\.\.(\/|\\|$))+/, "");
+      filePath = path.join(EXTERNAL_CHARS_DIR, extSuffix);
+      isExternalChars = true;
+    } else {
+      const safeSuffix = path.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, "");
+      filePath = path.join(PUBLIC_DIR, safeSuffix);
+    }
+
+    const asset = getCachedStaticFile(filePath);
+    if (asset) {
+      const clientEtag = req.headers["if-none-match"];
+      const isCustomMedia = isExternalChars || filePath.startsWith(CHARS_DIR) || filePath.startsWith(AUDIO_DIR);
+      const cacheControl =
+        asset.ext === ".html" || asset.ext === ".js" || asset.ext === ".css" || isCustomMedia
+          ? "public, max-age=0, must-revalidate"
+          : "public, max-age=86400";
+
+      if (clientEtag && clientEtag === asset.etag) {
+        res.writeHead(304, {
+          ETag: asset.etag,
+          "Cache-Control": cacheControl,
+        });
+        return res.end();
+      }
+
+      const headers = {
+        "Content-Type": asset.mimeType,
+        "Cache-Control": cacheControl,
+        ETag: asset.etag,
+      };
+
+      if (res._acceptsGzip && asset.gzipBuffer) {
+        headers["Content-Encoding"] = "gzip";
+        headers["Content-Length"] = asset.gzipBuffer.length;
+        res.writeHead(200, headers);
+        return res.end(asset.gzipBuffer);
+      }
+
+      if (AUDIO_EXTS.has(asset.ext)) {
+        headers["Accept-Ranges"] = "bytes";
+        const rm = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+        if (rm) {
+          const total = asset.rawBuffer.length;
+          let start = rm[1] === "" ? Math.max(0, total - Number(rm[2])) : Number(rm[1]);
+          let end = rm[1] !== "" && rm[2] !== "" ? Number(rm[2]) : total - 1;
+          end = Math.min(end, total - 1);
+          if (start > end || start >= total) {
+            res.writeHead(416, { "Content-Range": `bytes */${total}` });
+            return res.end();
+          }
+          headers["Content-Range"] = `bytes ${start}-${end}/${total}`;
+          headers["Content-Length"] = end - start + 1;
+          res.writeHead(206, headers);
+          return res.end(asset.rawBuffer.subarray(start, end + 1));
+        }
+      }
+
+      headers["Content-Length"] = asset.rawBuffer.length;
+      res.writeHead(200, headers);
+      return res.end(asset.rawBuffer);
+    }
+
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("404 - Arquivo não encontrado");
+  } catch (err) {
+    if (err && err.clientAborted) return;
+    console.error("Erro interno no servidor:", err);
+    sendJson(res, 500, { error: "Erro interno no servidor." });
+  }
+});
+
+preloadRoomsFromDisk();
+preloadStaticAssets(PUBLIC_DIR);
+
+server.on("connection", (socket) => {
+  socket.setNoDelay(true);
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  refreshNetworkAddresses(true);
+  console.log("==============================================================");
+  console.log("🚀 NEXUS: RUPTURA VIRTUAL — SERVIDOR MULTIPLAYER ATIVO");
+  console.log(`👉 Neste Computador:        http://localhost:${PORT}`);
+  console.log(`👉 Outros PCs (Mesmo Wi-Fi): http://${detectedLanIp}:${PORT}`);
+  console.log(`💾 Banco de Salas:          ${ROOMS_DIR}`);
+  console.log("⏳ Gerando Link Público Online para jogar de qualquer lugar...");
+  console.log("==============================================================");
+  startOnlineTunnel();
+});

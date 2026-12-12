@@ -1,0 +1,27 @@
+PASTA DAS ARTES DOS PERSONAGENS
+===============================
+Coloque aqui as artes (de preferencia PNG sem fundo).
+O jogo detecta sozinho em ate 8 segundos (ou aperte F5).
+
+Nomes FIXOS (substitua o arquivo para trocar a arte):
+
+  orion_arte_lobby.png     arte grande na Sala de Espera
+  orion_arte_mesa.png      arte grande na mesa (lado direito).
+                           Se nao existir, usa a arte_lobby.
+
+Mesmo padrao para os 8 personagens:
+  orion  venus  paradox  nebula  firestar  lyra  altair  nyx
+
+ARTE ZUMBI (universo A Praga):
+  orion_arte_zumbi.png     troca automaticamente a arte quando o personagem vira Zumbi
+                           (aparece no painel direito e no peao do tabuleiro).
+                           Sem esse arquivo, a arte normal ganha um filtro verde.
+
+SPRITE ANIMADO NO TABULEIRO (opcional):
+  paradox_sprite.png       folha horizontal com 6 quadros iguais (1 parado + 5 correndo),
+                           fundo transparente. Funciona para qualquer personagem
+                           (ex: orion_sprite.png, venus_sprite.png).
+
+Exemplos: venus_arte_lobby.png, nyx_arte_mesa.webp
+Extensoes aceitas: .png  .webp  .jpg  .jpeg
+Sem arquivo na pasta = o jogo usa a arte padrao.
