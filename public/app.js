@@ -6468,10 +6468,28 @@
       if (fsPrompt) fsPrompt.classList.add("hidden");
     });
 
+    let lastInputBlurAt = 0;
+    const isTextField = (el) => Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA") && el.type !== "range" && el.type !== "checkbox" && el.type !== "radio");
+    document.addEventListener("focusout", (e) => {
+      if (isTextField(e.target)) lastInputBlurAt = Date.now();
+    });
+    document.addEventListener("pointerdown", (e) => {
+      const ae = document.activeElement;
+      if (isTextField(ae) && e.target !== ae && !isTextField(e.target)) {
+        ae.blur();
+      }
+    }, { passive: true });
+
     try { history.replaceState({ nexusNav: "root" }, "", location.pathname + location.search); } catch {}
     window.addEventListener("popstate", () => {
       handlingPopState = true;
       try {
+        const ae = document.activeElement;
+        if (isTextField(ae) || Date.now() - lastInputBlurAt < 450) {
+          if (ae && typeof ae.blur === "function") ae.blur();
+          try { history.pushState({ nexusNav: "kb-dismiss" }, "", location.pathname + location.search); } catch {}
+          return;
+        }
         const pairModal = document.getElementById("pairTvModal");
         if (pairModal && !pairModal.classList.contains("hidden")) { closePairTvModal(); return; }
         if (els.universeTransitionModal && !els.universeTransitionModal.classList.contains("hidden")) { closeUniverseTransitionModal(); return; }
