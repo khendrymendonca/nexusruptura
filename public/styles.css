@@ -8731,3 +8731,8 @@ body.hz-active .audio-panel {
 .local-chip:active {
   transform: scale(0.96);
 }
+
+/* Na TV, o HUD lateral não é usado (oculta #fsDock completamente) */
+body.tv-mode #fsDock {
+  display: none !important;
+}

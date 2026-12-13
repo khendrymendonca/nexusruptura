@@ -997,7 +997,7 @@
     });
   }
 
-  function requestNativeFullscreen() {
+  function requestNativeFullscreen({ lockLandscape = true } = {}) {
     const docEl = document.documentElement;
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
     if (!fsEl) {
@@ -1009,9 +1009,13 @@
         } catch {}
       }
     }
-    if (isMobileViewport() && screen.orientation && typeof screen.orientation.lock === "function") {
+    if (lockLandscape && !app.horizonMode && isMobileViewport() && screen.orientation && typeof screen.orientation.lock === "function") {
       try {
         screen.orientation.lock("landscape").catch(() => {});
+      } catch {}
+    } else if (app.horizonMode && screen.orientation && typeof screen.orientation.unlock === "function") {
+      try {
+        screen.orientation.unlock();
       } catch {}
     }
   }
@@ -1055,6 +1059,19 @@
       ensureRoomEventStream();
       if (app.horizonMode) {
         setHorizonMode(true, true);
+        if (isMobileViewport()) {
+          requestNativeFullscreen({ lockLandscape: false });
+          if (!app._mobileFsTouchBound) {
+            app._mobileFsTouchBound = true;
+            const tryFsOnce = () => {
+              if (app.view === "game" && isMobileViewport()) {
+                requestNativeFullscreen({ lockLandscape: !app.horizonMode });
+              }
+            };
+            window.addEventListener("touchend", tryFsOnce, { once: true, passive: true });
+            window.addEventListener("click", tryFsOnce, { once: true });
+          }
+        }
       } else if (isMobileViewport()) {
         app.cam.movable = true;
         if (els.btnCamLock) {
@@ -1280,7 +1297,7 @@
     app.fullscreenBoard = Boolean(enabled);
     els.gameView.classList.toggle("fullscreen-board-mode", app.fullscreenBoard);
     const dock = document.getElementById("fsDock");
-    if (dock) dock.classList.toggle("hidden", !app.fullscreenBoard);
+    if (dock) dock.classList.toggle("hidden", !app.fullscreenBoard || Boolean(app.tvMode));
     const menu = document.getElementById("fsSettingsMenu");
     if (menu) menu.classList.add("hidden");
 
@@ -1349,6 +1366,7 @@
       if (dock) dock.classList.add("hidden");
       els.gameView.classList.add("horizon-mode");
       if (hzPanel) hzPanel.classList.remove("hidden");
+      if (isMobileViewport()) requestNativeFullscreen({ lockLandscape: false });
       renderHorizonPanel();
     } else {
       els.gameView.classList.remove("horizon-mode");
