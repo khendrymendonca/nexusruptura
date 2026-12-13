@@ -1018,6 +1018,14 @@
 
   let currentEntryStep = 1;
   let handlingPopState = false;
+  let baseViewportHeight = window.innerHeight || 0;
+  function isTextFieldEl(el) {
+    return Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA") && el.type !== "range" && el.type !== "checkbox" && el.type !== "radio");
+  }
+  function blurActiveTextField() {
+    const ae = document.activeElement;
+    if (isTextFieldEl(ae) && typeof ae.blur === "function") ae.blur();
+  }
   function pushNavHistory(tag) {
     if (handlingPopState) return;
     try {
@@ -1026,6 +1034,7 @@
   }
 
   function switchView(viewName) {
+    blurActiveTextField();
     const prevView = app.view;
     if (viewName !== prevView && (viewName === "lobby" || viewName === "game")) {
       pushNavHistory(viewName);
@@ -1078,6 +1087,7 @@
   }
 
   function showEntryStep(stepNumber) {
+    blurActiveTextField();
     if (stepNumber !== currentEntryStep && stepNumber !== 1) {
       pushNavHistory("step-" + stepNumber);
     }
@@ -6478,7 +6488,18 @@
     });
 
     let lastInputBlurAt = 0;
-    const isTextField = (el) => Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA") && el.type !== "range" && el.type !== "checkbox" && el.type !== "radio");
+    const isTextField = isTextFieldEl;
+    const updateBaseVh = () => {
+      const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || 0;
+      if (!isTextField(document.activeElement) && vh > baseViewportHeight) {
+        baseViewportHeight = vh;
+      }
+    };
+    window.addEventListener("resize", updateBaseVh);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", updateBaseVh);
+    document.addEventListener("submit", () => {
+      blurActiveTextField();
+    }, true);
     document.addEventListener("focusout", (e) => {
       if (isTextField(e.target)) lastInputBlurAt = Date.now();
     });
@@ -6494,7 +6515,9 @@
       handlingPopState = true;
       try {
         const ae = document.activeElement;
-        if (isTextField(ae) || Date.now() - lastInputBlurAt < 450) {
+        const curVh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || 0;
+        const kbOpenByHeight = baseViewportHeight > 0 && curVh > 0 && curVh < baseViewportHeight * 0.78;
+        if (isTextField(ae) || kbOpenByHeight || Date.now() - lastInputBlurAt < 900) {
           if (ae && typeof ae.blur === "function") ae.blur();
           try { history.pushState({ nexusNav: "kb-dismiss" }, "", location.pathname + location.search); } catch {}
           return;
