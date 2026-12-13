@@ -905,7 +905,30 @@
     const agentsText = agentList.length ? agentList.join(" · ") : app.nickname || "Agente";
 
     if (els.missionIntroTitle) els.missionIntroTitle.textContent = `Missão: ${missionName}`;
-    if (els.missionIntroAgents) els.missionIntroAgents.textContent = `Ordem Sorteada: ${agentsText}`;
+    if (els.missionIntroAgents) {
+      els.missionIntroAgents.textContent = `Ordem Sorteada: ${agentsText}`;
+      els.missionIntroAgents.classList.toggle("hidden", orderedPlayers.some((p) => p.hasChosenChar));
+    }
+    const squadGrid = document.getElementById("missionSquadGrid");
+    if (squadGrid) {
+      squadGrid.innerHTML = orderedPlayers
+        .map((p, idx) => {
+          const ch = CHARACTERS.find((c) => c.id === p.charId);
+          const art = ch ? (ch.art || tableArtSrc(ch) || ch.avatar) : "";
+          const col = ch ? ch.color : "#38bdf8";
+          const charTitle = ch ? ch.name : "Agente";
+          return `
+            <div class="mission-squad-card" style="--sq-col:${col};animation-delay:${idx * 170}ms">
+              <span class="mission-squad-order">#${idx + 1}</span>
+              <div class="mission-squad-art-wrap">
+                ${art ? `<img src="${art}" alt="${escapeHtml(charTitle)}" class="mission-squad-art" />` : `<div class="mission-squad-art-ph">🎭</div>`}
+              </div>
+              <div class="mission-squad-char">${escapeHtml(charTitle)}</div>
+              <div class="mission-squad-player">${escapeHtml(p.name || "Jogador")}</div>
+            </div>`;
+        })
+        .join("");
+    }
     if (els.missionIntroLuck) els.missionIntroLuck.classList.remove("visible");
 
     if (els.missionStageLoading) {
@@ -937,10 +960,10 @@
       }, 2400),
       setTimeout(() => {
         if (els.missionIntroLuck) els.missionIntroLuck.classList.add("visible");
-      }, 3700),
+      }, 4200),
       setTimeout(() => {
         closeMissionIntro();
-      }, 5900)
+      }, 7600)
     );
   }
 
@@ -2088,8 +2111,12 @@
     if (!payload || !payload.room) return;
     const isNewRevision = payload.revision > app.revision || forceRender;
 
+    const prevSpecCount = app.spectatorCount || 0;
     if (typeof payload.spectator === "boolean") app.spectator = payload.spectator;
     app.spectatorCount = payload.spectatorCount || 0;
+    if (!app.tvMode && !app.spectator && isMobileViewport() && prevSpecCount === 0 && app.spectatorCount > 0 && !app.horizonMode) {
+      setHorizonMode(true);
+    }
     app.youId = payload.youId || app.youId;
     app.isHost = Boolean(payload.isHost);
     updateSpectatorBanner();
@@ -2128,6 +2155,11 @@
     // Só leva automaticamente para a mesa quando a sala muda de 'lobby' para 'started' (ou se o jogador ainda não tinha aberto o lobby para trocar de personagem)
     if (app.room.status === "started" && app.view === "lobby" && me && me.hasChosenChar && !app.manualLobbyVisit) {
       switchView("game");
+    }
+
+    if (app.tvMode && app.room.status === "started" && app.missionIntroPlayedForRoom !== app.room.code) {
+      app.missionIntroPlayedForRoom = app.room.code;
+      playMissionIntro();
     }
 
     renderLobbyView();
@@ -7289,7 +7321,8 @@
           retries: 0,
           timeoutMs: 8000,
         });
-        showFb("✅ TV conectada à sua sala! O tabuleiro vai abrir na TV em instantes.", true);
+        if (!app.tvMode) setHorizonMode(true);
+        showFb("✅ TV conectada! Seu celular entrou no Modo Horizon.", true);
         setTimeout(closePairTvModal, 1400);
       } catch (err) {
         showFb((err && err.message) || "Não foi possível conectar a TV.");
@@ -7301,6 +7334,7 @@
     const roomCode = parseRoomCodeFromInput(text);
     if (roomCode) {
       closePairTvModal();
+      if (!app.tvMode) setHorizonMode(true);
       const nick = app.nickname || (els.inpNickname && els.inpNickname.value.trim()) || "Agente";
       await connectToExistingRoom(roomCode, nick, false);
       return;
