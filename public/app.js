@@ -5385,7 +5385,7 @@
             } else if (ch.summaryRule === "shared_winds" && roll.values.length >= 2) {
               tag = `<span class="ec-badge good">DADOS: ${roll.values[0]} E ${roll.values[1]}</span>`;
             } else if (ch.summaryRule === "balance" && roll.values.length >= 2) {
-              tag = `<span class="ec-badge">-${roll.values[0]} / +${roll.values[1]} OU VICE-VERSA</span>`;
+              tag = `<span class="ec-badge good">INDIQUE: +${roll.values[0]} / -${roll.values[1]} (OU INVERSO)</span>`;
             } else if (ch.summaryRule === "venus_awakening") {
               const vGain = roll.sum <= 3 ? 3 : roll.sum + 2;
               tag = `<span class="ec-badge good">+${vGain} CASAS P/ ${escapeHtml((ch.venusCasterName || "VENUS").toUpperCase())}</span>`;

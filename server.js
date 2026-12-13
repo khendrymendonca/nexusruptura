@@ -1373,7 +1373,6 @@ function getBearerToken(req) {
 
 const EVENT_ROLL_CHALLENGES = {
   "o-alerta": {
-    3: { title: "Movimento Extra", effect: "Role 1 dado de evento e realize um movimento extra neste turno.", diceCount: 1, scope: "self", summaryRule: "extra_move" },
     7: { title: "Teste de Risco", effect: "Todos rolam 1 dado. Quem tirar o menor número recua 1 casa (empates também recuam).", diceCount: 1, scope: "all", summaryRule: "lowest" },
   },
   "apocalipse-z": {
@@ -1381,19 +1380,14 @@ const EVENT_ROLL_CHALLENGES = {
   },
   "ablon-13": {
     5: { title: "Turbulência", effect: "Role 1 dado. 1–3 = volte 1 casa, 4–6 = avance 1 casa.", diceCount: 1, scope: "self", summaryRule: "low_high" },
-    6: { title: "Impulso Extra", effect: "Role 1 dado de evento para se movimentar novamente.", diceCount: 1, scope: "self", summaryRule: "extra_move" },
   },
   "overdrive": {
-    4: { title: "Loop Positivo", effect: "Role 1 dado de evento e avance a quantidade de casas que tirar.", diceCount: 1, scope: "self", summaryRule: "extra_move" },
     7: { title: "Bifurcação Binária", effect: "Role 1 dado. 1–3 = volte 1 casa, 4–6 = avance 1 casa.", diceCount: 1, scope: "self", summaryRule: "low_high" },
     9: { title: "Busca de Código", effect: "Role 1 dado de evento: se tirar 6, avance para a peça mais próxima.", diceCount: 1, scope: "self", summaryRule: "six_bonus" },
-    10: { title: "Rollback Forçado", effect: "Role 1 dado de evento e volte a quantidade de casas que tirar.", diceCount: 1, scope: "self", summaryRule: "retreat_val" },
   },
   "elisia": {
-    4: { title: "Passo Dobrado", effect: "Role 1 dado de evento e avance o dobro do valor tirado.", diceCount: 1, scope: "self", summaryRule: "double_val" },
-    5: { title: "Ventos Compartilhados", effect: "Role 2 dados e avance um. O próximo jogador avança o outro.", diceCount: 2, scope: "self", summaryRule: "shared_winds" },
-    9: { title: "Disputa Direta", effect: "Escolha um jogador; vocês rolam 1 dado e quem tirar o menor número volta 3 casas.", diceCount: 1, scope: "pick", summaryRule: "lowest" },
-    11: { title: "Balança de Shar'eem", effect: "Role 2 dados; escolha um jogador para recuar e outro para avançar cada resultado.", diceCount: 2, scope: "self", summaryRule: "balance" },
+    9: { title: "Disputa Direta", effect: "Escolha qualquer jogador da partida; vocês rolam 1 dado e quem tirar o menor número volta 3 casas.", diceCount: 1, scope: "pick", summaryRule: "lowest" },
+    11: { title: "Balança de Shar'eem", effect: "Role 2 dados e indique um jogador para avançar a quantidade de um dado e outro para recuar a quantidade do outro (os jogadores executam o movimento).", diceCount: 2, scope: "self", summaryRule: "balance" },
   },
   "ira-de-gaia": {
     7: { title: "Seleção Natural", effect: "Todos rolam 1 dado: quem tirar o menor número volta 3 casas e quem tirar o maior avança 2.", diceCount: 1, scope: "all", summaryRule: "lowest_highest" },
