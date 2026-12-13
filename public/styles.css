@@ -8299,3 +8299,235 @@ body.hz-active .audio-panel {
   flex-direction: column;
   gap: 6px;
 }
+
+/* ==========================================================================
+   HORIZON LOG, ZUMBI/ADRENALINA, TRANSIÇÃO DE UNIVERSO & OVERLAYS DA TV
+   ========================================================================== */
+.universe-transition-overlay {
+  z-index: 9600 !important;
+}
+
+.universe-transition-dialog {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+.hz-universe-select {
+  max-width: 128px;
+  padding: 4px 6px;
+  font-size: 0.72rem;
+  height: 28px;
+}
+
+.hz-universe-callout {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 2px solid #c084fc;
+  background: linear-gradient(135deg, rgba(126, 34, 206, 0.52), rgba(30, 27, 75, 0.85));
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.hz-universe-callout span {
+  font-family: "Orbitron", sans-serif;
+  font-size: 0.86rem;
+  font-weight: 900;
+}
+
+.hz-universe-callout small {
+  font-size: 0.76rem;
+  color: #e9d5ff;
+}
+
+.hz-dice-mode-banner {
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.hz-dice-mode-banner.hidden {
+  display: none;
+}
+
+.hz-dice-mode-banner.zombie {
+  background: rgba(22, 163, 74, 0.22);
+  border: 1px solid #4ade80;
+  color: #bbf7d0;
+}
+
+.hz-dice-mode-banner.zombie-reverse {
+  background: rgba(234, 88, 12, 0.25);
+  border: 1px solid #fb923c;
+  color: #fed7aa;
+}
+
+.hz-dice-mode-banner.adrenaline {
+  background: rgba(234, 179, 8, 0.22);
+  border: 1px solid #facc15;
+  color: #fef08a;
+}
+
+.hz-last-event-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(88, 28, 135, 0.28);
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hz-last-event-box.hidden {
+  display: none;
+}
+
+.hz-ev-head {
+  font-size: 0.78rem;
+  color: #e9d5ff;
+}
+
+.hz-ev-title {
+  font-family: "Orbitron", sans-serif;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: #facc15;
+}
+
+.hz-ev-effect {
+  font-size: 0.8rem;
+  color: #f1f5f9;
+  line-height: 1.35;
+}
+
+.hz-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 170px;
+  overflow-y: auto;
+  font-size: 0.76rem;
+  color: #cbd5e1;
+}
+
+.hz-hist-item {
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.65);
+  border-left: 2px solid rgba(56, 189, 248, 0.45);
+  line-height: 1.3;
+}
+
+/* Confirmação de Tela Cheia e Mistério na TV */
+.tv-fs-prompt {
+  position: fixed;
+  inset: 0;
+  z-index: 100500;
+  background: rgba(2, 6, 18, 0.86);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.tv-fs-prompt.hidden {
+  display: none !important;
+}
+
+.tv-fs-prompt-card {
+  background: linear-gradient(135deg, #0f172a, #091222);
+  border: 2px solid #facc15;
+  border-radius: 20px;
+  padding: 32px 36px;
+  max-width: 560px;
+  text-align: center;
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 0 40px rgba(250, 204, 21, 0.3);
+}
+
+.tv-fs-prompt-card h2 {
+  margin: 0;
+  font-size: 34px;
+}
+
+.tv-fs-prompt-card p {
+  margin: 0;
+  font-size: 20px;
+  color: #cbd5e1;
+}
+
+.tv-fs-prompt-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.tv-fs-prompt-actions button {
+  font-size: 20px;
+  padding: 14px 24px;
+}
+
+.tv-mystery-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 96000;
+  background: radial-gradient(circle at 50% 50%, rgba(88, 28, 135, 0.88), rgba(3, 7, 18, 0.94));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  text-align: center;
+}
+
+.tv-mystery-overlay.hidden {
+  display: none !important;
+}
+
+.tv-mystery-card {
+  max-width: 680px;
+  padding: 36px 42px;
+  border-radius: 24px;
+  border: 2px solid #f43f5e;
+  background: rgba(15, 23, 42, 0.92);
+  box-shadow: 0 0 60px rgba(244, 63, 94, 0.45);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  animation: gaiaPulse 1.1s ease-in-out infinite;
+}
+
+.tv-mystery-icon {
+  font-size: 64px;
+}
+
+.tv-mystery-card h2 {
+  margin: 0;
+  font-family: "Orbitron", sans-serif;
+  font-size: 40px;
+  color: #fda4af;
+}
+
+.tv-mystery-card p {
+  margin: 0;
+  font-size: 24px;
+  color: #f8fafc;
+}
+
+.tv-mystery-card small {
+  font-size: 18px;
+  color: #cbd5e1;
+}

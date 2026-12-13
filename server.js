@@ -690,6 +690,7 @@ function sanitizeRoomForPublic(room) {
       isHost: p.id === room.hostId,
       position: p.position,
       isZombie: p.isZombie,
+      zombieReverse: Boolean(p.zombieReverse),
       pieces: p.pieces,
       online: Date.now() - (p.lastSeen || 0) < 15000,
     })),
@@ -741,6 +742,7 @@ function buildClientPayload(room, player, isSpectator = false) {
           offsetX: p.offsetX || 0,
           offsetY: p.offsetY || 0,
           isZombie: Boolean(p.isZombie),
+          zombieReverse: Boolean(p.zombieReverse),
           pieces: p.pieces || 0,
           abilityUsed: Boolean(p.abilityUsed),
           awakeningUsed: Boolean(p.awakeningUsed),
@@ -942,6 +944,7 @@ function resetUniverseState(room, nextU) {
   room.players.forEach((p) => {
     p.pieces = 0;
     p.isZombie = false;
+    p.zombieReverse = false;
     p.awakeningUsed = false;
     p.canAdjustEvenRoll = false;
     p.evenAdjustedThisRoll = false;
@@ -1610,6 +1613,8 @@ function handleCommand(room, player, cmd) {
       // Os resultados ficam salvos no jogador e na mesa para que TODOS os jogadores vejam o resultado de cada um!
       if (cmd.count === 1 || cmd.count === 2) {
         t.diceCount = cmd.count;
+      } else if (roller.isZombie) {
+        t.diceCount = 2;
       }
       const d1 = Math.floor(Math.random() * 6) + 1;
       const d2 = Math.floor(Math.random() * 6) + 1;
@@ -1968,6 +1973,18 @@ function handleCommand(room, player, cmd) {
         addHistory(room, `⚙️ ${targetP.name} coletou uma peça na casa ${targetP.position}!`, "highlight");
       }
 
+      if (targetP.isZombie) {
+        if (!targetP.zombieReverse && targetP.position >= 80) {
+          targetP.zombieReverse = true;
+          addHistory(room, `🔄 ${targetP.name} (Zumbi) bateu na casa Fim (80) e agora faz o caminho reverso!`, "highlight");
+        } else if (targetP.zombieReverse && targetP.position <= 0) {
+          targetP.zombieReverse = false;
+          addHistory(room, `🔄 ${targetP.name} (Zumbi) voltou ao Início (0) e retoma o sentido normal.`, "highlight");
+        }
+      } else {
+        targetP.zombieReverse = false;
+      }
+
       if (oldPos !== targetP.position && !cmd.silent) {
         const moverLabel =
           targetP.id === player.id
@@ -2277,6 +2294,7 @@ function handleCommand(room, player, cmd) {
         throw new Error("Você só pode alterar o seu próprio personagem.");
       }
       targetP.isZombie = !targetP.isZombie;
+      if (!targetP.isZombie) targetP.zombieReverse = false;
       addHistory(
         room,
         targetP.isZombie

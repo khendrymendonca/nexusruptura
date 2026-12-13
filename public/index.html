@@ -80,7 +80,10 @@
       <div id="stepActionBox" class="entry-step cine-step cine-doors-step hidden">
         <div class="welcome-bar">
           <span>Agente <strong id="lblPlayerGreeting">Agente</strong></span>
-          <button id="btnChangeName" type="button" class="btn-text-link">Alterar codinome</button>
+          <div style="display:flex;gap:10px;align-items:center">
+            <button id="btnStep3Back" type="button" class="btn-text-link">← Voltar</button>
+            <button id="btnChangeName" type="button" class="btn-text-link">Alterar codinome</button>
+          </div>
         </div>
 
         <p class="cine-room-prompt">Escolha uma das salas de treinamento, agente.</p>
@@ -512,9 +515,11 @@
           <span class="hz-brand-badge">📱 HORIZON</span>
           <span id="hzUniverseBadge" class="hz-universe-badge">O ALERTA</span>
           <button id="hzBtnRules" type="button" class="btn-ghost btn-xs">📜 Moduladores</button>
+          <select id="hzUniverseSelect" class="clean-select hz-universe-select" title="Trocar universo (anfitrião)"></select>
         </div>
         <div class="hz-header-right">
           <button id="hzBtnPairTv" type="button" class="btn-ghost btn-xs" title="Conectar uma TV a esta sala">📺 TV</button>
+          <button id="hzBtnLobby" type="button" class="btn-ghost btn-xs" title="Voltar ao Lobby da sala">← Lobby</button>
           <button id="hzBtnShowBoard" type="button" class="btn-ghost btn-xs" title="Alternar para visualização do tabuleiro">🗺️ Tabuleiro</button>
           <button id="hzBtnLeave" type="button" class="btn-ghost btn-xs btn-danger-outline" title="Sair da partida">🚪 Sair</button>
         </div>
@@ -531,10 +536,14 @@
         <!-- 1. CARTA / RESUMO DO PERSONAGEM -->
         <div id="hzCharacterCard" class="hz-char-card"></div>
 
-        <!-- 2. ALERTA DE PONTO DE RUPTURA (?) QUANDO ATIVO -->
+        <!-- 2. ALERTA DE PONTO DE RUPTURA (?) OU TRANSIÇÃO DE UNIVERSO PENDENTE -->
         <button id="hzRuptureCalloutBtn" type="button" class="hz-rupture-callout hidden">
           <span>⚡ PONTO DE RUPTURA ATIVO!</span>
           <small>Toque para abrir e rolar o Evento Nexus (2D6)</small>
+        </button>
+        <button id="hzUniverseTransitionCalloutBtn" type="button" class="hz-universe-callout hidden">
+          <span>🌌 TRANSIÇÃO DE UNIVERSO PENDENTE!</span>
+          <small>Toque para ver as regras e confirmar a entrada no universo</small>
         </button>
 
         <!-- 3. ROLAGEM DE DADOS + MOVIMENTAÇÃO AUTOMÁTICA PELO DADO -->
@@ -553,6 +562,7 @@
           </button>
 
           <!-- Botões inteligentes de mover pelo resultado do dado -->
+          <div id="hzDiceModeBanner" class="hz-dice-mode-banner hidden"></div>
           <div id="hzAutoMoveWrap" class="hz-auto-move-wrap hidden"></div>
         </div>
 
@@ -588,6 +598,15 @@
             <button id="hzBtnCataclysm" type="button" class="btn-secondary hz-action-btn hz-cataclysm-btn hidden">🌋 Rolar Cataclisma</button>
             <button id="hzBtnResortPieces" type="button" class="btn-secondary hz-action-btn hidden">💾 Re-sortear Fichas</button>
           </div>
+        </div>
+
+        <!-- 6. LOG DE EVENTOS NEXUS & HISTÓRICO RECENTE -->
+        <div id="hzEventLogCard" class="hz-section-card hz-log-card">
+          <div class="hz-card-top">
+            <span class="hz-section-title">📜 LOG DE EVENTOS &amp; PARTIDA</span>
+          </div>
+          <div id="hzLastEventHighlight" class="hz-last-event-box hidden"></div>
+          <div id="hzHistoryList" class="hz-history-list">Nenhum evento registrado ainda.</div>
         </div>
       </div>
 
@@ -914,6 +933,47 @@
         <p class="tv-lobby-url">Ou acesse no celular: <strong>is.gd/nexusruptura</strong></p>
         <div id="tvLobbyPlayers" class="tv-lobby-players"></div>
         <small class="tv-lobby-hint">Este QR Code some automaticamente quando todos clicarem em Pronto e o admin iniciar a partida.</small>
+        <div>
+          <button id="btnTvLobbyBack" type="button" class="tv-back-btn">← Voltar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmação de Tela Cheia ao abrir na TV -->
+  <div id="tvFullscreenPrompt" class="tv-fs-prompt hidden" role="dialog" aria-modal="true">
+    <div class="tv-fs-prompt-card">
+      <h2>📺 Modo TV</h2>
+      <p>Ativar a tela cheia para exibir o tabuleiro em tamanho máximo?</p>
+      <div class="tv-fs-prompt-actions">
+        <button id="btnTvConfirmFs" type="button" class="btn-primary">⛶ Ativar Tela Cheia</button>
+        <button id="btnTvSkipFs" type="button" class="btn-ghost">Continuar assim</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mistério na TV enquanto alguém está para rolar um Ponto de Ruptura -->
+  <div id="tvRuptureMysteryOverlay" class="tv-mystery-overlay hidden" aria-live="polite">
+    <div class="tv-mystery-card">
+      <div class="tv-mystery-icon">⚡</div>
+      <h2>PONTO DE RUPTURA!</h2>
+      <p id="tvRuptureMysteryText">Um agente caiu em um Ponto de Ruptura...</p>
+      <small>Aguardando rolagem do Evento Nexus (2D6) no celular...</small>
+    </div>
+  </div>
+
+  <!-- Confirmação inline para Reiniciar Partida (não usa window.confirm para não sair da tela cheia) -->
+  <div id="resetMatchConfirmModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="resetMatchBackdrop"></div>
+    <div class="modal-dialog" style="max-width:400px;padding:18px">
+      <div class="modal-header">
+        <strong>↻ Reiniciar Partida</strong>
+        <button id="btnCancelResetMatchX" type="button" class="btn-ghost btn-xs">✕</button>
+      </div>
+      <p style="margin:12px 0;color:#cbd5e1">Todos os jogadores voltarão para a casa INÍCIO mantendo a sala e a tela cheia.</p>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button id="btnCancelResetMatch" type="button" class="btn-ghost btn-sm">Cancelar</button>
+        <button id="btnConfirmResetMatch" type="button" class="btn-primary btn-sm">Sim, Reiniciar</button>
       </div>
     </div>
   </div>

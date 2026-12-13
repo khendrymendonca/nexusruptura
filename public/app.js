@@ -993,8 +993,20 @@
     }
   }
 
+  let currentEntryStep = 1;
+  let handlingPopState = false;
+  function pushNavHistory(tag) {
+    if (handlingPopState) return;
+    try {
+      history.pushState({ nexusNav: tag }, "", location.pathname + location.search);
+    } catch {}
+  }
+
   function switchView(viewName) {
     const prevView = app.view;
+    if (viewName !== prevView && (viewName === "lobby" || viewName === "game")) {
+      pushNavHistory(viewName);
+    }
     app.view = viewName;
     els.entryView.classList.toggle("hidden", viewName !== "entry");
     els.lobbyView.classList.toggle("hidden", viewName !== "lobby");
@@ -1043,6 +1055,10 @@
   }
 
   function showEntryStep(stepNumber) {
+    if (stepNumber !== currentEntryStep && stepNumber !== 1) {
+      pushNavHistory("step-" + stepNumber);
+    }
+    currentEntryStep = stepNumber;
     if (els.stepNameForm) els.stepNameForm.classList.toggle("hidden", stepNumber !== 1);
     if (els.stepBriefingBox) els.stepBriefingBox.classList.toggle("hidden", stepNumber !== 2);
     if (els.stepActionBox) els.stepActionBox.classList.toggle("hidden", stepNumber !== 3);
@@ -1335,6 +1351,11 @@
       uBadge.textContent = u.name.toUpperCase();
       uBadge.style.color = u.color || "#38bdf8";
     }
+    const hzUniSel = document.getElementById("hzUniverseSelect");
+    if (hzUniSel) {
+      hzUniSel.classList.toggle("hidden", !app.isHost);
+      if (u && hzUniSel.value !== u.id) hzUniSel.value = u.id;
+    }
 
     const activePlayer = app.room.players[t.activePlayerIndex];
     const isMyTurn = Boolean(me && activePlayer && activePlayer.id === me.id);
@@ -1385,7 +1406,12 @@
       const hasAdr = Boolean(adrState && adrState.survivor.id === me.id);
 
       let badgesHtml = `<span class="hz-mini-badge">📍 Casa <b>${me.position || 0}</b> / 80</span>`;
-      if (me.isZombie) badgesHtml += `<span class="hz-mini-badge" style="border-color:#4ade80;color:#bbf7d0">🧟 Zumbi</span>`;
+      if (me.isZombie) {
+        badgesHtml += `<span class="hz-mini-badge" style="border-color:#4ade80;color:#bbf7d0">🧟 Zumbi</span>`;
+        if (me.zombieReverse) {
+          badgesHtml += `<span class="hz-mini-badge" style="border-color:#fb923c;color:#fed7aa">🔄 Caminho Reverso</span>`;
+        }
+      }
       if (uid === "overdrive") badgesHtml += `<span class="hz-mini-badge" style="border-color:#22d3ee;color:#a5f3fc">💾 Fichas: ${me.pieces || 0}/2</span>`;
       if (uid === "ablon-13") {
         const totalHeld = app.room.players.reduce((s, pl) => s + (pl.pieces || 0), 0);
@@ -1411,7 +1437,7 @@
       if (btnCard) btnCard.addEventListener("click", () => openUseAbilityModal(me));
     }
 
-    // 2. Callout de Ponto de Ruptura (?) quando ativo
+    // 2. Callout de Ponto de Ruptura (?) quando ativo + Transição de Universo pendente
     const rupCallout = document.getElementById("hzRuptureCalloutBtn");
     const rupOff = rupturesDisabledByMeteor();
     const myRuptureActive = Boolean(
@@ -1420,12 +1446,41 @@
     if (rupCallout) {
       rupCallout.classList.toggle("hidden", !myRuptureActive);
     }
+    const uTransCallout = document.getElementById("hzUniverseTransitionCalloutBtn");
+    const uTransPending = Boolean(
+      t.lastUniverseTransition &&
+        t.lastUniverseTransition.requiresConfirmation &&
+        !t.lastUniverseTransition.allConfirmed
+    );
+    if (uTransCallout) {
+      uTransCallout.classList.toggle("hidden", !uTransPending);
+    }
 
     // 3. Dados + Botões inteligentes de mover pelo dado
     const btn1D = document.getElementById("hzBtn1D");
     const btn2D = document.getElementById("hzBtn2D");
-    if (btn1D) btn1D.classList.toggle("active", t.diceCount !== 2);
-    if (btn2D) btn2D.classList.toggle("active", t.diceCount === 2);
+    const effective2D = Boolean(t.diceCount === 2 || (me && me.isZombie));
+    if (btn1D) btn1D.classList.toggle("active", !effective2D);
+    if (btn2D) btn2D.classList.toggle("active", effective2D);
+
+    const diceBanner = document.getElementById("hzDiceModeBanner");
+    if (diceBanner && me) {
+      const adrState = getLastSurvivorAdrenalineState();
+      const adrActive = Boolean(adrState && adrState.survivor.id === me.id && adrState.zombieWithin5);
+      if (me.isZombie && me.zombieReverse) {
+        diceBanner.textContent = "🔄 ZUMBI EM CAMINHO REVERSO: Role 2D6 e escolha Dado 1 ou Dado 2 para voltar (Fim → Início)!";
+        diceBanner.className = "hz-dice-mode-banner zombie-reverse";
+      } else if (me.isZombie) {
+        diceBanner.textContent = "🧟 MODO ZUMBI: Role 2D6 e escolha Dado 1 ou Dado 2 para usar!";
+        diceBanner.className = "hz-dice-mode-banner zombie";
+      } else if (adrActive) {
+        diceBanner.textContent = "🔥 ADRENALINA ATIVA (Zumbi a ≤ 5 casas): Você pode rolar 2D6!";
+        diceBanner.className = "hz-dice-mode-banner adrenaline";
+      } else {
+        diceBanner.className = "hz-dice-mode-banner hidden";
+        diceBanner.textContent = "";
+      }
+    }
 
     const diceDisp = document.getElementById("hzDiceDisplay");
     const rollSub = document.getElementById("hzRollSubLabel");
@@ -1435,11 +1490,13 @@
     if (diceDisp && rollSub) {
       if (myRoll) {
         diceDisp.textContent =
-          myRoll.count === 2 ? `🎲 ${myRoll.d1}  +  🎲 ${myRoll.d2}  =  ${myRoll.sum}` : `🎲 ${myRoll.d1}`;
-        rollSub.textContent = "TOQUE PARA ROLAR NOVAMENTE";
+          myRoll.count === 2
+            ? (me && me.isZombie ? `🎲 ${myRoll.d1}  |  🎲 ${myRoll.d2}` : `🎲 ${myRoll.d1}  +  🎲 ${myRoll.d2}  =  ${myRoll.sum}`)
+            : `🎲 ${myRoll.d1}`;
+        rollSub.textContent = me && me.isZombie ? "TOQUE PARA ROLAR 2D6 (ESCOLHA 1 DADO)" : "TOQUE PARA ROLAR NOVAMENTE";
       } else {
         diceDisp.textContent = "🎲 —";
-        rollSub.textContent = "TOQUE AQUI PARA ROLAR";
+        rollSub.textContent = me && me.isZombie ? "TOQUE PARA ROLAR 2D6 (ZUMBI)" : "TOQUE AQUI PARA ROLAR";
       }
     }
 
@@ -1451,9 +1508,10 @@
         autoMoveWrap.innerHTML = "";
       } else {
         autoMoveWrap.classList.remove("hidden");
-        const isVolcano = uid === "ira-de-gaia" && t.activeCataclysm && t.activeCataclysm.kind === "vulcao";
-        const sign = isVolcano ? -1 : 1;
-        const verb = isVolcano ? "🌋 Recuar" : "🏃 Avançar";
+        const isTornado = uid === "ira-de-gaia" && t.activeCataclysm && t.activeCataclysm.kind === "tornado";
+        const isZombieRev = Boolean(me.isZombie && me.zombieReverse);
+        const sign = isTornado || isZombieRev ? -1 : 1;
+        const verb = isZombieRev ? "🔄 Voltar" : isTornado ? "🌪️ Recuar" : "🏃 Avançar";
         const curPos = me.position || 0;
         const btns = [];
 
@@ -1469,16 +1527,18 @@
               `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.d2}">${verb} Dado 2 (${sign > 0 ? "+" : ""}${sign * myRoll.d2} → Casa ${dest2})</button>`
             );
           }
-          btns.push(
-            `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.sum}">${verb} Soma (${sign > 0 ? "+" : ""}${sign * myRoll.sum} → Casa ${destSum})</button>`
-          );
+          if (!me.isZombie) {
+            btns.push(
+              `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.sum}">${verb} Soma (${sign > 0 ? "+" : ""}${sign * myRoll.sum} → Casa ${destSum})</button>`
+            );
+          }
         } else {
           const steps = myRoll.d1;
           const dest = Math.max(0, Math.min(80, curPos + sign * steps));
           btns.push(
             `<button type="button" class="hz-move-dice-btn" style="${hasPendingMove ? "" : "opacity:0.82"}" data-hz-move-delta="${sign * steps}">${verb} ${sign > 0 ? "+" : ""}${sign * steps} casa(s) (Casa ${curPos} → ${dest})</button>`
           );
-          if (!isVolcano && uid === "ablon-13" && (t.meteorPosition || 0) >= 3) {
+          if (sign > 0 && uid === "ablon-13" && (t.meteorPosition || 0) >= 3) {
             const destBonus = Math.max(0, Math.min(80, curPos + steps + 1));
             btns.push(
               `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${steps + 1}">☄️ Avançar +${steps + 1} (Bônus Meteoro → Casa ${destBonus})</button>`
@@ -1517,6 +1577,33 @@
     const hzResort = document.getElementById("hzBtnResortPieces");
     if (hzResort) {
       hzResort.classList.toggle("hidden", !(uid === "overdrive" && me && (me.pieces || 0) > 0));
+    }
+
+    // 5. Log do Último Evento Nexus + Histórico recente
+    const lastEvBox = document.getElementById("hzLastEventHighlight");
+    if (lastEvBox) {
+      const evRes = t.lastEventResult;
+      if (evRes) {
+        const evU = UNIVERSES.find((item) => item.id === (evRes.universeId || uid)) || u;
+        const evTbl = EVENTS_BY_UNIVERSE[evU.id] || EVENTS_BY_UNIVERSE["o-alerta"] || {};
+        const evInfo = evTbl[evRes.sum] || { title: `Evento #${evRes.sum}`, effect: "" };
+        lastEvBox.classList.remove("hidden");
+        lastEvBox.innerHTML = `
+          <div class="hz-ev-head">⚡ <strong>${escapeHtml(evRes.rolledByName || "Agente")}</strong> rolou <strong>${evRes.d1} + ${evRes.d2} = ${evRes.sum}</strong></div>
+          <div class="hz-ev-title">${escapeHtml(evInfo.title || "")}</div>
+          <div class="hz-ev-effect">${escapeHtml(evInfo.effect || "")}</div>
+        `;
+      } else {
+        lastEvBox.classList.add("hidden");
+        lastEvBox.innerHTML = "";
+      }
+    }
+    const histEl = document.getElementById("hzHistoryList");
+    if (histEl) {
+      const items = (t.history || []).slice(0, 10);
+      histEl.innerHTML = items.length
+        ? items.map((h) => `<div class="hz-hist-item">${escapeHtml(h.text || "")}</div>`).join("")
+        : "Nenhum evento registrado ainda.";
     }
   }
 
@@ -1772,7 +1859,29 @@
     });
     bindHz("hzBtn1D", () => sendCommand("table.setDiceCount", { count: 1 }));
     bindHz("hzBtn2D", () => sendCommand("table.setDiceCount", { count: 2 }));
-    bindHz("hzBtnRollMain", () => sendCommand("table.rollMoveDice", rollPayload()));
+    bindHz("hzBtnRollMain", () => {
+      const payload = rollPayload();
+      const me = actingPlayer() || (app.room && app.room.players.find((p) => p.id === app.youId));
+      if (me && me.isZombie) payload.count = 2;
+      sendCommand("table.rollMoveDice", payload);
+    });
+    bindHz("hzBtnLobby", () => {
+      app.manualLobbyVisit = true;
+      switchView("lobby");
+      renderLobbyView();
+    });
+    bindHz("hzUniverseTransitionCalloutBtn", () => {
+      if (app.table && app.table.lastUniverseTransition) {
+        openUniverseTransitionModal(app.table.lastUniverseTransition, { skipHexRoulette: true });
+      }
+    });
+    const hzUniSel = document.getElementById("hzUniverseSelect");
+    if (hzUniSel) {
+      hzUniSel.addEventListener("change", (e) => {
+        const u = UNIVERSES.find((item) => item.id === e.target.value);
+        sendCommand("table.setUniverse", { universeId: e.target.value, themeId: u?.themeId });
+      });
+    }
     bindHz("hzRuptureCalloutBtn", async () => {
       await sendCommand("table.activateRupturePoint", {});
       openRuptureModal();
@@ -1906,9 +2015,8 @@
       renderLobbyView();
     }));
     bind("fsMenuReset", closeMenuAnd(() => {
-      if (confirm("Reiniciar a partida? Todos os jogadores voltarão para a casa INÍCIO.")) {
-        sendCommand("table.resetMatch", {});
-      }
+      const m = document.getElementById("resetMatchConfirmModal");
+      if (m) m.classList.remove("hidden");
     }));
     bind("fsMenuCloseSession", closeMenuAnd(() => {
       setFullscreenBoardMode(false);
@@ -4844,16 +4952,23 @@
         </div>
         <h3 class="event-popup-title">${escapeHtml(ev.title)}</h3>
         <p class="event-popup-effect">${escapeHtml(ev.effect)}</p>
-        ${extraActionHtml ? `<div class="event-popup-actions">${extraActionHtml}</div>` : ""}
-        <div class="event-popup-dismiss-hint">Clique fora desta janela para fechar</div>
+        ${extraActionHtml && !app.tvMode ? `<div class="event-popup-actions">${extraActionHtml}</div>` : ""}
+        <div class="event-popup-dismiss-hint">${app.tvMode ? "Esta janela fecha automaticamente em 5s..." : "Clique fora desta janela para fechar"}</div>
       </div>
     `;
 
+    let autoCloseTimer = null;
     const dismiss = () => {
+      if (autoCloseTimer) { clearTimeout(autoCloseTimer); autoCloseTimer = null; }
       app.dismissedEventPopupSeq = evRes.seq;
       ov.classList.add("closing");
       setTimeout(() => ov.remove(), 180);
     };
+    if (app.tvMode) {
+      const btnXHide = ov.querySelector("#btnCloseEventPopupX");
+      if (btnXHide) btnXHide.classList.add("hidden");
+      autoCloseTimer = setTimeout(dismiss, 5000);
+    }
 
     ov.addEventListener("click", (e) => {
       if (e.target === ov) dismiss();
@@ -6224,15 +6339,16 @@
   }
 
   function initSelectors() {
-    if (els.universeSelect) {
-      els.universeSelect.innerHTML = "";
+    [els.universeSelect, document.getElementById("hzUniverseSelect")].forEach((sel) => {
+      if (!sel) return;
+      sel.innerHTML = "";
       UNIVERSES.forEach((u) => {
         const opt = document.createElement("option");
         opt.value = u.id;
         opt.textContent = u.name;
-        els.universeSelect.appendChild(opt);
+        sel.appendChild(opt);
       });
-    }
+    });
   }
 
   function bindEvents() {
@@ -6277,6 +6393,92 @@
         initTvMode();
       });
     }
+
+    const btnStep3Back = document.getElementById("btnStep3Back");
+    if (btnStep3Back) {
+      btnStep3Back.addEventListener("click", () => showEntryStep(4));
+    }
+
+    const rModal = document.getElementById("resetMatchConfirmModal");
+    const closeRModal = () => { if (rModal) rModal.classList.add("hidden"); };
+    const bCancelR1 = document.getElementById("btnCancelResetMatch");
+    const bCancelR2 = document.getElementById("btnCancelResetMatchX");
+    const bBackR = document.getElementById("resetMatchBackdrop");
+    const bConfirmR = document.getElementById("btnConfirmResetMatch");
+    if (bCancelR1) bCancelR1.addEventListener("click", closeRModal);
+    if (bCancelR2) bCancelR2.addEventListener("click", closeRModal);
+    if (bBackR) bBackR.addEventListener("click", closeRModal);
+    if (bConfirmR) bConfirmR.addEventListener("click", () => {
+      closeRModal();
+      sendCommand("table.resetMatch", {});
+    });
+
+    const btnTvLobbyBack = document.getElementById("btnTvLobbyBack");
+    if (btnTvLobbyBack) {
+      btnTvLobbyBack.addEventListener("click", () => {
+        closeRoomEventStream();
+        app.roomCode = "";
+        app.token = "";
+        app.room = null;
+        app.table = null;
+        showTvPicker();
+      });
+    }
+
+    const fsPrompt = document.getElementById("tvFullscreenPrompt");
+    const bTvFsYes = document.getElementById("btnTvConfirmFs");
+    const bTvFsNo = document.getElementById("btnTvSkipFs");
+    if (bTvFsYes) bTvFsYes.addEventListener("click", () => {
+      requestNativeFullscreen();
+      if (fsPrompt) fsPrompt.classList.add("hidden");
+    });
+    if (bTvFsNo) bTvFsNo.addEventListener("click", () => {
+      if (fsPrompt) fsPrompt.classList.add("hidden");
+    });
+
+    try { history.replaceState({ nexusNav: "root" }, "", location.pathname + location.search); } catch {}
+    window.addEventListener("popstate", () => {
+      handlingPopState = true;
+      try {
+        const pairModal = document.getElementById("pairTvModal");
+        if (pairModal && !pairModal.classList.contains("hidden")) { closePairTvModal(); return; }
+        if (els.universeTransitionModal && !els.universeTransitionModal.classList.contains("hidden")) { closeUniverseTransitionModal(); return; }
+        if (els.eventsTableModal && !els.eventsTableModal.classList.contains("hidden")) { closeEventsTableModal(); return; }
+        if (els.universeInfoModal && !els.universeInfoModal.classList.contains("hidden")) { closeUniverseInfoModal(); return; }
+        if (els.useAbilityModal && !els.useAbilityModal.classList.contains("hidden")) { closeUseAbilityModal(); return; }
+        if (els.ruptureRouletteModal && !els.ruptureRouletteModal.classList.contains("hidden")) { closeRuptureModal(); return; }
+
+        if (app.tvMode) {
+          if (app.room) {
+            closeRoomEventStream();
+            app.roomCode = "";
+            app.token = "";
+            app.room = null;
+            app.table = null;
+            showTvPicker();
+          }
+          return;
+        }
+        if (app.view === "game") {
+          app.manualLobbyVisit = true;
+          switchView("lobby");
+          renderLobbyView();
+          return;
+        }
+        if (app.view === "lobby") {
+          switchView("entry");
+          showEntryStep(3);
+          return;
+        }
+        if (app.view === "entry") {
+          if (currentEntryStep === 3) showEntryStep(4);
+          else if (currentEntryStep === 4) showEntryStep(2);
+          else if (currentEntryStep === 2) showEntryStep(1);
+        }
+      } finally {
+        handlingPopState = false;
+      }
+    });
 
     els.btnChangeName.addEventListener("click", () => {
       showEntryStep(1);
@@ -6829,6 +7031,16 @@
   }
 
   function syncTvLobbyOverlay() {
+    const mystery = document.getElementById("tvRuptureMysteryOverlay");
+    if (mystery) {
+      const pr = app.table && app.table.pendingRupturePrompt;
+      const showMystery = Boolean(app.tvMode && pr && pr.status === "awaiting_roll");
+      mystery.classList.toggle("hidden", !showMystery);
+      if (showMystery) {
+        const txt = document.getElementById("tvRuptureMysteryText");
+        if (txt) txt.textContent = `${pr.playerName || "Um agente"} caiu no Ponto de Ruptura (Casa ${pr.tileId ?? "?"})!`;
+      }
+    }
     const overlay = document.getElementById("tvLobbyOverlay");
     if (!overlay) return;
     const shouldShow = Boolean(app.tvMode && app.room && app.room.status === "lobby");
@@ -7200,6 +7412,9 @@
   async function initTvMode() {
     app.tvMode = true;
     document.body.classList.add("tv-mode");
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    const fsPrompt = document.getElementById("tvFullscreenPrompt");
+    if (fsPrompt && !fsEl) fsPrompt.classList.remove("hidden");
     const urlCode = parseRoomCodeFromInput(new URLSearchParams(location.search).get("room") || "");
     if (urlCode) {
       await tvJoin(urlCode);
