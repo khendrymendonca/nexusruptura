@@ -5256,8 +5256,8 @@
       els.universeTransitionModal &&
       !els.universeTransitionModal.classList.contains("hidden")
     ) {
-      // Atualiza em tempo real o contador de confirmações (X/Y) ou fecha se todos já confirmaram (ex: Casa 30 sem abalo)
-      if (uTrans.requiresConfirmation && uTrans.allConfirmed && uTrans.requiresDimensionalQuake === false) {
+      // Atualiza em tempo real o contador de confirmações (X/Y) ou fecha se todos já confirmaram (ou na TV assim que todos confirmarem!)
+      if (uTrans.requiresConfirmation && uTrans.allConfirmed && (app.tvMode || uTrans.requiresDimensionalQuake === false)) {
         closeUniverseTransitionModal();
       } else if (!app.hexRouletteRunning) {
         renderUniverseConfirmTracker(uTrans);
@@ -5525,7 +5525,9 @@
         trans.requiresDimensionalQuake !== false
           ? ` · Ao confirmar todos, o Abalo Dimensional (${trans.quakeSteps || -10} casas) inicia!`
           : ` · Ao confirmar todos, a partida prossegue!`;
-      els.universeConfirmCounter.textContent = `Confirmados: ${confirmedCount} / ${totalCount}${actionSuffix}`;
+      els.universeConfirmCounter.textContent = app.tvMode || app.spectator
+        ? `📺 Aguardando jogadores confirmarem no celular: ${confirmedCount} / ${totalCount}${actionSuffix}`
+        : `Confirmados: ${confirmedCount} / ${totalCount}${actionSuffix}`;
     }
 
     if (els.universeConfirmPlayersList) {
@@ -5540,11 +5542,18 @@
         .join("");
     }
 
+    if (app.tvMode || app.spectator) {
+      if (els.btnConfirmUniverseRules) els.btnConfirmUniverseRules.classList.add("hidden");
+      if (els.btnForceConfirmAll) els.btnForceConfirmAll.classList.add("hidden");
+      return;
+    }
+
     const myControlled = activeList.filter((p) => canControlPlayer(p));
     const iHaveConfirmed =
       myControlled.length > 0 && myControlled.every((p) => confirmedSet.has(p.id));
 
     if (els.btnConfirmUniverseRules) {
+      els.btnConfirmUniverseRules.classList.remove("hidden");
       els.btnConfirmUniverseRules.disabled = iHaveConfirmed;
       els.btnConfirmUniverseRules.classList.toggle("is-confirmed", iHaveConfirmed);
       els.btnConfirmUniverseRules.textContent = iHaveConfirmed
@@ -5726,8 +5735,11 @@
       if (els.btnApplyDimensionalQuake) els.btnApplyDimensionalQuake.classList.add("hidden");
       if (els.quakeWaitingNotice) els.quakeWaitingNotice.classList.add("hidden");
       if (els.btnCloseUniverseTransition) {
-        els.btnCloseUniverseTransition.classList.remove("hidden");
+        els.btnCloseUniverseTransition.classList.toggle("hidden", Boolean(app.tvMode));
         els.btnCloseUniverseTransition.textContent = "Entendido · Continuar Partida";
+      }
+      if (app.tvMode) {
+        setTimeout(closeUniverseTransitionModal, 5000);
       }
     }
 
