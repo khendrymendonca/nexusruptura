@@ -1052,6 +1052,7 @@
       closeRoomEventStream();
       syncHorizonButtons();
       renderSavedRoomsList();
+      pruneStaleSavedRooms();
     } else if (viewName === "lobby") {
       ensureRoomEventStream();
       syncHorizonButtons();
@@ -2200,7 +2201,7 @@
       const all = readIdentities();
       const codes = Object.keys(all);
       if (!codes.length) return;
-      const maxAgeMs = 7 * 24 * 60 * 60 * 1000; // Mantém identidades salvas por até 7 dias (evita apagar salas privadas ou em oscilação de rede)
+      const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
       const now = Date.now();
       let changed = false;
       for (const code of codes) {
@@ -2208,6 +2209,18 @@
         if (!entry || !entry.token || (entry.updatedAt && now - entry.updatedAt > maxAgeMs)) {
           delete all[code];
           changed = true;
+          continue;
+        }
+        try {
+          await apiRequest(`/api/rooms/${encodeURIComponent(code)}?token=${encodeURIComponent(entry.token)}`, {
+            retries: 0,
+            timeoutMs: 4000,
+          });
+        } catch (err) {
+          if (err && (err.status === 404 || err.status === 410 || err.data?.roomClosed || err.data?.roomMissing)) {
+            delete all[code];
+            changed = true;
+          }
         }
       }
       if (changed) {
@@ -2236,10 +2249,17 @@
       row.className = "saved-room-row";
       row.innerHTML = `
         <span>Sala <strong>${savedCode}</strong> (${escapeHtml(identity.name || "Jogador")})${identity.spectator ? " 👁" : ""}</span>
-        <button type="button" class="btn-ghost btn-xs">Entrar</button>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button type="button" class="btn-ghost btn-xs btn-saved-enter">Entrar</button>
+          <button type="button" class="btn-ghost btn-xs btn-saved-remove" title="Remover da lista">✕</button>
+        </div>
       `;
-      row.querySelector("button").addEventListener("click", () => {
+      row.querySelector(".btn-saved-enter").addEventListener("click", () => {
         connectToExistingRoom(savedCode, app.nickname || identity.name, Boolean(identity.spectator));
+      });
+      row.querySelector(".btn-saved-remove").addEventListener("click", () => {
+        removeRoomIdentity(savedCode);
+        renderSavedRoomsList();
       });
       els.savedRoomsList.appendChild(row);
     }
