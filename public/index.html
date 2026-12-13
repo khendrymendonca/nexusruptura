@@ -124,6 +124,7 @@
                 class="clean-input door-code-input"
               />
               <button type="submit" class="btn-secondary door-submit-btn">Conectar</button>
+              <button type="button" id="btnScanQrEntry" class="btn-ghost door-submit-btn" title="Ler QR Code da sala na TV">📷 Ler QR Code</button>
               <button type="button" id="btnJoinSpectator" class="btn-ghost door-submit-btn" title="Entrar somente para assistir a partida">👁 Assistir</button>
             </form>
           </div>
@@ -900,32 +901,65 @@
     <button id="btnSkipMissionIntro" type="button" class="mission-skip-btn">Pular introdução ▸</button>
   </div>
 
-  <!-- Modal Conectar TV (código de 4 dígitos exibido na TV) -->
+  <!-- Overlay na TV durante o Lobby: exibe QR Code da sala até todos ficarem prontos e o admin iniciar -->
+  <div id="tvLobbyOverlay" class="tv-lobby-overlay hidden" aria-live="polite">
+    <div class="tv-lobby-card">
+      <div class="tv-lobby-qr-col">
+        <div id="tvLobbyQrBox" class="tv-qr-box"></div>
+        <div class="tv-lobby-room-code">Sala: <strong id="tvLobbyRoomCode">------</strong></div>
+      </div>
+      <div class="tv-lobby-info-col">
+        <h2>📺 Aguardando jogadores...</h2>
+        <p>No celular, clique em <strong>📺 Conectar TV</strong> (ou <strong>📷 Ler QR Code</strong>) e aponte para este código.</p>
+        <p class="tv-lobby-url">Ou acesse no celular: <strong>is.gd/nexusruptura</strong></p>
+        <div id="tvLobbyPlayers" class="tv-lobby-players"></div>
+        <small class="tv-lobby-hint">Este QR Code some automaticamente quando todos clicarem em Pronto e o admin iniciar a partida.</small>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Conectar TV (link da TV + leitor de QR Code + código manual) -->
   <div id="pairTvModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" id="pairTvBackdrop"></div>
     <div class="modal-dialog pair-tv-dialog">
       <div class="modal-header">
-        <strong>📺 Conectar TV à Sala</strong>
+        <strong>📺 Conectar com a TV</strong>
         <button id="btnClosePairTv" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
       </div>
-      <form id="pairTvForm" class="pair-tv-form">
-        <p class="clean-sub-label">Digite o código de 4 caracteres que está aparecendo na tela da TV:</p>
-        <div class="join-inline-form">
-          <input
-            id="inpPairTvCode"
-            type="text"
-            maxlength="4"
-            placeholder="EX: K7M2"
-            autocomplete="off"
-            autocapitalize="characters"
-            spellcheck="false"
-            class="clean-input pair-tv-input"
-            required
-          />
-          <button type="submit" class="btn-primary" style="width:auto;padding:10px 18px">Conectar</button>
+      <div class="pair-tv-form">
+        <div class="pair-tv-link-box">
+          <span>1. Abra este link na TV:</span>
+          <strong id="pairTvUrlLabel">is.gd/tvnexus</strong>
+          <small id="pairTvFullUrlLabel"></small>
         </div>
+
+        <button type="button" id="btnStartQrScan" class="btn-primary pair-tv-scan-btn">📷 Ler QR Code da TV</button>
+
+        <div id="qrScannerWrap" class="qr-scanner-wrap hidden">
+          <video id="qrScannerVideo" playsinline muted autoplay class="qr-scanner-video"></video>
+          <canvas id="qrScannerCanvas" class="hidden"></canvas>
+          <button type="button" id="btnStopQrScan" class="btn-ghost btn-xs">Parar câmera</button>
+        </div>
+
+        <form id="pairTvForm" class="pair-tv-manual-form">
+          <label for="inpPairTvCode" class="clean-sub-label">Ou digite o código de 4 caracteres da TV:</label>
+          <div class="join-inline-form">
+            <input
+              id="inpPairTvCode"
+              type="text"
+              maxlength="4"
+              placeholder="EX: K7M2"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              class="clean-input pair-tv-input"
+              required
+            />
+            <button type="submit" class="btn-secondary" style="width:auto;padding:10px 18px">Conectar</button>
+          </div>
+        </form>
         <p id="pairTvFeedback" class="feedback-msg hidden"></p>
-      </form>
+      </div>
     </div>
   </div>
 
@@ -976,7 +1010,9 @@
     </div>
     <button id="btnAudioToggle" type="button" class="audio-toggle" title="Som e música">🔊</button>
   </div>
+  <script src="vendor/qrcode.js"></script>
+  <script src="vendor/jsQR.js"></script>
   <script src="board-data.js?v=20261207e"></script>
-  <script src="app.js?v=20261207e"></script>
+  <script src="app.js?v=20261212a"></script>
 </body>
 </html>

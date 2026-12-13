@@ -8035,3 +8035,267 @@ body.hz-active .audio-panel {
   letter-spacing: 0.25em;
   text-transform: uppercase;
 }
+
+/* ==========================================================================
+   TELA DA TV: CRIAR SALA / CONECTAR + QR CODE NO LOBBY + SCANNER NO CELULAR
+   ========================================================================== */
+.tv-home-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 22px;
+  width: min(860px, 92vw);
+}
+
+.tv-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 34px 26px;
+  border-radius: 20px;
+  border: 2px solid rgba(56, 189, 248, 0.35);
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.tv-choice-btn.primary {
+  border-color: rgba(250, 204, 21, 0.65);
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.35), rgba(15, 23, 42, 0.95));
+}
+
+.tv-choice-btn span {
+  font-size: 32px;
+  font-weight: 800;
+}
+
+.tv-choice-btn small {
+  font-size: 17px;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+.tv-choice-btn:focus,
+.tv-choice-btn:hover {
+  outline: none;
+  border-color: #facc15;
+  box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.35);
+  transform: translateY(-2px);
+}
+
+.tv-connect-panel.hidden {
+  display: none;
+}
+
+.tv-connect-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 24px;
+  width: min(1040px, 94vw);
+  align-items: start;
+}
+
+.tv-local-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.tv-back-btn {
+  font-size: 20px;
+  padding: 10px 22px;
+  border-radius: 10px;
+  border: 2px solid #475569;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.tv-qr-box {
+  background: #ffffff;
+  padding: 10px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 196px;
+  height: 196px;
+}
+
+.tv-qr-box svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Overlay do Lobby na TV (QR Code só some quando o jogo começar) */
+.tv-lobby-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95000;
+  background: rgba(5, 8, 22, 0.92);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+}
+
+.tv-lobby-overlay.hidden {
+  display: none !important;
+}
+
+.tv-lobby-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  padding: 32px 36px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, rgba(15, 28, 48, 0.96), rgba(9, 16, 30, 0.98));
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 0 48px rgba(56, 189, 248, 0.25);
+  max-width: min(960px, 94vw);
+  color: #f8fafc;
+}
+
+.tv-lobby-qr-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.tv-lobby-qr-col .tv-qr-box {
+  width: 240px;
+  height: 240px;
+}
+
+.tv-lobby-room-code {
+  font-size: 20px;
+  color: #bae6fd;
+}
+
+.tv-lobby-room-code strong {
+  font-family: "Orbitron", sans-serif;
+  color: #facc15;
+  letter-spacing: 0.08em;
+}
+
+.tv-lobby-info-col {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+
+.tv-lobby-info-col h2 {
+  margin: 0;
+  font-size: 32px;
+}
+
+.tv-lobby-info-col p {
+  margin: 0;
+  font-size: 19px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.tv-lobby-url strong {
+  color: #facc15;
+}
+
+.tv-lobby-players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.tv-lobby-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font-size: 17px;
+}
+
+.tv-lobby-player.ready {
+  border-color: #4ade80;
+  background: rgba(22, 163, 74, 0.22);
+}
+
+.tv-lobby-hint {
+  font-size: 15px;
+  color: #94a3b8;
+}
+
+/* Modal Conectar TV no celular */
+.pair-tv-link-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  text-align: center;
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
+.pair-tv-link-box strong {
+  font-family: "Orbitron", sans-serif;
+  font-size: 1.05rem;
+  color: #facc15;
+}
+
+.pair-tv-link-box small {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  word-break: break-all;
+}
+
+.pair-tv-scan-btn {
+  width: 100%;
+  padding: 12px 16px;
+  font-size: 1rem;
+}
+
+.qr-scanner-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #020617;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.qr-scanner-wrap.hidden {
+  display: none;
+}
+
+.qr-scanner-video {
+  width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #000;
+}
+
+.pair-tv-manual-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

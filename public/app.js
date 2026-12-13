@@ -2024,6 +2024,7 @@
 
     renderLobbyView();
     renderGameView();
+    syncTvLobbyOverlay();
   }
 
   /* ==========================================================================
@@ -6814,6 +6815,50 @@
   let tvPickerTimer = null;
   let tvPairTimer = null;
   let activeTvPairCode = "";
+  let qrScanStream = null;
+  let qrScanRaf = null;
+
+  function renderQrInto(el, text, cellSize = 6) {
+    if (!el || typeof window.qrcode !== "function") return;
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(String(text));
+      qr.make();
+      el.innerHTML = qr.createSvgTag({ cellSize, margin: 2, scalable: true });
+    } catch {}
+  }
+
+  function syncTvLobbyOverlay() {
+    const overlay = document.getElementById("tvLobbyOverlay");
+    if (!overlay) return;
+    const shouldShow = Boolean(app.tvMode && app.room && app.room.status === "lobby");
+    overlay.classList.toggle("hidden", !shouldShow);
+    if (!shouldShow) return;
+
+    const codeEl = document.getElementById("tvLobbyRoomCode");
+    if (codeEl) codeEl.textContent = app.room.code;
+
+    const qrBox = document.getElementById("tvLobbyQrBox");
+    if (qrBox && qrBox.dataset.roomCode !== app.room.code) {
+      qrBox.dataset.roomCode = app.room.code;
+      renderQrInto(qrBox, `${location.origin}/?room=${app.room.code}`, 7);
+    }
+
+    const listEl = document.getElementById("tvLobbyPlayers");
+    if (listEl) {
+      const players = app.room.players || [];
+      if (!players.length) {
+        listEl.innerHTML = `<span class="tv-lobby-empty">Nenhum jogador conectado ainda...</span>`;
+      } else {
+        listEl.innerHTML = players
+          .map((p) => {
+            const st = p.ready ? "✅ Pronto" : p.hasChosenChar ? "🎭 Escolheu" : "⏳ Escolhendo";
+            return `<div class="tv-lobby-player ${p.ready ? "ready" : ""}"><span>${escapeHtml(p.name)}</span><small>${st}</small></div>`;
+          })
+          .join("");
+      }
+    }
+  }
 
   function stopTvPickerTimers() {
     if (tvPickerTimer) { clearInterval(tvPickerTimer); tvPickerTimer = null; }
@@ -6826,12 +6871,53 @@
     const picker = document.getElementById("tvPicker");
     if (picker) picker.remove();
     await connectToExistingRoom(code, "📺 TV", true);
-    if (app.spectator && app.room) setFullscreenBoardMode(true, true);
-    else showTvPicker();
+    if (app.spectator && app.room) {
+      setFullscreenBoardMode(true, true);
+      syncTvLobbyOverlay();
+    } else {
+      showTvPicker();
+    }
+  }
+
+  async function tvCreateRoom() {
+    stopTvPickerTimers();
+    activeTvPairCode = "";
+    try {
+      const data = await apiRequest("/api/rooms", {
+        method: "POST",
+        data: { nickname: "📺 TV", visibility: "open", asTv: true },
+        retries: 1,
+        timeoutMs: 10000,
+      });
+      const picker = document.getElementById("tvPicker");
+      if (picker) picker.remove();
+      app.roomCode = data.code;
+      app.token = data.token;
+      app.youId = null;
+      app.spectator = true;
+      setRoomIdentity(data.code, {
+        token: data.token,
+        playerId: null,
+        name: "📺 TV",
+        spectator: true,
+        roomName: data.room?.roomName || `Sala ${data.code}`,
+      });
+      updateUrlWithRoom(data.code);
+      applyServerPayload(data, true);
+      switchView("game");
+      setFullscreenBoardMode(true, true);
+      syncTvLobbyOverlay();
+      ensureRoomEventStream();
+    } catch (err) {
+      alert((err && err.message) || "Não foi possível criar a sala na TV.");
+      showTvPicker();
+    }
   }
 
   function showTvPicker() {
     document.body.classList.add("tv-mode");
+    const overlay = document.getElementById("tvLobbyOverlay");
+    if (overlay) overlay.classList.add("hidden");
     let el = document.getElementById("tvPicker");
     if (el) return;
     el = document.createElement("div");
@@ -6839,22 +6925,40 @@
     el.className = "tv-picker";
     el.innerHTML = `
       <h1>📺 Nexus · Tela da TV</h1>
-      <div class="tv-pair-box">
-        <span class="tv-pair-label">Código desta TV</span>
-        <strong id="tvPairCodeValue" class="tv-pair-code">····</strong>
-        <small>No celular (dentro da sala), toque em <b>📺 Conectar TV</b> e digite este código</small>
+      <div id="tvHomeChoices" class="tv-home-choices">
+        <button id="btnTvCreateRoom" type="button" class="tv-choice-btn primary">
+          <span>➕ Criar Nova Sala</span>
+          <small>Abre uma sala nova e mostra o QR Code para os celulares entrarem</small>
+        </button>
+        <button id="btnTvConnectRoom" type="button" class="tv-choice-btn">
+          <span>📡 Conectar a uma Sala</span>
+          <small>Salas locais do Wi-Fi ou escanear QR Code pelo celular</small>
+        </button>
       </div>
-      <div id="tvRoomList" class="tv-room-list">Procurando salas...</div>
-      <form id="tvCodeForm" class="tv-code-form">
-        <input id="tvCodeInput" placeholder="ou código da sala" autocomplete="off" />
-        <button type="submit">Assistir</button>
-      </form>`;
+
+      <div id="tvConnectPanel" class="tv-connect-panel hidden">
+        <div class="tv-connect-grid">
+          <div class="tv-pair-box">
+            <span class="tv-pair-label">Escaneie pelo celular (ícone 📺)</span>
+            <div id="tvPairQrBox" class="tv-qr-box"></div>
+            <strong id="tvPairCodeValue" class="tv-pair-code">····</strong>
+            <small>No celular, toque no ícone <b>📺</b> no topo e clique em <b>Ler QR Code</b></small>
+          </div>
+          <div class="tv-local-col">
+            <span class="tv-pair-label">Salas detectadas no seu Wi-Fi</span>
+            <div id="tvRoomList" class="tv-room-list">Procurando salas locais...</div>
+            <form id="tvCodeForm" class="tv-code-form">
+              <input id="tvCodeInput" placeholder="ou código da sala" autocomplete="off" />
+              <button type="submit">Assistir</button>
+            </form>
+            <button id="btnTvBackHome" type="button" class="tv-back-btn">← Voltar</button>
+          </div>
+        </div>
+      </div>`;
     document.body.appendChild(el);
-    el.querySelector("#tvCodeForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const code = parseRoomCodeFromInput(el.querySelector("#tvCodeInput").value);
-      if (code) tvJoin(code);
-    });
+
+    const homeBox = el.querySelector("#tvHomeChoices");
+    const connectPanel = el.querySelector("#tvConnectPanel");
 
     const requestNewPairCode = async () => {
       try {
@@ -6863,6 +6967,8 @@
           activeTvPairCode = res.pairCode;
           const codeEl = document.getElementById("tvPairCodeValue");
           if (codeEl) codeEl.textContent = activeTvPairCode;
+          const qrBox = document.getElementById("tvPairQrBox");
+          if (qrBox) renderQrInto(qrBox, `nexus-tv:${activeTvPairCode}`, 6);
         }
       } catch {}
     };
@@ -6882,49 +6988,172 @@
       }
     };
 
-    let autoDone = false;
     const refresh = async () => {
       try {
         const data = await apiRequest("/api/rooms", { retries: 0, timeoutMs: 5000 });
         const rooms = (data && data.rooms) || [];
         const box = document.getElementById("tvRoomList");
         if (!box) return;
-        if (!rooms.length) { box.textContent = "Nenhuma sala aberta no momento. Crie uma pelo celular."; return; }
+        if (!rooms.length) {
+          box.textContent = "Nenhuma sala aberta neste Wi-Fi. Use o QR Code ao lado.";
+          return;
+        }
         box.innerHTML = "";
         rooms.forEach((r) => {
           const b = document.createElement("button");
           b.type = "button";
           b.className = "tv-room-btn";
-          b.textContent = `${r.roomName || "Sala"} · ${r.code} · ${r.playerCount} jogador(es) · ${r.status === "started" ? "em jogo" : "lobby"}`;
+          b.textContent = `${r.roomName || "Sala"} · ${r.code} · ${r.playerCount} jogador(es)`;
           b.addEventListener("click", () => tvJoin(r.code));
           box.appendChild(b);
         });
-        const first = box.querySelector("button");
-        if (first && document.activeElement === document.body) first.focus();
-        if (rooms.length === 1 && !autoDone) { autoDone = true; tvJoin(rooms[0].code); }
       } catch {}
     };
 
-    requestNewPairCode();
-    refresh();
-    stopTvPickerTimers();
-    tvPickerTimer = setInterval(refresh, 3000);
-    tvPairTimer = setInterval(checkPairStatus, 2500);
+    el.querySelector("#btnTvCreateRoom").addEventListener("click", () => {
+      tvCreateRoom();
+    });
+
+    el.querySelector("#btnTvConnectRoom").addEventListener("click", () => {
+      homeBox.classList.add("hidden");
+      connectPanel.classList.remove("hidden");
+      requestNewPairCode();
+      refresh();
+      stopTvPickerTimers();
+      tvPickerTimer = setInterval(refresh, 3000);
+      tvPairTimer = setInterval(checkPairStatus, 2500);
+    });
+
+    el.querySelector("#btnTvBackHome").addEventListener("click", () => {
+      stopTvPickerTimers();
+      connectPanel.classList.add("hidden");
+      homeBox.classList.remove("hidden");
+    });
+
+    el.querySelector("#tvCodeForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const code = parseRoomCodeFromInput(el.querySelector("#tvCodeInput").value);
+      if (code) tvJoin(code);
+    });
+
+    const firstBtn = el.querySelector("#btnTvCreateRoom");
+    if (firstBtn) firstBtn.focus();
   }
 
-  /* ===== CONECTAR TV PELO CELULAR (modal de pareamento) ===== */
-  function openPairTvModal() {
+  /* ===== CONECTAR TV PELO CELULAR (modal com link, leitor QR e código manual) ===== */
+  function stopQrScanner() {
+    if (qrScanRaf) { cancelAnimationFrame(qrScanRaf); qrScanRaf = null; }
+    if (qrScanStream) {
+      qrScanStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+      qrScanStream = null;
+    }
+    const wrap = document.getElementById("qrScannerWrap");
+    if (wrap) wrap.classList.add("hidden");
+  }
+
+  async function handleScannedQrPayload(rawText) {
+    const text = String(rawText || "").trim();
+    const fb = document.getElementById("pairTvFeedback");
+    const showFb = (msg, ok = false) => {
+      if (!fb) return;
+      fb.textContent = msg;
+      fb.classList.remove("hidden");
+      fb.classList.toggle("success", ok);
+    };
+
+    // Caso 1: QR Code de pareamento da TV (nexus-tv:ABCD)
+    const tvMatch = /^nexus-tv:([A-Z0-9]{4})$/i.exec(text) || /^([A-Z0-9]{4})$/i.exec(text);
+    if (tvMatch) {
+      const pairCode = tvMatch[1].toUpperCase();
+      if (!app.roomCode || !app.token) {
+        showFb(`Código da TV ${pairCode} lido! Crie ou entre em uma sala primeiro para conectar esta TV.`);
+        return;
+      }
+      try {
+        await apiRequest(`/api/tv/pair/${encodeURIComponent(pairCode)}/claim`, {
+          method: "POST",
+          token: app.token,
+          data: { roomCode: app.roomCode },
+          retries: 0,
+          timeoutMs: 8000,
+        });
+        showFb("✅ TV conectada à sua sala! O tabuleiro vai abrir na TV em instantes.", true);
+        setTimeout(closePairTvModal, 1400);
+      } catch (err) {
+        showFb((err && err.message) || "Não foi possível conectar a TV.");
+      }
+      return;
+    }
+
+    // Caso 2: QR Code de uma sala já aberta na TV (URL ?room=CODIGO ou código 6-12 chars)
+    const roomCode = parseRoomCodeFromInput(text);
+    if (roomCode) {
+      closePairTvModal();
+      const nick = app.nickname || (els.inpNickname && els.inpNickname.value.trim()) || "Agente";
+      await connectToExistingRoom(roomCode, nick, false);
+      return;
+    }
+
+    showFb("QR Code não reconhecido. Aponte para o QR Code do Nexus na TV.");
+  }
+
+  async function startQrScanner() {
+    const wrap = document.getElementById("qrScannerWrap");
+    const video = document.getElementById("qrScannerVideo");
+    const canvas = document.getElementById("qrScannerCanvas");
+    const fb = document.getElementById("pairTvFeedback");
+    if (!wrap || !video || !canvas) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (fb) { fb.textContent = "Câmera indisponível neste navegador. Digite o código manualmente abaixo."; fb.classList.remove("hidden", "success"); }
+      return;
+    }
+    try {
+      stopQrScanner();
+      qrScanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      video.srcObject = qrScanStream;
+      await video.play();
+      wrap.classList.remove("hidden");
+      if (fb) fb.classList.add("hidden");
+
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const tick = () => {
+        if (!qrScanStream) return;
+        if (video.readyState === video.HAVE_ENOUGH_DATA && typeof window.jsQR === "function") {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const hit = window.jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" });
+          if (hit && hit.data) {
+            stopQrScanner();
+            handleScannedQrPayload(hit.data);
+            return;
+          }
+        }
+        qrScanRaf = requestAnimationFrame(tick);
+      };
+      qrScanRaf = requestAnimationFrame(tick);
+    } catch {
+      stopQrScanner();
+      if (fb) { fb.textContent = "Não foi possível abrir a câmera. Permita o acesso ou digite o código abaixo."; fb.classList.remove("hidden", "success"); }
+    }
+  }
+
+  function openPairTvModal(autoScan = false) {
     const modal = document.getElementById("pairTvModal");
     const inp = document.getElementById("inpPairTvCode");
     const fb = document.getElementById("pairTvFeedback");
+    const fullLbl = document.getElementById("pairTvFullUrlLabel");
     if (!modal) return;
     if (fb) { fb.textContent = ""; fb.classList.add("hidden"); fb.classList.remove("success"); }
     if (inp) inp.value = "";
+    if (fullLbl) fullLbl.textContent = `(${location.origin}/tv)`;
     modal.classList.remove("hidden");
-    setTimeout(() => { if (inp) inp.focus(); }, 60);
+    if (autoScan) startQrScanner();
   }
 
   function closePairTvModal() {
+    stopQrScanner();
     const modal = document.getElementById("pairTvModal");
     if (modal) modal.classList.add("hidden");
   }
@@ -6932,16 +7161,22 @@
   function bindPairTvModal() {
     const btnLobby = document.getElementById("btnPairTv");
     const btnHz = document.getElementById("hzBtnPairTv");
+    const btnEntryScan = document.getElementById("btnScanQrEntry");
     const btnClose = document.getElementById("btnClosePairTv");
     const backdrop = document.getElementById("pairTvBackdrop");
+    const btnScan = document.getElementById("btnStartQrScan");
+    const btnStopScan = document.getElementById("btnStopQrScan");
     const form = document.getElementById("pairTvForm");
     const inp = document.getElementById("inpPairTvCode");
     const fb = document.getElementById("pairTvFeedback");
 
-    if (btnLobby) btnLobby.addEventListener("click", openPairTvModal);
-    if (btnHz) btnHz.addEventListener("click", openPairTvModal);
+    if (btnLobby) btnLobby.addEventListener("click", () => openPairTvModal(false));
+    if (btnHz) btnHz.addEventListener("click", () => openPairTvModal(false));
+    if (btnEntryScan) btnEntryScan.addEventListener("click", () => openPairTvModal(true));
     if (btnClose) btnClose.addEventListener("click", closePairTvModal);
     if (backdrop) backdrop.addEventListener("click", closePairTvModal);
+    if (btnScan) btnScan.addEventListener("click", startQrScanner);
+    if (btnStopScan) btnStopScan.addEventListener("click", stopQrScanner);
 
     if (inp) {
       inp.addEventListener("input", () => {
@@ -6957,29 +7192,7 @@
           if (fb) { fb.textContent = "Digite os 4 caracteres exibidos na TV."; fb.classList.remove("hidden", "success"); }
           return;
         }
-        if (!app.roomCode || !app.token) {
-          if (fb) { fb.textContent = "Entre em uma sala antes de conectar a TV."; fb.classList.remove("hidden", "success"); }
-          return;
-        }
-        try {
-          await apiRequest(`/api/tv/pair/${encodeURIComponent(code)}/claim`, {
-            method: "POST",
-            body: { roomCode: app.roomCode },
-            retries: 0,
-            timeoutMs: 8000,
-          });
-          if (fb) {
-            fb.textContent = "✅ TV conectada! O tabuleiro vai abrir na TV em instantes.";
-            fb.classList.remove("hidden");
-            fb.classList.add("success");
-          }
-          setTimeout(closePairTvModal, 1400);
-        } catch (err) {
-          if (fb) {
-            fb.textContent = (err && err.message) || "Não foi possível conectar a TV.";
-            fb.classList.remove("hidden", "success");
-          }
-        }
+        await handleScannedQrPayload(`nexus-tv:${code}`);
       });
     }
   }
@@ -7022,7 +7235,7 @@
     init3dCubeElement(els.modalEventDie2, true);
     bindEvents();
 
-    if (location.pathname === "/tv") {
+    if (location.pathname.toLowerCase() === "/tv") {
       await initTvMode();
       return;
     }

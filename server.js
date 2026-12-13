@@ -632,10 +632,36 @@ function listAllRooms() {
   return Array.from(roomsCache.values()).filter((r) => r && !r.closed && !closedRoomsCache.has(r.code));
 }
 
-function listOpenRooms() {
+function getClientIp(req) {
+  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const raw = fwd || String(req.socket?.remoteAddress || "").trim();
+  if (!raw) return "";
+  if (raw === "::1") return "127.0.0.1";
+  return raw.startsWith("::ffff:") ? raw.slice(7) : raw;
+}
+
+function isPrivateIp(ip) {
+  if (!ip) return false;
+  if (ip === "127.0.0.1") return true;
+  if (ip.startsWith("10.") || ip.startsWith("192.168.")) return true;
+  const m = /^172\.(\d+)\./.exec(ip);
+  if (m) {
+    const second = Number(m[1]);
+    return second >= 16 && second <= 31;
+  }
+  return false;
+}
+
+function isSameLocalNetwork(ipA, ipB) {
+  if (!ipA || !ipB) return false;
+  if (ipA === ipB) return true;
+  return isPrivateIp(ipA) && isPrivateIp(ipB);
+}
+
+function listOpenRooms(requesterIp = "") {
   try {
     return listAllRooms()
-      .filter((room) => room.visibility === "open")
+      .filter((room) => room.visibility === "open" && isSameLocalNetwork(room.creatorIp, requesterIp))
       .map((room) => sanitizeRoomForPublic(room))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 30);
@@ -1144,16 +1170,26 @@ function addHistory(room, text, type = "info") {
   }
 }
 
-function createInitialRoom({ nickname, roomName, visibility, characterMode }) {
+function createInitialRoom({ nickname, roomName, visibility, characterMode, asTv = false, creatorIp = "" }) {
   let code = generateCode(12);
   while (loadRoom(code)) {
     code = generateCode(12);
   }
 
-  const playerId = "p_" + crypto.randomBytes(6).toString("hex");
+  const cleanNick = String(nickname || (asTv ? "📺 TV" : "Agente 1")).trim().slice(0, 24) || "Agente 1";
+  const cleanRoomName = String(roomName || (asTv ? `Sala na TV (${code.slice(0, 4)})` : `Mesa de ${cleanNick}`)).trim().slice(0, 60) || `Mesa de ${cleanNick}`;
+
   const token = generateToken();
-  const cleanNick = String(nickname || "Agente 1").trim().slice(0, 24) || "Agente 1";
-  const cleanRoomName = String(roomName || `Mesa de ${cleanNick}`).trim().slice(0, 60) || `Mesa de ${cleanNick}`;
+  const playerId = asTv ? null : "p_" + crypto.randomBytes(6).toString("hex");
+  const tvSpectator = asTv
+    ? {
+        id: "s_" + crypto.randomBytes(6).toString("hex"),
+        token,
+        name: cleanNick,
+        joinedAt: Date.now(),
+        lastSeen: Date.now(),
+      }
+    : null;
 
   const room = {
     code,
@@ -1163,23 +1199,27 @@ function createInitialRoom({ nickname, roomName, visibility, characterMode }) {
     status: "lobby", // 'lobby' ou 'started'
     revision: 1,
     hostId: playerId,
+    creatorIp: creatorIp || "",
     createdAt: Date.now(),
     updatedAt: Date.now(),
-    players: [
-      {
-        id: playerId,
-        token,
-        name: cleanNick,
-        charId: null, // Jogador escolhe no Lobby antes de entrar na mesa
-        ready: false,
-        position: 0,
-        offsetX: 0,
-        offsetY: 0,
-        isZombie: false,
-        pieces: 0,
-        lastSeen: Date.now(),
-      },
-    ],
+    spectators: tvSpectator ? [tvSpectator] : [],
+    players: playerId
+      ? [
+          {
+            id: playerId,
+            token,
+            name: cleanNick,
+            charId: null, // Jogador escolhe no Lobby antes de entrar na mesa
+            ready: false,
+            position: 0,
+            offsetX: 0,
+            offsetY: 0,
+            isZombie: false,
+            pieces: 0,
+            lastSeen: Date.now(),
+          },
+        ]
+      : [],
     table: {
       round: 1,
       activePlayerIndex: 0,
@@ -1220,7 +1260,7 @@ function createInitialRoom({ nickname, roomName, visibility, characterMode }) {
   };
 
   saveRoom(room);
-  return { room, player: room.players[0], token };
+  return { room, player: room.players[0] || null, spectator: tvSpectator, token };
 }
 
 // Dado do Cataclisma (Ira de Gaia): 1 Terremoto | 2-3 Vulcão | 4-5 Tsunami | 6 Tornado
@@ -2917,22 +2957,34 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/rooms" && req.method === "GET") {
-      return sendJson(res, 200, { rooms: listOpenRooms() });
+      return sendJson(res, 200, { rooms: listOpenRooms(getClientIp(req)) });
     }
 
     if (pathname === "/api/rooms" && req.method === "POST") {
       const body = await parseJsonBody(req);
-      const { room, player, token } = createInitialRoom({
+      const asTv = Boolean(body.asTv);
+      const created = createInitialRoom({
         nickname: body.nickname,
         roomName: body.roomName,
         visibility: body.visibility,
         characterMode: body.characterMode,
+        asTv,
+        creatorIp: getClientIp(req),
       });
+      if (asTv) {
+        return sendJson(res, 201, {
+          code: created.room.code,
+          token: created.token,
+          playerId: null,
+          spectatorId: created.spectator.id,
+          ...buildClientPayload(created.room, null, true),
+        });
+      }
       return sendJson(res, 201, {
-        code: room.code,
-        token,
-        playerId: player.id,
-        ...buildClientPayload(room, player),
+        code: created.room.code,
+        token: created.token,
+        playerId: created.player.id,
+        ...buildClientPayload(created.room, created.player),
       });
     }
 
@@ -3184,6 +3236,9 @@ const server = http.createServer(async (req, res) => {
         };
 
         room.players.push(newPlayer);
+        if (!room.hostId || !room.players.some((p) => p.id === room.hostId)) {
+          room.hostId = newPlayer.id;
+        }
         room.revision += 1;
         addHistory(
           room,
