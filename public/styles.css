@@ -8531,3 +8531,69 @@ body.hz-active .audio-panel {
   font-size: 18px;
   color: #cbd5e1;
 }
+
+/* Correção de responsividade da tela Conectar da TV (evita .tv-room-list invadir o QR Code) */
+.tv-picker {
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.tv-connect-panel {
+  width: min(1040px, 94vw);
+}
+
+.tv-connect-grid {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: stretch;
+}
+
+@media (max-width: 820px) {
+  .tv-connect-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tv-connect-grid .tv-pair-box,
+.tv-local-col {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.tv-connect-grid .tv-room-list {
+  width: 100%;
+  max-width: 100%;
+  max-height: 250px;
+  overflow-y: auto;
+  gap: 10px;
+}
+
+.tv-connect-grid .tv-room-btn {
+  width: 100%;
+  font-size: clamp(16px, 1.7vw, 22px);
+  padding: 14px 18px;
+  text-align: left;
+  word-break: break-word;
+}
+
+.tv-connect-grid .tv-code-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  justify-content: center;
+}
+
+.tv-connect-grid .tv-code-form input {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-size: 20px;
+  padding: 12px 14px;
+}
+
+.tv-connect-grid .tv-code-form button {
+  font-size: 20px;
+  padding: 12px 22px;
+}
