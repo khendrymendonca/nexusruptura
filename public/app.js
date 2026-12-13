@@ -745,7 +745,7 @@
       const inner = isSwordFace
         ? `<span class="gaia-ico">${DUEL_SWORDS_SVG}</span>`
         : buildDieFaceSvg(f.val, true);
-      return `<div class="cube-face ${f.cls} gaia-face duel-face" style="--gaia-tint:rgba(217, 119, 6, 0.36);--gaia-col:#fde047" title="Duelo Elísia (1D6)">${inner}</div>`;
+      return `<div class="cube-face ${f.cls} gaia-face duel-face" style="--gaia-tint:rgba(217, 119, 6, 0.36);--gaia-col:#fde047" title="Duelo Elísia (1 Dado)">${inner}</div>`;
     }).join("");
     cube.style.transform = "rotateX(-18deg) rotateY(28deg)";
 
@@ -1127,9 +1127,9 @@
         duelZone.classList.toggle("pending", Boolean(dActive && dActive.status === "rolling"));
         if (statusEl) {
           if (dActive && dActive.status === "rolling") {
-            statusEl.innerHTML = `<span class="cat-pending-tag">EM DUELO · 1D6</span>`;
+            statusEl.innerHTML = `<span class="cat-pending-tag">EM DUELO · 1 Dado</span>`;
           } else {
-            statusEl.textContent = "Desafiar agente (1D6)";
+            statusEl.textContent = "Desafiar agente (1 Dado)";
           }
         }
       }
@@ -1171,7 +1171,7 @@
       ${
         d.status === "done"
           ? `<p class="duel-outcome">${escapeHtml(d.outcome)}</p><button type="button" class="btn-primary" id="btnDuelClose">Fechar duelo</button>`
-          : `<p class="duel-hint">Ambos rolam 1d6. Maior vence (+2 casas). Empate ou derrota: o desafiante recua para a casa do desafiado.</p><button type="button" class="btn-ghost btn-xs" id="btnDuelCancel">Cancelar duelo</button>`
+          : `<p class="duel-hint">Ambos rolam 1 Dado. Maior vence (+2 casas). Empate ou derrota: o desafiante recua para a casa do desafiado.</p><button type="button" class="btn-ghost btn-xs" id="btnDuelCancel">Cancelar duelo</button>`
       }
     </div>`;
     ov.querySelectorAll(".duel-roll").forEach((b) =>
@@ -1491,13 +1491,13 @@
       const adrState = getLastSurvivorAdrenalineState();
       const adrActive = Boolean(adrState && adrState.survivor.id === me.id && adrState.zombieWithin5);
       if (me.isZombie && me.zombieReverse) {
-        diceBanner.textContent = "🔄 ZUMBI EM CAMINHO REVERSO: Role 2D6 e escolha Dado 1 ou Dado 2 para voltar (Fim → Início)!";
+        diceBanner.textContent = "🔄 ZUMBI EM CAMINHO REVERSO: Role 2 Dados e escolha Dado 1 ou Dado 2 para voltar (Fim → Início)!";
         diceBanner.className = "hz-dice-mode-banner zombie-reverse";
       } else if (me.isZombie) {
-        diceBanner.textContent = "🧟 MODO ZUMBI: Role 2D6 e escolha Dado 1 ou Dado 2 para usar!";
+        diceBanner.textContent = "🧟 MODO ZUMBI: Role 2 Dados e escolha Dado 1 ou Dado 2 para usar!";
         diceBanner.className = "hz-dice-mode-banner zombie";
       } else if (adrActive) {
-        diceBanner.textContent = "🔥 ADRENALINA ATIVA (Zumbi a ≤ 5 casas): Você pode rolar 2D6!";
+        diceBanner.textContent = "🔥 ADRENALINA ATIVA (Zumbi a ≤ 5 casas): Você pode rolar 2 Dados!";
         diceBanner.className = "hz-dice-mode-banner adrenaline";
       } else {
         diceBanner.className = "hz-dice-mode-banner hidden";
@@ -1514,12 +1514,15 @@
       if (myRoll) {
         diceDisp.textContent =
           myRoll.count === 2
-            ? (me && me.isZombie ? `🎲 ${myRoll.d1}  |  🎲 ${myRoll.d2}` : `🎲 ${myRoll.d1}  +  🎲 ${myRoll.d2}  =  ${myRoll.sum}`)
+            ? `🎲 ${myRoll.d1}  |  🎲 ${myRoll.d2}`
             : `🎲 ${myRoll.d1}`;
-        rollSub.textContent = me && me.isZombie ? "TOQUE PARA ROLAR 2D6 (ESCOLHA 1 DADO)" : "TOQUE PARA ROLAR NOVAMENTE";
+        rollSub.textContent =
+          myRoll.count === 2
+            ? "TOQUE PARA ROLAR 2 DADOS (ESCOLHA QUAL USAR)"
+            : "TOQUE PARA ROLAR NOVAMENTE";
       } else {
         diceDisp.textContent = "🎲 —";
-        rollSub.textContent = me && me.isZombie ? "TOQUE PARA ROLAR 2D6 (ZUMBI)" : "TOQUE AQUI PARA ROLAR";
+        rollSub.textContent = me && me.isZombie ? "TOQUE PARA ROLAR 2 DADOS (ZUMBI)" : "TOQUE AQUI PARA ROLAR";
       }
     }
 
@@ -1541,18 +1544,12 @@
         if (myRoll.count === 2) {
           const dest1 = Math.max(0, Math.min(80, curPos + sign * myRoll.d1));
           const dest2 = Math.max(0, Math.min(80, curPos + sign * myRoll.d2));
-          const destSum = Math.max(0, Math.min(80, curPos + sign * myRoll.sum));
           btns.push(
             `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.d1}">${verb} Dado 1 (${sign > 0 ? "+" : ""}${sign * myRoll.d1} → Casa ${dest1})</button>`
           );
           if (myRoll.d2 !== myRoll.d1) {
             btns.push(
               `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.d2}">${verb} Dado 2 (${sign > 0 ? "+" : ""}${sign * myRoll.d2} → Casa ${dest2})</button>`
-            );
-          }
-          if (!me.isZombie) {
-            btns.push(
-              `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.sum}">${verb} Soma (${sign > 0 ? "+" : ""}${sign * myRoll.sum} → Casa ${destSum})</button>`
             );
           }
         } else {
@@ -1723,7 +1720,7 @@
       const rupOff = rupturesDisabledByMeteor();
       evBtn.disabled = rupOff;
       evBtn.classList.toggle("rupture-btn-disabled", rupOff);
-      evBtn.title = rupOff ? "Pontos de Ruptura (?) desativados na Rodada 7+ do Ablon-13" : "Ativar Ponto de Ruptura (2D6)";
+      evBtn.title = rupOff ? "Pontos de Ruptura (?) desativados na Rodada 7+ do Ablon-13" : "Ativar Ponto de Ruptura (2 Dados)";
     }
 
     const duelBtn = document.getElementById("fsBtnDuel");
@@ -2681,10 +2678,10 @@
       els.btnRollEventTop.title = rupOff
         ? "Pontos de Ruptura (?) desativados na Rodada 7+ do Ablon-13"
         : rupAlert
-          ? `⚡ Ponto de Ruptura ativo na Casa ${t.activeRuptureAlert.tileId}! Clique para rolar os Eventos Nexus (2D6)`
-          : "Abrir e rolar Tabela de Eventos Nexus (2D6)";
+          ? `⚡ Ponto de Ruptura ativo na Casa ${t.activeRuptureAlert.tileId}! Clique para rolar os Eventos Nexus (2 Dados)`
+          : "Abrir e rolar Tabela de Eventos Nexus (2 Dados)";
       if (els.topEventStatusText) {
-        els.topEventStatusText.textContent = rupOff ? "OFF" : rupAlert ? "ROLAR!" : "2D6";
+        els.topEventStatusText.textContent = rupOff ? "OFF" : rupAlert ? "ROLAR!" : "2 Dados";
       }
     }
     const fsEvBtn = document.getElementById("fsBtnEvent");
@@ -2714,15 +2711,15 @@
     const rollerPrefix = t.lastDiceRollerName ? `${t.lastDiceRollerName} tirou: ` : "Resultado: ";
     if (els.diceSummaryText && els.diceSumValue) {
       if (t.diceCount === 1) {
-        els.diceSummaryText.textContent = "ÚLTIMA ROLAGEM (1D6)";
+        els.diceSummaryText.textContent = "ÚLTIMA ROLAGEM (1 Dado)";
         els.diceSumValue.textContent = `${rollerPrefix}🎲 ${d1}`;
       } else {
-        els.diceSummaryText.textContent = "ÚLTIMA ROLAGEM (2D6 · ESCOLHA UM)";
+        els.diceSummaryText.textContent = "ÚLTIMA ROLAGEM (2 Dados · ESCOLHA UM)";
         els.diceSumValue.textContent = `${rollerPrefix}🎲 ${d1} | ${d2}`;
       }
     }
 
-    // Exibe na mesa os resultados de TODOS os jogadores que rolaram dados (para eventos como "Todos rolam 1d6")
+    // Exibe na mesa os resultados de TODOS os jogadores que rolaram dados (para eventos como "Todos rolam 1 Dado")
     if (els.allPlayersRollsStrip) {
       const playersWithRoll = app.room.players.filter((p) => p.hasChosenChar && p.lastRoll);
       if (!playersWithRoll.length) {
@@ -4671,7 +4668,7 @@
   }
 
   /* ==========================================================================
-     12B. MODAL DE USO DE HABILIDADE E ROLETA/GRID DE PONTO DE RUPTURA (2D6)
+     12B. MODAL DE USO DE HABILIDADE E ROLETA/GRID DE PONTO DE RUPTURA (2 Dados)
      ========================================================================== */
   function openUseAbilityModal(playerObj) {
     if (!els.useAbilityModal || !playerObj || !app.room || !app.table) return;
@@ -5092,7 +5089,7 @@
     const cubeEl = ov.querySelector("#incursionStageCube");
 
     if (subEl) {
-      subEl.innerHTML = `<strong>${escapeHtml(fp.playerName)}</strong> chegou à Casa 79! Todos acompanham o destino no 1D6:<br/><span class="inc-rule-safe">1 a 3: Seguro (Nada acontece)</span> · <span class="inc-rule-danger">4 a 6: COLAPSO (-20 casas + Novo Universo)!</span>`;
+      subEl.innerHTML = `<strong>${escapeHtml(fp.playerName)}</strong> chegou à Casa 79! Todos acompanham o destino no 1 Dado:<br/><span class="inc-rule-safe">1 a 3: Seguro (Nada acontece)</span> · <span class="inc-rule-danger">4 a 6: COLAPSO (-20 casas + Novo Universo)!</span>`;
     }
 
     if (fp.status === "awaiting_roll") {
@@ -5101,7 +5098,7 @@
       }
       if (actionEl) {
         actionEl.innerHTML = canRoll
-          ? `<button type="button" id="btnRollFinalIncursion" class="btn-primary btn-lg incursion-roll-btn">🎲 Rolar Dado da Incursão Final (1D6)</button>`
+          ? `<button type="button" id="btnRollFinalIncursion" class="btn-primary btn-lg incursion-roll-btn">🎲 Rolar Dado da Incursão Final (1 Dado)</button>`
           : `<div class="incursion-live-watch">👀 Acompanhando <strong>${escapeHtml(fp.playerName)}</strong> rolar o dado decisivo ao vivo...</div>`;
         const btn = actionEl.querySelector("#btnRollFinalIncursion");
         if (btn) {
@@ -5119,7 +5116,7 @@
       app.lastFinalIncursionRollSeqSeen = fp.rolledSeq;
       app.incursionAnimating = true;
 
-      // Reserva o transitionSeq para encadear o Hexágono só DEPOIS que o dado 1D6 parar!
+      // Reserva o transitionSeq para encadear o Hexágono só DEPOIS que o dado 1 Dado parar!
       const uTrans = app.table?.lastUniverseTransition;
       if (fp.collapsed && uTrans && fp.transitionSeq === uTrans.seq) {
         app.lastUniverseTransitionSeqSeen = uTrans.seq;
@@ -5207,7 +5204,7 @@
       }
     }
 
-    // 2. Quando o jogador rola os dados 2D6 do Evento Nexus:
+    // 2. Quando o jogador rola os dados 2 Dados do Evento Nexus:
     if (evRes && evRes.seq && evRes.seq > app.lastAnimatedEventSeqSeen) {
       app.lastAnimatedEventSeqSeen = evRes.seq;
       const pendingTransition =
@@ -5582,7 +5579,7 @@
     const sourceUpper = String(trans.triggerSource || "RUPTURA DETECTADA").toUpperCase();
     if (els.hexRouletteKicker) {
       els.hexRouletteKicker.textContent = evRes
-        ? `⚡ RUPTURA DETECTADA! · 2D6 = ${evRes.d1} + ${evRes.d2} = ${evRes.sum}`
+        ? `⚡ RUPTURA DETECTADA! · 2 Dados = ${evRes.d1} + ${evRes.d2} = ${evRes.sum}`
         : `⚡ ${sourceUpper}`;
     }
     if (els.hexRouletteSub) {
@@ -5802,7 +5799,7 @@
       ? `⚡ Casa de Evento Nexus (Casa ${prompt.tileId}) · ${u.name}`
       : `⚡ Eventos Nexus (2 a 12) · ${u.name}`;
     els.ruptureModalSub.textContent = awaitingRoll
-      ? `${prompt.playerName} caiu em uma casa '?' — Role os 2 dados (2D6) para sortear o Evento Nexus!`
+      ? `${prompt.playerName} caiu em uma casa '?' — Role os 2 dados (2 Dados) para sortear o Evento Nexus!`
       : `Trocas de Universo na partida: ${t.universeChangesCount || 0}/2 · Todos veem o evento ativo abaixo`;
 
     if (t.eventDiceRotation && !isAnimating) {
@@ -5814,7 +5811,7 @@
     let controlsHtml = "";
     if (awaitingRoll) {
       if (canAct) {
-        controlsHtml += `<button id="btnModalRoll2d6" type="button" class="btn-primary">🎲 Rolar Dados (2D6)</button>`;
+        controlsHtml += `<button id="btnModalRoll2 Dados" type="button" class="btn-primary">🎲 Rolar Dados (2 Dados)</button>`;
         if (triggerPlayer && triggerPlayer.charId === "orion") {
           controlsHtml += `<button id="btnModalOrionIgnore" type="button" class="btn-secondary">🛡️ Ignorar Evento (Orion)</button>`;
         }
@@ -5822,19 +5819,19 @@
           controlsHtml += `<button id="btnModalParadoxPick" type="button" class="btn-secondary">✨ Escolher 3–11 (Paradox)</button>`;
         }
       } else if (triggerPlayer) {
-        controlsHtml = `<span class="clean-sub-label" style="color:#fde047">⏳ Aguardando <strong>${escapeHtml(triggerPlayer.name)}</strong> rolar os dados (2D6)${
+        controlsHtml = `<span class="clean-sub-label" style="color:#fde047">⏳ Aguardando <strong>${escapeHtml(triggerPlayer.name)}</strong> rolar os dados (2 Dados)${
           triggerPlayer.charId === "orion" ? " ou ignorar (Orion)" : ""
         }...</span>`;
       }
     } else {
-      controlsHtml += `<button id="btnModalRoll2d6" type="button" class="btn-secondary btn-sm">🎲 Rolar 2D6 Novamente</button>`;
+      controlsHtml += `<button id="btnModalRoll2 Dados" type="button" class="btn-secondary btn-sm">🎲 Rolar 2 Dados Novamente</button>`;
       if (triggerPlayer && triggerPlayer.charId === "paradox" && !triggerPlayer.abilityUsed && canAct) {
         controlsHtml += `<button id="btnModalParadoxPick" type="button" class="btn-secondary btn-sm">✨ Escolher 3–11 (Paradox)</button>`;
       }
     }
     els.ruptureRollControls.innerHTML = controlsHtml;
 
-    const rollBtn = document.getElementById("btnModalRoll2d6");
+    const rollBtn = document.getElementById("btnModalRoll2 Dados");
     if (rollBtn) rollBtn.addEventListener("click", () => sendCommand("table.rollEventDice", {}));
 
     const orionBtn = document.getElementById("btnModalOrionIgnore");

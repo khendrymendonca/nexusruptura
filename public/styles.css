@@ -8699,3 +8699,35 @@ body.hz-active .audio-panel {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Chips dos jogadores locais no Modo Horizon */
+.hz-local-agents {
+  padding: 2px 0;
+  align-items: center;
+}
+
+.local-chip {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--chip-col, #38bdf8) 55%, transparent);
+  background: rgba(15, 23, 42, 0.88);
+  color: #e2e8f0;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.local-chip.active {
+  background: color-mix(in srgb, var(--chip-col, #38bdf8) 28%, rgba(15, 23, 42, 0.96));
+  border-color: var(--chip-col, #38bdf8);
+  color: #ffffff;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--chip-col, #38bdf8) 45%, transparent);
+}
+
+.local-chip:active {
+  transform: scale(0.96);
+}

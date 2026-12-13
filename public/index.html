@@ -363,8 +363,8 @@
             <!-- Topo: Seletor 1D6 / 2D6 -->
             <div class="left-dice-top-row">
               <div class="dice-count-switch" role="group" aria-label="1 ou 2 dados">
-                <button id="btnSetDice1" type="button" class="dice-count-pill active">1D6</button>
-                <button id="btnSetDice2" type="button" class="dice-count-pill">2D6</button>
+                <button id="btnSetDice1" type="button" class="dice-count-pill active" title="Rolar 1 Dado">1 🎲</button>
+                <button id="btnSetDice2" type="button" class="dice-count-pill" title="Rolar 2 Dados">2 🎲</button>
                 <button id="btnToggleDiceCount" type="button" class="hidden">1D</button>
               </div>
               <div class="latest-roll-banner hidden">
@@ -393,23 +393,23 @@
 
             <!-- Rolagem de Evento Nexus (?) -->
             <div class="left-event-actions-row">
-              <button id="btnRollEventTop" type="button" class="btn-rupture-bottom left-rupture-btn" title="Abrir e rolar Tabela de Eventos Nexus (2D6)">
+              <button id="btnRollEventTop" type="button" class="btn-rupture-bottom left-rupture-btn" title="Abrir e rolar Tabela de Eventos Nexus (2 Dados)">
                 <div class="hidden">
                   <div id="cubeEventDie1" class="scene-3d"><div class="cube-3d"></div></div>
                   <div id="cubeEventDie2" class="scene-3d"><div class="cube-3d"></div></div>
                 </div>
                 <span>⚡ Evento (?)</span>
-                <small id="topEventStatusText">2D6</small>
+                <small id="topEventStatusText">2 Dados</small>
               </button>
             </div>
 
             <!-- DADO DE DUELO (exclusivo do universo Elísia — mesmo slot do dado da Gaia!) -->
-            <div id="duelZone" class="cataclysm-zone left-cataclysm-zone left-duel-zone hidden" role="button" tabindex="0" title="Clique para desafiar outro jogador para um duelo (1D6)">
+            <div id="duelZone" class="cataclysm-zone left-cataclysm-zone left-duel-zone hidden" role="button" tabindex="0" title="Clique para desafiar outro jogador para um duelo (1 Dado)">
               <div class="left-cataclysm-info">
                 <span class="cataclysm-label duel-zone-label">DUELO</span>
                 <small id="duelZoneStatus" class="cataclysm-status">Clique no dado p/ desafiar</small>
               </div>
-              <div id="duelDieClick" class="cataclysm-die-click duel-die-click" title="Clique para desafiar um jogador para um Duelo (1D6)">
+              <div id="duelDieClick" class="cataclysm-die-click duel-die-click" title="Clique para desafiar um jogador para um Duelo (1 Dado)">
                 <div id="cubeDuelDie" class="scene-3d scene-mockup-die gaia-die duel-3d-die"><div class="cube-3d"></div></div>
               </div>
             </div>
@@ -539,7 +539,7 @@
         <!-- 2. ALERTA DE PONTO DE RUPTURA (?) OU TRANSIÇÃO DE UNIVERSO PENDENTE -->
         <button id="hzRuptureCalloutBtn" type="button" class="hz-rupture-callout hidden">
           <span>⚡ PONTO DE RUPTURA ATIVO!</span>
-          <small>Toque para abrir e rolar o Evento Nexus (2D6)</small>
+          <small>Toque para abrir e rolar o Evento Nexus (2 Dados)</small>
         </button>
         <button id="hzUniverseTransitionCalloutBtn" type="button" class="hz-universe-callout hidden">
           <span>🌌 TRANSIÇÃO DE UNIVERSO PENDENTE!</span>
@@ -551,8 +551,8 @@
           <div class="hz-card-top">
             <span class="hz-section-title">🎲 ROLAGEM DE DADOS</span>
             <div class="dice-count-switch">
-              <button id="hzBtn1D" type="button" class="dice-count-pill active">1D6</button>
-              <button id="hzBtn2D" type="button" class="dice-count-pill">2D6</button>
+              <button id="hzBtn1D" type="button" class="dice-count-pill active" title="Rolar 1 Dado">1 🎲</button>
+              <button id="hzBtn2D" type="button" class="dice-count-pill" title="Rolar 2 Dados">2 🎲</button>
             </div>
           </div>
 
@@ -592,7 +592,7 @@
         <!-- 5. EVENTOS, AÇÕES DO UNIVERSO & PASSAR VEZ -->
         <div class="hz-actions-footer">
           <div class="hz-secondary-actions">
-            <button id="hzBtnEvent" type="button" class="btn-rupture-bottom hz-action-btn">⚡ Evento (?) 2D6</button>
+            <button id="hzBtnEvent" type="button" class="btn-rupture-bottom hz-action-btn">⚡ Evento (?) 2 Dados</button>
             <button id="hzBtnEventsTable" type="button" class="btn-ghost btn-sm hz-action-btn">🎲 Ver Tabela</button>
             <button id="hzBtnDuel" type="button" class="btn-duel hz-action-btn hidden">⚔️ Iniciar Duelo</button>
             <button id="hzBtnCataclysm" type="button" class="btn-secondary hz-action-btn hz-cataclysm-btn hidden">🌋 Rolar Cataclisma</button>
@@ -663,7 +663,7 @@
           </button>
           <span id="fsPlusOne" class="dice-plus-one fs-plus-one hidden" title="Ablon-13 (Rodada 3+): +1 casa opcional">+1</span>
           <div class="fs-quick-grid">
-            <button id="fsBtnEvent" type="button" class="fs-icon-btn fs-event-btn" title="Ativar Ponto de Ruptura (Evento 2D6)">⚡</button>
+            <button id="fsBtnEvent" type="button" class="fs-icon-btn fs-event-btn" title="Ativar Ponto de Ruptura (Evento 2 Dados)">⚡</button>
             <button id="fsBtnMyHeroQuick" type="button" class="fs-icon-btn fs-hero-quick-btn" title="Minhas Habilidades e Ficha">🃏</button>
             <button id="fsBtnDuel" type="button" class="fs-icon-btn fs-duel-btn hidden" title="Iniciar Duelo (Elísia)">⚔️</button>
             <button id="fsBtnCataclysm" type="button" class="fs-icon-btn fs-cataclysm-btn hidden" title="Rolar Dado do Cataclisma (Ira de Gaia)">🌪️</button>
@@ -796,7 +796,7 @@
         <div class="modal-header">
           <div>
             <strong id="ruptureModalTitle">⚡ Ponto de Ruptura Detectado!</strong>
-            <div id="ruptureModalSub" class="clean-sub-label">Role os 2 dados (2D6) para sortear o Evento Nexus</div>
+            <div id="ruptureModalSub" class="clean-sub-label">Role os 2 dados para sortear o Evento Nexus</div>
           </div>
           <button id="btnCloseRuptureModal" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
         </div>
@@ -959,7 +959,7 @@
       <div class="tv-mystery-icon">⚡</div>
       <h2>PONTO DE RUPTURA!</h2>
       <p id="tvRuptureMysteryText">Um agente caiu em um Ponto de Ruptura...</p>
-      <small>Aguardando rolagem do Evento Nexus (2D6) no celular...</small>
+      <small>Aguardando rolagem do Evento Nexus (2 Dados) no celular...</small>
     </div>
   </div>
 
