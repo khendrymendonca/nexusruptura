@@ -5286,9 +5286,11 @@
     }
   }
 
+  let tvChallengeAutoTimer = null;
   function renderEventRollChallenge(ch) {
     let ov = document.getElementById("eventRollChallengeOverlay");
-    if (!ch || !app.room) {
+    if (!ch || !app.room || (app.tvMode && ch.seq && app.dismissedChallengeSeq === ch.seq)) {
+      if (tvChallengeAutoTimer) { clearTimeout(tvChallengeAutoTimer); tvChallengeAutoTimer = null; }
       if (ov) ov.remove();
       return;
     }
@@ -5302,7 +5304,7 @@
       document.body.appendChild(ov);
     }
 
-    const rollBtnLabel = ch.diceCount === 2 ? "🎲 Role os dados" : "🎲 Role o dado";
+    const rollBtnLabel = ch.diceCount === 2 ? "🎲 Rolar 2 Dados (Evento)" : "🎲 Rolar Dado (Evento)";
     const initiator = app.room.players.find((p) => p.id === ch.initiatorId);
     const canPick = Boolean(ch.needsPick && (canControlPlayer(initiator) || app.isHost));
 
@@ -5360,6 +5362,12 @@
               tag = `<span class="ec-badge danger">VOLTE ${roll.sum}</span>`;
             } else if (ch.summaryRule === "double_val") {
               tag = `<span class="ec-badge good">AVANCE ${roll.sum * 2}</span>`;
+            } else if (ch.summaryRule === "extra_move") {
+              tag = `<span class="ec-badge good">AVANCE ${roll.sum}</span>`;
+            } else if (ch.summaryRule === "shared_winds" && roll.values.length >= 2) {
+              tag = `<span class="ec-badge good">DADOS: ${roll.values[0]} E ${roll.values[1]}</span>`;
+            } else if (ch.summaryRule === "balance" && roll.values.length >= 2) {
+              tag = `<span class="ec-badge">-${roll.values[0]} / +${roll.values[1]} OU VICE-VERSA</span>`;
             } else if (ch.summaryRule === "venus_awakening") {
               const vGain = roll.sum <= 3 ? 3 : roll.sum + 2;
               tag = `<span class="ec-badge good">+${vGain} CASAS P/ ${escapeHtml((ch.venusCasterName || "VENUS").toUpperCase())}</span>`;
@@ -5402,11 +5410,13 @@
         <div class="ec-players-grid">${cardsHtml}</div>
         <div class="ec-footer">
           ${
-            allDone || app.isHost || canControlPlayer(initiator)
+            !app.tvMode && (allDone || app.isHost || canControlPlayer(initiator))
               ? `<button type="button" class="btn-primary ec-close-btn" id="btnCloseEventChallenge">${
                   allDone ? "Concluir · Voltar ao Tabuleiro" : "Fechar Painel"
                 }</button>`
-              : ""
+              : app.tvMode && allDone
+                ? `<span class="ec-wait-lbl">Fechando na TV em 5s...</span>`
+                : ""
           }
         </div>
       `;
@@ -5441,6 +5451,20 @@
       closeBtn.addEventListener("click", () => {
         sendCommand("table.eventChallengeClose", {});
       });
+    }
+    if (app.tvMode && !ch.needsPick && Array.isArray(ch.targetIds) && ch.targetIds.length > 0 && ch.rolls && ch.targetIds.every((id) => Boolean(ch.rolls[id]))) {
+      if (!tvChallengeAutoTimer) {
+        const curSeq = ch.seq || 0;
+        tvChallengeAutoTimer = setTimeout(() => {
+          tvChallengeAutoTimer = null;
+          if (curSeq) app.dismissedChallengeSeq = curSeq;
+          const el = document.getElementById("eventRollChallengeOverlay");
+          if (el) el.remove();
+        }, 5000);
+      }
+    } else if (tvChallengeAutoTimer) {
+      clearTimeout(tvChallengeAutoTimer);
+      tvChallengeAutoTimer = null;
     }
   }
 

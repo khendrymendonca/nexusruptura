@@ -1371,6 +1371,75 @@ function getBearerToken(req) {
   return "";
 }
 
+const EVENT_ROLL_CHALLENGES = {
+  "o-alerta": {
+    3: { title: "Movimento Extra", effect: "Role 1 dado de evento e realize um movimento extra neste turno.", diceCount: 1, scope: "self", summaryRule: "extra_move" },
+    7: { title: "Teste de Risco", effect: "Todos rolam 1 dado. Quem tirar o menor número recua 1 casa (empates também recuam).", diceCount: 1, scope: "all", summaryRule: "lowest" },
+  },
+  "apocalipse-z": {
+    7: { title: "Teste de Sobrevivência", effect: "Todos os sobreviventes rolam 1 dado; quem tirar ímpar recua 1 casa.", diceCount: 1, scope: "survivors", summaryRule: "odd" },
+  },
+  "ablon-13": {
+    5: { title: "Turbulência", effect: "Role 1 dado. 1–3 = volte 1 casa, 4–6 = avance 1 casa.", diceCount: 1, scope: "self", summaryRule: "low_high" },
+    6: { title: "Impulso Extra", effect: "Role 1 dado de evento para se movimentar novamente.", diceCount: 1, scope: "self", summaryRule: "extra_move" },
+  },
+  "overdrive": {
+    4: { title: "Loop Positivo", effect: "Role 1 dado de evento e avance a quantidade de casas que tirar.", diceCount: 1, scope: "self", summaryRule: "extra_move" },
+    7: { title: "Bifurcação Binária", effect: "Role 1 dado. 1–3 = volte 1 casa, 4–6 = avance 1 casa.", diceCount: 1, scope: "self", summaryRule: "low_high" },
+    9: { title: "Busca de Código", effect: "Role 1 dado de evento: se tirar 6, avance para a peça mais próxima.", diceCount: 1, scope: "self", summaryRule: "six_bonus" },
+    10: { title: "Rollback Forçado", effect: "Role 1 dado de evento e volte a quantidade de casas que tirar.", diceCount: 1, scope: "self", summaryRule: "retreat_val" },
+  },
+  "elisia": {
+    4: { title: "Passo Dobrado", effect: "Role 1 dado de evento e avance o dobro do valor tirado.", diceCount: 1, scope: "self", summaryRule: "double_val" },
+    5: { title: "Ventos Compartilhados", effect: "Role 2 dados e avance um. O próximo jogador avança o outro.", diceCount: 2, scope: "self", summaryRule: "shared_winds" },
+    9: { title: "Disputa Direta", effect: "Escolha um jogador; vocês rolam 1 dado e quem tirar o menor número volta 3 casas.", diceCount: 1, scope: "pick", summaryRule: "lowest" },
+    11: { title: "Balança de Shar'eem", effect: "Role 2 dados; escolha um jogador para recuar e outro para avançar cada resultado.", diceCount: 2, scope: "self", summaryRule: "balance" },
+  },
+  "ira-de-gaia": {
+    7: { title: "Seleção Natural", effect: "Todos rolam 1 dado: quem tirar o menor número volta 3 casas e quem tirar o maior avança 2.", diceCount: 1, scope: "all", summaryRule: "lowest_highest" },
+  },
+};
+
+function buildEventRollChallenge(room, actor, universeId, sum) {
+  const byU = EVENT_ROLL_CHALLENGES[universeId];
+  const spec = byU && byU[sum];
+  if (!spec) return null;
+
+  const activePlayers = (room.players || []).filter((p) => Boolean(p.charId));
+  const list = activePlayers.length ? activePlayers : room.players || [];
+  let targetIds = [];
+  let needsPick = false;
+
+  if (spec.scope === "all") {
+    targetIds = list.map((p) => p.id);
+  } else if (spec.scope === "survivors") {
+    targetIds = list.filter((p) => !p.isZombie).map((p) => p.id);
+    if (!targetIds.length) return null;
+  } else if (spec.scope === "pick") {
+    const others = list.filter((p) => p.id !== actor.id);
+    if (!others.length) return null;
+    needsPick = true;
+    targetIds = [actor.id];
+  } else {
+    targetIds = [actor.id];
+  }
+
+  return {
+    kind: "event",
+    sum,
+    title: spec.title,
+    effect: spec.effect,
+    diceCount: spec.diceCount,
+    needsPick,
+    initiatorId: actor.id,
+    initiatorName: actor.name,
+    targetIds,
+    rolls: {},
+    summaryRule: spec.summaryRule,
+    seq: (room.table.lastEventRollSeq || 0),
+  };
+}
+
 function handleCommand(room, player, cmd) {
   const type = cmd.type;
   const t = room.table;
@@ -1890,6 +1959,7 @@ function handleCommand(room, player, cmd) {
         rolledById: player.id,
         tileId: t.pendingRupturePrompt?.tileId ?? player.position,
       };
+      t.eventRollChallenge = isRupture ? null : buildEventRollChallenge(room, player, eventUniverseId, sum);
       if (t.pendingRupturePrompt) {
         t.pendingRupturePrompt.status = "rolled";
         t.pendingRupturePrompt.sum = sum;
@@ -1935,6 +2005,7 @@ function handleCommand(room, player, cmd) {
         rolledByName: player.name,
         rolledById: player.id,
       };
+      t.eventRollChallenge = isRupture ? null : buildEventRollChallenge(room, player, eventUniverseId, sum);
       if (t.pendingRupturePrompt) {
         t.pendingRupturePrompt.status = "rolled";
         t.pendingRupturePrompt.sum = sum;
@@ -2101,6 +2172,7 @@ function handleCommand(room, player, cmd) {
             rolledByName: actor.name,
             rolledById: actor.id,
           };
+          t.eventRollChallenge = buildEventRollChallenge(room, actor, eventUniverseId, chosenSum);
           if (t.pendingRupturePrompt) {
             t.pendingRupturePrompt.status = "rolled";
             t.pendingRupturePrompt.sum = chosenSum;
