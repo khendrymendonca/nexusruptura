@@ -79,10 +79,10 @@
       if (raw.includes("room=")) {
         const u = new URL(raw, location.origin);
         const c = u.searchParams.get("room");
-        if (c) return c.toUpperCase().replace(/[^A-F0-9]/g, "");
+        if (c) return c.toUpperCase().replace(/[^A-Z0-9]/g, "");
       }
     } catch {}
-    return raw.toUpperCase().replace(/[^A-F0-9]/g, "");
+    return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
   }
 
   /* ==========================================================================
@@ -378,6 +378,31 @@
     els.btnAdminCloseAllRooms = document.getElementById("btnAdminCloseAllRooms");
     els.adminPanelFeedback = document.getElementById("adminPanelFeedback");
     els.adminRoomsList = document.getElementById("adminRoomsList");
+    els.adminLogsList = document.getElementById("adminLogsList");
+    els.btnAdminExportAllJson = document.getElementById("btnAdminExportAllJson");
+    els.btnAdminExportAllTxt = document.getElementById("btnAdminExportAllTxt");
+    els.matchFinishModal = document.getElementById("matchFinishModal");
+    els.matchFinishBadge = document.getElementById("matchFinishBadge");
+    els.matchFinishHeadline = document.getElementById("matchFinishHeadline");
+    els.matchFinishReason = document.getElementById("matchFinishReason");
+    els.matchFinishMeta = document.getElementById("matchFinishMeta");
+    els.matchFinishActions = document.getElementById("matchFinishActions");
+    els.btnMatchPlayAgain = document.getElementById("btnMatchPlayAgain");
+    els.btnMatchBackToLobby = document.getElementById("btnMatchBackToLobby");
+    els.matchRematchVoteBox = document.getElementById("matchRematchVoteBox");
+    els.matchVoteButtons = document.getElementById("matchVoteButtons");
+    els.btnVoteKeepChars = document.getElementById("btnVoteKeepChars");
+    els.btnVoteChangeChars = document.getElementById("btnVoteChangeChars");
+    els.matchVoteStatus = document.getElementById("matchVoteStatus");
+    els.matchVoteHostControls = document.getElementById("matchVoteHostControls");
+    els.btnHostFinishVote = document.getElementById("btnHostFinishVote");
+    els.matchPickRemainingBox = document.getElementById("matchPickRemainingBox");
+    els.matchPickRemainingInfo = document.getElementById("matchPickRemainingInfo");
+    els.matchRemainingCharsGrid = document.getElementById("matchRemainingCharsGrid");
+    els.matchPickRemainingStatus = document.getElementById("matchPickRemainingStatus");
+    els.matchPickHostControls = document.getElementById("matchPickHostControls");
+    els.btnHostStartAfterPick = document.getElementById("btnHostStartAfterPick");
+    els.matchFinishSpectatorNote = document.getElementById("matchFinishSpectatorNote");
   }
 
   function escapeHtml(str) {
@@ -904,7 +929,18 @@
     );
     const agentsText = agentList.length ? agentList.join(" · ") : app.nickname || "Agente";
 
-    if (els.missionIntroTitle) els.missionIntroTitle.textContent = `Missão: ${missionName}`;
+    const rawTeam = String(app.room.roomName || "").trim();
+    const teamLabel = rawTeam
+      ? /^equipe\b/i.test(rawTeam)
+        ? rawTeam
+        : `Equipe ${rawTeam}`
+      : "Equipe Nexus";
+
+    const missionFullText = `${teamLabel.toUpperCase()} — MODO DE TESTE ATIVADO!\nMISSÃO: ${missionName.toUpperCase()}!`;
+    if (els.missionIntroTitle) {
+      els.missionIntroTitle.textContent = "";
+      els.missionIntroTitle.classList.add("typewriter-mode", "typing");
+    }
     if (els.missionIntroAgents) {
       els.missionIntroAgents.textContent = `Ordem Sorteada: ${agentsText}`;
       els.missionIntroAgents.classList.toggle("hidden", orderedPlayers.some((p) => p.hasChosenChar));
@@ -957,13 +993,28 @@
           void els.missionStageBrief.offsetWidth;
           els.missionStageBrief.classList.add("visible");
         }
+        if (els.missionIntroTitle) {
+          let i = 0;
+          const stepMs = 30;
+          for (let idx = 0; idx <= missionFullText.length; idx++) {
+            app.missionIntroTimers.push(
+              setTimeout(() => {
+                if (!els.missionIntroTitle) return;
+                els.missionIntroTitle.textContent = missionFullText.slice(0, idx);
+                if (idx >= missionFullText.length) {
+                  els.missionIntroTitle.classList.remove("typing");
+                }
+              }, idx * stepMs)
+            );
+          }
+        }
       }, 2400),
       setTimeout(() => {
         if (els.missionIntroLuck) els.missionIntroLuck.classList.add("visible");
-      }, 4200),
+      }, 4800),
       setTimeout(() => {
         closeMissionIntro();
-      }, 7600)
+      }, 8200)
     );
   }
 
@@ -1113,8 +1164,6 @@
     if (els.stepNameForm) els.stepNameForm.classList.toggle("hidden", stepNumber !== 1);
     if (els.stepBriefingBox) els.stepBriefingBox.classList.toggle("hidden", stepNumber !== 2);
     if (els.stepActionBox) els.stepActionBox.classList.toggle("hidden", stepNumber !== 3);
-    const stepModeBox = document.getElementById("stepModeBox");
-    if (stepModeBox) stepModeBox.classList.toggle("hidden", stepNumber !== 4);
 
     const entryBox = els.entryView && els.entryView.querySelector(".cine-entry-box");
     if (entryBox) {
@@ -1132,6 +1181,45 @@
     } else if (stepNumber === 3) {
       if (els.lblPlayerGreeting) els.lblPlayerGreeting.textContent = app.nickname;
       renderSavedRoomsList();
+      refreshStreamingRooms();
+    }
+  }
+
+  async function refreshStreamingRooms() {
+    const box = document.getElementById("streamingRoomsList");
+    if (!box) return;
+    try {
+      const res = await apiRequest("/api/streams", { retries: 0, timeoutMs: 5000 });
+      const rooms = (res && res.rooms) || [];
+      if (!rooms.length) {
+        box.innerHTML = `<div class="stream-empty">Nenhuma partida ao vivo no momento.</div>`;
+        return;
+      }
+      box.innerHTML = rooms
+        .map((r) => {
+          const u = UNIVERSES.find((item) => item.id === r.activeUniverseId);
+          const uName = u ? u.name : r.activeUniverseId || "O Alerta";
+          const st = r.status === "started" ? `▶ Rodada ${r.round || 1}` : r.status === "finished" ? "🏁 Finalizada" : "⏳ Lobby";
+          return `
+            <button type="button" class="stream-room-item" data-stream-code="${escapeHtml(r.code)}">
+              <div class="stream-room-top">
+                <span class="stream-room-code">${escapeHtml(r.code)}</span>
+                <strong>${escapeHtml(r.roomName || `Sala ${r.code}`)}</strong>
+              </div>
+              <div class="stream-room-meta">${escapeHtml(st)} · ${escapeHtml(uName)} · ${r.playerCount || 0}/8</div>
+            </button>
+          `;
+        })
+        .join("");
+
+      box.querySelectorAll("[data-stream-code]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const code = btn.getAttribute("data-stream-code");
+          if (code) connectToExistingRoom(code, app.nickname || "Espectador", true);
+        });
+      });
+    } catch {
+      box.innerHTML = `<div class="stream-empty">Não foi possível carregar as salas.</div>`;
     }
   }
 
@@ -1478,7 +1566,7 @@
         <img src="${portraitSrc}" alt="${escapeHtml(ch.name)}" class="hz-char-portrait" />
         <div class="hz-char-info">
           <div class="hz-char-name">${escapeHtml(me.name)}</div>
-          <div class="hz-char-sub">Agente ${escapeHtml(ch.name)} · ${escapeHtml(ch.colorName)}</div>
+          <div class="hz-char-sub">Agente ${escapeHtml(ch.name)}</div>
           <div class="hz-char-badges">${badgesHtml}</div>
           <button type="button" id="hzBtnOpenMyCard" class="hz-open-card-btn">
             ⚡ Ver Carta &amp; Usar Habilidades
@@ -2182,6 +2270,10 @@
     if (app.room.status === "started" && app.view === "lobby" && me && me.hasChosenChar && !app.manualLobbyVisit) {
       switchView("game");
     }
+    if (!app.spectator && !app.tvMode && app.room.status === "lobby" && app.view === "game") {
+      app.manualLobbyVisit = false;
+      switchView("lobby");
+    }
 
     if (app.tvMode && app.room.status === "started" && app.missionIntroPlayedForRoom !== app.room.code) {
       app.missionIntroPlayedForRoom = app.room.code;
@@ -2190,6 +2282,7 @@
 
     renderLobbyView();
     renderGameView();
+    renderMatchFinishModal();
     syncTvLobbyOverlay();
   }
 
@@ -2233,7 +2326,7 @@
   function renderSavedRoomsList() {
     if (!els.savedRoomsList || !els.savedRoomsWrap) return;
     const all = Object.entries(readIdentities())
-      .filter(([code, id]) => /^[A-F0-9]{6,12}$/.test(code) && id && id.token)
+      .filter(([code, id]) => /^[A-Z0-9]{4,12}$/.test(code) && id && id.token)
       .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
 
     if (!all.length) {
@@ -2247,8 +2340,9 @@
     for (const [savedCode, identity] of all.slice(0, 4)) {
       const row = document.createElement("div");
       row.className = "saved-room-row";
+      const roomTitle = identity.roomName ? escapeHtml(identity.roomName) : `Sala ${savedCode}`;
       row.innerHTML = `
-        <span>Sala <strong>${savedCode}</strong> (${escapeHtml(identity.name || "Jogador")})${identity.spectator ? " 👁" : ""}</span>
+        <span><strong>${roomTitle}</strong> · <span class="saved-room-code">${savedCode}</span> (${escapeHtml(identity.name || "Jogador")})${identity.spectator ? " 👁" : ""}</span>
         <div style="display:flex;gap:6px;align-items:center">
           <button type="button" class="btn-ghost btn-xs btn-saved-enter">Entrar</button>
           <button type="button" class="btn-ghost btn-xs btn-saved-remove" title="Remover da lista">✕</button>
@@ -2269,9 +2363,11 @@
     try {
       setFeedback("Abrindo nova sala...", false);
       const nick = app.nickname || els.inpNickname.value.trim() || "Jogador";
+      const rawTeamName = (document.getElementById("inpTeamName")?.value || "").trim().slice(0, 32);
+      const roomName = rawTeamName || `Equipe ${nick}`;
       const result = await apiRequest("/api/rooms", {
         method: "POST",
-        data: { nickname: nick, roomName: `Sala de ${nick}`, visibility: "open" },
+        data: { nickname: nick, roomName, visibility: "open" },
       });
 
       app.roomCode = result.code;
@@ -2289,6 +2385,9 @@
       updateUrlWithRoom(result.code);
       applyServerPayload(result, true);
       switchView("lobby");
+      if (!app.tvMode && isMobileViewport()) {
+        openMobileModePrompt();
+      }
     } catch (err) {
       setFeedback(err.message || "Erro ao criar sala.", true);
     }
@@ -2326,9 +2425,9 @@
     };
   }
 
-  async function connectToExistingRoom(rawCode, nickname, asSpectator = false) {
+  async function connectToExistingRoom(rawCode, nickname, asSpectator = false, isAutoReconnect = false) {
     const code = parseRoomCodeFromInput(rawCode);
-    if (!code || code.length < 6) {
+    if (!code || code.length < 4) {
       setFeedback("Informe um código ou link de sala válido.", true);
       return;
     }
@@ -2369,10 +2468,15 @@
       updateUrlWithRoom(result.code);
       const me = result.room?.players?.find((p) => p.id === result.youId);
       // Se o convidado entrou numa partida já em andamento mas ainda não escolheu personagem, fica no Lobby até clicar em "Entrar na Partida"!
-      const shouldGoToGame = app.spectator ? true : result.room.status === "started" && me && me.hasChosenChar;
+      const shouldGoToGame = app.spectator
+        ? true
+        : (result.room.status === "started" || result.room.status === "finished") && me && me.hasChosenChar;
       app.manualLobbyVisit = !app.spectator && result.room.status === "started" && (!me || !me.hasChosenChar);
       applyServerPayload(result, true);
       switchView(shouldGoToGame ? "game" : "lobby");
+      if (!isAutoReconnect && !app.spectator && !app.tvMode && isMobileViewport()) {
+        openMobileModePrompt();
+      }
     } catch (err) {
       setFeedback(err.message || "Não foi possível entrar na sala.", true);
     }
@@ -2385,12 +2489,18 @@
     if (!app.room) return;
     if (els.lobbyInviteCode) els.lobbyInviteCode.textContent = app.room.code;
     if (els.lobbyPlayerCount) els.lobbyPlayerCount.textContent = String(app.room.players.length);
+    const btnCount = document.getElementById("lobbyPlayerCountBtn");
+    if (btnCount) btnCount.textContent = String(app.room.players.length);
+    if (els.btnLobbyCloseSession) els.btnLobbyCloseSession.classList.toggle("hidden", !app.isHost);
+    document.body.classList.toggle("mobile-horizon-lobby", Boolean(isMobileViewport() && app.horizonMode));
 
     const isStarted = app.room.status === "started";
     const isRandomChars = app.room.characterMode === "random";
 
     const me = app.room.players.find((p) => p.id === app.youId);
-    if (me && me.charId) {
+    if (me && me.wantsRandom) {
+      app.inspectedCharId = null;
+    } else if (me && me.charId) {
       app.inspectedCharId = me.charId;
     } else if (!app.inspectedCharId) {
       const firstFree = CHARACTERS.find((c) => !app.room.players.some((p) => p.charId === c.id)) || CHARACTERS[0];
@@ -2415,13 +2525,13 @@
     if (els.lobbyCharModeGuestBadge) {
       els.lobbyCharModeGuestBadge.classList.toggle("hidden", app.isHost && !isStarted);
       els.lobbyCharModeGuestBadge.textContent = isRandomChars
-        ? "🎲 Sem Escolha (Personagens Sorteados)"
-        : "🎭 Jogadores Escolhem Personagens";
+        ? "🎲 Aleatório"
+        : "🎭 Selecionar";
     }
     if (els.lobbyCharModeDesc) {
       els.lobbyCharModeDesc.textContent = isRandomChars
-        ? "Ninguém escolhe personagem · Agentes e ordem dos turnos serão sorteados ao iniciar!"
-        : "Cada jogador escolhe seu personagem · Ordem dos turnos sorteada ao iniciar a partida!";
+        ? "Personagens sorteados ao iniciar."
+        : "Cada jogador escolhe seu personagem.";
     }
 
     const hideCharPicker = isRandomChars && !isStarted;
@@ -2436,11 +2546,11 @@
     }
 
     const totalPlayers = app.room.players.length;
-    const readyCount = app.room.players.filter((p) => (isRandomChars || p.hasChosenChar) && p.ready).length;
+    const readyCount = app.room.players.filter((p) => (isRandomChars || p.hasChosenChar || p.wantsRandom) && p.ready).length;
     const everyoneReady = totalPlayers > 0 && readyCount === totalPlayers;
 
     const myControlled = app.room.players.filter((p) => canControlPlayer(p));
-    const myCanReady = myControlled.length > 0 && (isRandomChars || myControlled.every((p) => p.hasChosenChar));
+    const myCanReady = myControlled.length > 0 && (isRandomChars || myControlled.every((p) => p.hasChosenChar || p.wantsRandom));
     const myAllReady = myCanReady && myControlled.every((p) => p.ready);
 
     if (els.btnLobbyStartPlaytest) {
@@ -2476,9 +2586,7 @@
         if (els.btnLobbyStartSimulator) {
           els.btnLobbyStartSimulator.classList.remove("hidden");
           els.btnLobbyStartSimulator.disabled = !everyoneReady;
-          els.btnLobbyStartSimulator.textContent = everyoneReady
-            ? `🚀 Iniciar Partida (${readyCount}/${totalPlayers} Prontos!)`
-            : `🔒 Iniciar Partida (Prontos: ${readyCount}/${totalPlayers})`;
+          els.btnLobbyStartSimulator.textContent = everyoneReady ? "🚀 Iniciar" : "🔒 Iniciar";
         }
       } else {
         if (els.btnLobbyStartSimulator) els.btnLobbyStartSimulator.classList.add("hidden");
@@ -2526,37 +2634,36 @@
       }
       li.style.borderLeftColor = ch ? ch.color : isRandomChars ? "#38bdf8" : "#64748b";
 
-      const canShowReadyState = isRandomChars || Boolean(ch);
+      const canShowReadyState = isRandomChars || Boolean(ch) || Boolean(p.wantsRandom);
       const readyBadgeHtml = !isStarted
         ? p.ready && canShowReadyState
-          ? `<span class="lobby-ready-pill ready">✓ PRONTO</span>`
+          ? `<span class="lobby-ready-pill ready">✓</span>`
           : canShowReadyState
-            ? `<span class="lobby-ready-pill waiting">⏳ Não pronto</span>`
+            ? `<span class="lobby-ready-pill waiting">⏳</span>`
             : ""
         : "";
 
       li.innerHTML = `
         <div class="lobby-player-left">
-          <span class="lobby-turn-order-badge" title="${isStarted ? "Ordem de Turno Sorteada" : "Ordem será sorteada ao iniciar"}">${isStarted ? `${idx + 1}º` : "🎲"}</span>
+          <span class="lobby-turn-order-badge" title="${isStarted ? "Ordem" : "Aguardando"}">${isStarted ? `${idx + 1}º` : "🎲"}</span>
           ${
             ch
               ? `<img src="${ch.art || ch.avatar}" alt="${ch.name}" class="lobby-player-avatar" style="border-color:${ch.color}" />`
-              : `<div class="lobby-player-avatar" style="display:flex;align-items:center;justify-content:center;background:#1e293b;border-color:${isRandomChars ? "#38bdf8" : "#64748b"};font-weight:700;color:#94a3b8">${isRandomChars ? "🎲" : "?"}</div>`
+              : `<div class="lobby-player-avatar" style="display:flex;align-items:center;justify-content:center;background:#1e293b;border-color:${isRandomChars || p.wantsRandom ? "#38bdf8" : "#64748b"};font-weight:700;color:#94a3b8">${isRandomChars || p.wantsRandom ? "🎲" : "?"}</div>`
           }
           <div class="lobby-player-meta">
             <div class="lobby-player-name-row">
               <strong class="lobby-player-name-txt">${escapeHtml(p.name)}</strong>
-              ${p.isHost ? `<span class="host-badge-pill" title="Anfitrião da Sala">👑 Host</span>` : ""}
               ${isMe ? `<span class="you-badge-pill">Você</span>` : ""}
               ${readyBadgeHtml}
             </div>
             <div style="font-size:0.82rem;color:var(--text-muted)">
               ${
                 ch
-                  ? `<strong style="color:${ch.color}">${ch.name}</strong> · ${ch.colorName}`
-                  : isRandomChars
-                    ? `<span style="color:#38bdf8">🎲 Personagem sorteado ao iniciar</span>`
-                    : `<span style="color:#facc15">Escolhendo personagem...</span>`
+                  ? `<strong style="color:${ch.color}">${ch.name}</strong>`
+                  : isRandomChars || p.wantsRandom
+                    ? `<span style="color:#38bdf8">🎲 Na Sorte (ao iniciar)</span>`
+                    : `<span style="color:#facc15">Escolhendo...</span>`
               }
             </div>
           </div>
@@ -2581,6 +2688,17 @@
       }
       els.lobbyPlayersList.appendChild(li);
     });
+
+    const mobCode = document.getElementById("mobDrawerCodeLbl");
+    if (mobCode) mobCode.textContent = app.room.code;
+    const mobCnt = document.getElementById("mobDrawerPlayerCount");
+    if (mobCnt) mobCnt.textContent = String(app.room.players.length);
+    const mobClose = document.getElementById("btnMobCloseSession");
+    if (mobClose) mobClose.classList.toggle("hidden", !app.isHost);
+    const mobList = document.getElementById("mobileDrawerPlayersList");
+    if (mobList && els.lobbyPlayersList) {
+      mobList.innerHTML = els.lobbyPlayersList.innerHTML;
+    }
   }
 
   function lobbyTargetPlayer() {
@@ -2611,15 +2729,21 @@
       const isMine = Boolean(me && me.charId === ch.id);
       const isTakenByOther = Boolean(owner && !isMine);
 
-      const card = document.createElement("div");
-      card.className = `lobby-char-row ${isMine ? "selected-by-me" : ""} ${isTakenByOther ? "taken-by-other" : ""}`;
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = `char-icon-tile char-flip-card ${isMine ? "selected-by-me" : ""} ${isTakenByOther ? "taken-by-other" : ""} ${app.inspectedCharId === ch.id ? "inspected" : ""}`;
       card.style.setProperty("--row-col", ch.color);
       card.innerHTML = `
-        <span class="row-dot" style="background:${ch.color}"></span>
-        <strong style="color:${ch.color}">${ch.name}</strong>
-        <small style="color:${isMine ? "#facc15" : isTakenByOther ? "#f87171" : "#4ade80"}">
-          ${isMine ? "Selecionado" : isTakenByOther ? `Em uso (${escapeHtml(owner.name)})` : "Livre"}
-        </small>
+        <div class="char-card-flip-inner">
+          <div class="char-card-face char-card-front">
+            <img src="${ch.avatar || ch.art}" alt="${ch.name}" class="char-tile-avatar" />
+            <strong class="char-tile-name" style="color:${ch.color}">${ch.name}</strong>
+          </div>
+          <div class="char-card-face char-card-back">
+            <img src="assets/logo.png" alt="Nexus" class="char-back-logo" />
+            <span class="char-back-owner">${isTakenByOther ? escapeHtml(owner.name) : ""}</span>
+          </div>
+        </div>
       `;
 
       card.addEventListener("click", () => {
@@ -2631,10 +2755,68 @@
 
       els.lobbyCharactersGrid.appendChild(card);
     }
+
+    const freeCount = CHARACTERS.filter((c) => !app.room.players.some((p) => p.charId === c.id)).length;
+    if (freeCount > 0) {
+      const isMyRandom = Boolean(me && me.wantsRandom);
+      const randCard = document.createElement("button");
+      randCard.type = "button";
+      randCard.className = `char-icon-tile char-tile-random ${isMyRandom ? "selected-by-me" : ""}`;
+      randCard.innerHTML = `
+        <div class="char-tile-random-ico">🎲</div>
+        <strong class="char-tile-name" style="color:#38bdf8">Na Sorte</strong>
+      `;
+      randCard.addEventListener("click", () => {
+        app.inspectedCharId = null;
+        sendCommand("lobby.selectCharacter", { random: true, playerId: me ? me.id : undefined });
+      });
+      els.lobbyCharactersGrid.appendChild(randCard);
+    }
+  }
+
+  function formatAbilityWithTooltips(text) {
+    let html = escapeHtml(text || "");
+    const terms = [
+      { re: /\b(Eventos?\s+Nexus)\b/gi, tip: "Casas marcadas com ? no tabuleiro: ao parar nelas, role 2 dados para ativar um efeito ou trocar de Universo." },
+      { re: /\b(Pontos?\s+de\s+Ruptura)\b/gi, tip: "Casas especiais (?) que disparam Eventos Nexus e podem causar uma troca de Universo." },
+      { re: /\b(Despertar\s+Nexus)\b/gi, tip: "Poder especial do agente, ativado automaticamente quando a partida sai de O Alerta." },
+      { re: /\b(Zumbis?)\b/gi, tip: "No universo A Praga, jogadores infectados caçam sobreviventes para transformá-los." },
+      { re: /\b(líder)\b/gi, tip: "O jogador que está na casa mais avançada da trilha." },
+    ];
+    for (const t of terms) {
+      html = html.replace(t.re, (m) => `<span class="nexus-term-tip" tabindex="0" data-tip="${escapeHtml(t.tip)}">${m}</span>`);
+    }
+    return html;
+  }
+
+  function formatUsageWithTooltip(usage) {
+    const u = String(usage || "Constante");
+    const tipMap = {
+      "Constante": "Efeito passivo ativo continuamente durante a partida ou universo.",
+      "Único (Partida)": "Pode ser usado apenas 1 vez em toda a partida.",
+      "Único (Universo)": "Renova sempre que a partida muda para um novo Universo.",
+    };
+    const tip = tipMap[u] || "Frequência de uso desta habilidade.";
+    return `<span class="usage-badge nexus-term-tip" tabindex="0" data-tip="${escapeHtml(tip)}">${escapeHtml(u)}</span>`;
   }
 
   function renderLobbyCharacterDetail(charId) {
     if (!els.lobbyCharDetail) return;
+    const me = lobbyTargetPlayer();
+    if (!charId && me && me.wantsRandom) {
+      els.lobbyCharDetail.innerHTML = `
+        <div class="char-detail-texts" style="padding:12px 4px">
+          <div class="char-detail-title">
+            <span style="color:#38bdf8">Na Sorte · Agente Confidencial</span>
+          </div>
+          <div class="char-ability-line" style="border-left-color:#38bdf8">
+            <strong>Sorteio Exclusivo</strong>
+            <div style="margin-top:4px">Seu agente permanece oculto no Lobby e será sorteado automaticamente entre os personagens disponíveis assim que a partida iniciar.</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
     const ch = CHARACTERS.find((c) => c.id === charId) || CHARACTERS[0];
     if (!ch) return;
 
@@ -2643,17 +2825,16 @@
       <div class="char-detail-texts">
         <div class="char-detail-title">
           <span style="color:${ch.color}">${ch.name}</span>
-          <span style="font-size:0.82rem;color:var(--text-muted);font-weight:500">· Cor ${ch.colorName}</span>
         </div>
         <div class="char-ability-line" style="border-left-color:${ch.color}">
           <strong>Habilidade</strong>
-          <span class="usage-badge">${escapeHtml(ch.abilityUsage || "Constante")}</span>
-          <div style="margin-top:3px">${escapeHtml(ch.ability)}</div>
+          ${formatUsageWithTooltip(ch.abilityUsage || "Constante")}
+          <div style="margin-top:3px">${formatAbilityWithTooltips(ch.ability)}</div>
         </div>
         <div class="char-ability-line awakening">
-          <strong style="color:var(--gold)">⚡ Despertar Nexus</strong>
-          <span class="usage-badge">${escapeHtml(ch.awakeningUsage || "Constante")}</span>
-          <div style="margin-top:3px">${escapeHtml(ch.awakening)}</div>
+          <strong style="color:var(--gold)">⚡ <span class="nexus-term-tip" tabindex="0" data-tip="Poder especial liberado quando a partida sai do universo inicial (O Alerta).">Despertar Nexus</span></strong>
+          ${formatUsageWithTooltip(ch.awakeningUsage || "Constante")}
+          <div style="margin-top:3px">${formatAbilityWithTooltips(ch.awakening)}</div>
         </div>
       </div>
     `;
@@ -4522,13 +4703,13 @@
     els.cardPreviewImg.src = ch.art || ch.avatar;
     els.cardPreviewImg.style.borderColor = ch.color;
     if (els.cardPreviewAbilityUsage) {
-      els.cardPreviewAbilityUsage.textContent = ch.abilityUsage || "Constante";
+      els.cardPreviewAbilityUsage.innerHTML = formatUsageWithTooltip(ch.abilityUsage || "Constante");
     }
-    els.cardPreviewAbilityText.textContent = ch.ability || "";
+    els.cardPreviewAbilityText.innerHTML = formatAbilityWithTooltips(ch.ability || "");
     if (els.cardPreviewAwakeningUsage) {
-      els.cardPreviewAwakeningUsage.textContent = ch.awakeningUsage || "Constante";
+      els.cardPreviewAwakeningUsage.innerHTML = formatUsageWithTooltip(ch.awakeningUsage || "Constante");
     }
-    els.cardPreviewAwakeningText.textContent = ch.awakening || "";
+    els.cardPreviewAwakeningText.innerHTML = formatAbilityWithTooltips(ch.awakening || "");
     els.cardPreviewModal.classList.remove("hidden");
   }
 
@@ -4585,7 +4766,7 @@
                    </button>`
             }
           </div>
-          <p class="sheet-ability-desc">${escapeHtml(ch.ability)}</p>
+          <p class="sheet-ability-desc">${formatAbilityWithTooltips(ch.ability)}</p>
         </div>
 
         <div class="sheet-ability-item awakening">
@@ -4601,7 +4782,7 @@
                      </button>`
             }
           </div>
-          <p class="sheet-ability-desc">${escapeHtml(ch.awakening)}</p>
+          <p class="sheet-ability-desc">${formatAbilityWithTooltips(ch.awakening)}</p>
         </div>
 
         ${
@@ -4875,18 +5056,18 @@
       <div class="ability-box">
         <div class="ability-box-head">
           <span class="ability-title">Habilidade Comum</span>
-          <span class="usage-pill">${/constante/i.test(ch.abilityUsage) ? "∞ Constante" : escapeHtml(ch.abilityUsage)}</span>
+          ${formatUsageWithTooltip(ch.abilityUsage || "Constante")}
         </div>
-        <p>${escapeHtml(ch.ability)}</p>
+        <p>${formatAbilityWithTooltips(ch.ability)}</p>
         ${commonActionHtml}
       </div>
 
       <div class="ability-box awakening">
         <div class="ability-box-head">
-          <span class="ability-title">⚡ Despertar Nexus ${effectiveAwkId !== ch.id ? `(Copiado: ${escapeHtml(effectiveAwkChar.name)})` : ""}</span>
-          <span class="usage-pill">${/constante/i.test(effectiveAwkChar.awakeningUsage) ? "∞ Constante" : escapeHtml(effectiveAwkChar.awakeningUsage)}</span>
+          <span class="ability-title">⚡ <span class="nexus-term-tip" tabindex="0" data-tip="Poder especial liberado quando a partida sai do universo inicial (O Alerta).">Despertar Nexus</span> ${effectiveAwkId !== ch.id ? `(Copiado: ${escapeHtml(effectiveAwkChar.name)})` : ""}</span>
+          ${formatUsageWithTooltip(effectiveAwkChar.awakeningUsage || "Constante")}
         </div>
-        <p>${escapeHtml(effectiveAwkChar.awakening)}</p>
+        <p>${formatAbilityWithTooltips(effectiveAwkChar.awakening)}</p>
         ${awakeningActionHtml}
       </div>
 
@@ -6057,6 +6238,10 @@
       els.adminRoomsCount.textContent =
         list.length === 1 ? "1 sala aberta" : `${list.length} salas abertas`;
     }
+    const btnAdminDeleteAllLogs = document.getElementById("btnAdminDeleteAllLogs");
+    if (btnAdminDeleteAllLogs) {
+      btnAdminDeleteAllLogs.addEventListener("click", () => adminDeleteLog("", true));
+    }
     if (els.btnAdminCloseAllRooms) {
       els.btnAdminCloseAllRooms.disabled = list.length === 0;
     }
@@ -6069,8 +6254,14 @@
       .map((r) => {
         const u = UNIVERSES.find((item) => item.id === r.activeUniverseId);
         const uName = u ? u.name : r.activeUniverseId || "O Alerta";
-        const statusLabel = r.status === "started" ? `Em jogo · Rodada ${r.round || 1}` : "Lobby";
+        const statusLabel =
+          r.status === "finished"
+            ? `🏁 Finalizada${r.matchResult?.winnerNames?.length ? ` (${r.matchResult.winnerNames.join(", ")})` : ""}`
+            : r.status === "started"
+              ? `Em jogo · Rodada ${r.round || 1}`
+              : "Lobby";
         const names = (r.players || []).map((p) => p.name).join(", ") || "Sem jogadores";
+        const specTxt = r.spectatorCount ? ` · 👁 ${r.spectatorCount}` : "";
         return `
           <div class="admin-room-card">
             <div class="admin-room-info">
@@ -6078,15 +6269,39 @@
                 <span class="admin-room-code">${escapeHtml(r.code)}</span>
                 <strong>${escapeHtml(r.roomName || `Sala ${r.code}`)}</strong>
               </div>
-              <div class="admin-room-meta">${statusLabel} · ${escapeHtml(uName)} · ${r.playerCount || 0} jogador(es): ${escapeHtml(names)}</div>
+              <div class="admin-room-meta">${escapeHtml(statusLabel)} · ${escapeHtml(uName)} · ${r.playerCount || 0} jogador(es)${specTxt}: ${escapeHtml(names)}</div>
             </div>
-            <button type="button" class="btn-ghost btn-xs btn-danger-outline" data-admin-close-code="${escapeHtml(r.code)}">
-              ✕ Fechar
-            </button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+              <button type="button" class="btn-secondary btn-xs" data-admin-spectate-code="${escapeHtml(r.code)}" title="Assistir esta partida como espectador">
+                👁 Assistir
+              </button>
+              <button type="button" class="btn-ghost btn-xs" data-admin-log-code="${escapeHtml(r.code)}" title="Exportar log desta sala (JSON)">
+                📥 Log
+              </button>
+              <button type="button" class="btn-ghost btn-xs btn-danger-outline" data-admin-close-code="${escapeHtml(r.code)}">
+                ✕ Fechar
+              </button>
+            </div>
           </div>
         `;
       })
       .join("");
+
+    els.adminRoomsList.querySelectorAll("[data-admin-spectate-code]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const code = btn.getAttribute("data-admin-spectate-code");
+        if (!code) return;
+        closeAdminRoomsModal();
+        connectToExistingRoom(code, app.nickname || "Espectador", true);
+      });
+    });
+
+    els.adminRoomsList.querySelectorAll("[data-admin-log-code]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const code = btn.getAttribute("data-admin-log-code");
+        if (code) exportAdminLogs(code, "json");
+      });
+    });
 
     els.adminRoomsList.querySelectorAll("[data-admin-close-code]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -6094,6 +6309,253 @@
         if (code) adminCloseRoom(code);
       });
     });
+  }
+
+  function renderAdminLogsList(logs) {
+    if (!els.adminLogsList) return;
+    const list = Array.isArray(logs) ? logs : [];
+    if (!list.length) {
+      els.adminLogsList.innerHTML = `<div class="admin-empty-rooms">Nenhum log de partida gravado ainda.</div>`;
+      return;
+    }
+    els.adminLogsList.innerHTML = list
+      .map((l) => {
+        const dt = l.lastTs ? new Date(l.lastTs).toLocaleString("pt-BR") : "-";
+        const statusTxt = l.status === "finished" ? "🏁 Finalizada" : l.status === "started" ? "▶ Em jogo" : l.isActiveRoom ? "Lobby" : "Encerrada";
+        const uTxt = (l.universes || []).join(", ") || "o-alerta";
+        return `
+          <div class="admin-room-card">
+            <div class="admin-room-info">
+              <div class="admin-room-title">
+                <span class="admin-room-code">${escapeHtml(l.code)}</span>
+                <strong>${escapeHtml(l.roomName || `Sala ${l.code}`)}</strong>
+              </div>
+              <div class="admin-room-meta">${escapeHtml(statusTxt)} · ${l.entryCount || 0} eventos · Universos: ${escapeHtml(uTxt)} · Último: ${escapeHtml(dt)}</div>
+            </div>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="btn-ghost btn-xs" data-log-export-json="${escapeHtml(l.code)}">📥 JSON</button>
+              <button type="button" class="btn-ghost btn-xs" data-log-export-txt="${escapeHtml(l.code)}">📄 TXT</button>
+              <button type="button" class="btn-ghost btn-xs btn-danger-outline" data-log-delete-code="${escapeHtml(l.code)}" title="Excluir este log">🗑️</button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    els.adminLogsList.querySelectorAll("[data-log-export-json]").forEach((btn) => {
+      btn.addEventListener("click", () => exportAdminLogs(btn.getAttribute("data-log-export-json"), "json"));
+    });
+    els.adminLogsList.querySelectorAll("[data-log-export-txt]").forEach((btn) => {
+      btn.addEventListener("click", () => exportAdminLogs(btn.getAttribute("data-log-export-txt"), "txt"));
+    });
+    els.adminLogsList.querySelectorAll("[data-log-delete-code]").forEach((btn) => {
+      btn.addEventListener("click", () => adminDeleteLog(btn.getAttribute("data-log-delete-code"), false));
+    });
+  }
+
+  async function adminDeleteLog(code = "", deleteAll = false) {
+    if (!app.adminPassword) return;
+    const msg = deleteAll
+      ? "Excluir PERMANENTEMENTE todos os logs de partidas gravados?"
+      : `Excluir o log da sala ${code}?`;
+    if (!confirm(msg)) return;
+    try {
+      const res = await apiRequest("/api/admin/logs/delete", {
+        method: "POST",
+        data: { password: app.adminPassword, code: code || undefined, deleteAll: Boolean(deleteAll) },
+      });
+      renderAdminLogsList(res.logs || []);
+      setAdminMsg(
+        els.adminPanelFeedback,
+        deleteAll ? `${res.deletedCount || 0} log(s) excluído(s).` : `Log da sala ${code} excluído.`,
+        false
+      );
+    } catch (err) {
+      setAdminMsg(els.adminPanelFeedback, err.message || "Erro ao excluir log.", true);
+    }
+  }
+
+  async function exportAdminLogs(code = "", format = "json") {
+    if (!app.adminPassword) return;
+    setAdminMsg(els.adminPanelFeedback, "Gerando arquivo de log...", false);
+    try {
+      const res = await apiRequest("/api/admin/logs/export", {
+        method: "POST",
+        data: { password: app.adminPassword, code: code || undefined, format },
+      });
+      const blob = new Blob([res.content || ""], { type: res.mimeType || "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename || `nexus-logs.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setAdminMsg(els.adminPanelFeedback, `Log exportado: ${res.filename}`, false);
+    } catch (err) {
+      setAdminMsg(els.adminPanelFeedback, err.message || "Erro ao exportar logs.", true);
+    }
+  }
+
+  function renderMatchFinishModal() {
+    if (!els.matchFinishModal) return;
+    const isFinished = app.room && app.room.status === "finished" && app.table?.matchResult;
+    if (!isFinished || app.view === "entry") {
+      els.matchFinishModal.classList.add("hidden");
+      return;
+    }
+
+    const mr = app.table.matchResult;
+    const rv = app.table.rematchVote;
+    const isSpec = Boolean(app.spectator);
+    const isHost = Boolean(app.isHost);
+
+    els.matchFinishModal.classList.remove("hidden");
+    if (els.matchFinishBadge) {
+      els.matchFinishBadge.textContent = `🏁 PARTIDA FINALIZADA · ${(mr.universeName || "").toUpperCase()}`;
+    }
+    if (els.matchFinishHeadline) {
+      els.matchFinishHeadline.textContent = mr.headline || "Partida Finalizada!";
+    }
+    if (els.matchFinishReason) {
+      els.matchFinishReason.textContent = mr.reason || "";
+    }
+    if (els.matchFinishMeta) {
+      const winnersTxt = mr.winnerNames && mr.winnerNames.length
+        ? `🏆 Vencedor(es): <strong>${escapeHtml(mr.winnerNames.join(", "))}</strong>`
+        : "Sem vencedores nesta partida";
+      els.matchFinishMeta.innerHTML = `${winnersTxt} · Rodada ${mr.round || 1}`;
+    }
+
+    if (els.matchFinishSpectatorNote) {
+      els.matchFinishSpectatorNote.classList.toggle("hidden", !isSpec);
+    }
+
+    if (!rv) {
+      els.matchFinishActions?.classList.toggle("hidden", isSpec);
+      els.matchRematchVoteBox?.classList.add("hidden");
+      els.matchPickRemainingBox?.classList.add("hidden");
+      return;
+    }
+
+    els.matchFinishActions?.classList.add("hidden");
+
+    if (rv.status === "voting") {
+      els.matchRematchVoteBox?.classList.remove("hidden");
+      els.matchPickRemainingBox?.classList.add("hidden");
+
+      const myControllable = (app.room.players || []).filter(
+        (p) => (p.id === app.youId || p.ownerId === app.youId) && (rv.voterIds || []).includes(p.id)
+      );
+      const alreadyVotedAll = myControllable.length > 0 && myControllable.every((p) => Boolean(rv.votes?.[p.id]));
+
+      if (els.matchVoteButtons) {
+        els.matchVoteButtons.classList.toggle("hidden", isSpec || myControllable.length === 0 || alreadyVotedAll);
+      }
+      if (els.matchVoteHostControls) {
+        els.matchVoteHostControls.classList.toggle("hidden", isSpec || !isHost);
+      }
+
+      if (els.matchVoteStatus) {
+        const rows = (rv.voterIds || []).map((id) => {
+          const p = (app.room.players || []).find((pl) => pl.id === id);
+          const v = rv.votes?.[id];
+          const badge =
+            v === "change"
+              ? `<span class="vote-pill change">🎭 Trocar</span>`
+              : v === "keep"
+                ? `<span class="vote-pill keep">🛡️ Manter</span>`
+                : `<span class="vote-pill pending">⏳ Aguardando</span>`;
+          return `<div class="vote-row"><span>${escapeHtml(p ? p.name : id)}</span>${badge}</div>`;
+        });
+        els.matchVoteStatus.innerHTML = rows.join("");
+      }
+      return;
+    }
+
+    if (rv.status === "pick_remaining") {
+      els.matchRematchVoteBox?.classList.add("hidden");
+      els.matchPickRemainingBox?.classList.remove("hidden");
+
+      const changerIds = Array.isArray(rv.changerIds) ? rv.changerIds : [];
+      const confirmedIds = Array.isArray(rv.confirmedChangerIds) ? rv.confirmedChangerIds : [];
+      const usedByOthers = new Set(
+        (app.room.players || [])
+          .filter((p) => p.charId && !changerIds.includes(p.id))
+          .map((p) => p.charId)
+      );
+      const myPendingChanger = !isSpec
+        ? (app.room.players || []).find(
+            (p) =>
+              (p.id === app.youId || p.ownerId === app.youId) &&
+              changerIds.includes(p.id) &&
+              !confirmedIds.includes(p.id)
+          )
+        : null;
+
+      if (els.matchPickRemainingInfo) {
+        els.matchPickRemainingInfo.textContent = myPendingChanger
+          ? `Você (${myPendingChanger.name}) votou para trocar. Escolha um dos personagens restantes ou mantenha o atual:`
+          : "A maioria manteve os personagens. Aguardando quem votou para trocar escolher entre os restantes...";
+      }
+
+      if (els.matchRemainingCharsGrid) {
+        if (myPendingChanger) {
+          const takenByConfirmedChangers = new Set(
+            (app.room.players || [])
+              .filter((p) => p.id !== myPendingChanger.id && p.charId)
+              .map((p) => p.charId)
+          );
+          const available = CHARACTERS.filter((c) => !usedByOthers.has(c.id) && !takenByConfirmedChangers.has(c.id));
+          els.matchRemainingCharsGrid.innerHTML =
+            available
+              .map(
+                (c) => `
+                  <button type="button" class="btn-secondary btn-sm match-rem-char-btn" data-pick-rem-char="${escapeHtml(c.id)}" style="border-color:${c.color}">
+                    <span class="dot" style="background:${c.color}"></span> ${escapeHtml(c.name)} (${escapeHtml(c.colorName)})
+                  </button>
+                `
+              )
+              .join("") +
+            `<button type="button" class="btn-ghost btn-sm" data-pick-rem-keep="1">Manter atual</button>`;
+
+          els.matchRemainingCharsGrid.querySelectorAll("[data-pick-rem-char]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              sendCommand("table.pickRemainingCharacter", {
+                playerId: myPendingChanger.id,
+                charId: btn.getAttribute("data-pick-rem-char"),
+              });
+            });
+          });
+          const keepBtn = els.matchRemainingCharsGrid.querySelector("[data-pick-rem-keep]");
+          if (keepBtn) {
+            keepBtn.addEventListener("click", () => {
+              sendCommand("table.pickRemainingCharacter", {
+                playerId: myPendingChanger.id,
+                keepCurrent: true,
+              });
+            });
+          }
+        } else {
+          els.matchRemainingCharsGrid.innerHTML = "";
+        }
+      }
+
+      if (els.matchPickRemainingStatus) {
+        const rows = changerIds.map((id) => {
+          const p = (app.room.players || []).find((pl) => pl.id === id);
+          const ch = p?.charId ? CHARACTERS.find((c) => c.id === p.charId) : null;
+          const done = confirmedIds.includes(id);
+          return `<div class="vote-row"><span>${escapeHtml(p ? p.name : id)} (${escapeHtml(ch ? ch.name : "-")})</span><span class="vote-pill ${done ? "keep" : "pending"}">${done ? "✓ Pronto" : "⏳ Escolhendo"}</span></div>`;
+        });
+        els.matchPickRemainingStatus.innerHTML = rows.join("");
+      }
+
+      if (els.matchPickHostControls) {
+        els.matchPickHostControls.classList.toggle("hidden", isSpec || !isHost);
+      }
+    }
   }
 
   async function refreshAdminRoomsList() {
@@ -6105,6 +6567,7 @@
         data: { password: app.adminPassword },
       });
       renderAdminRoomsList(res.rooms || []);
+      renderAdminLogsList(res.logs || []);
     } catch (err) {
       if (err && err.status === 403) {
         app.adminPassword = "";
@@ -6477,11 +6940,11 @@
       showEntryStep(2);
     });
 
-    // PASSO 2: Briefing do Projeto Escathon -> Sim -> Salas de Treinamento
+    // PASSO 2: Briefing do Projeto Escathon -> Sim -> Nova Partida / Entrar numa Sala
     if (els.btnBriefingYes) {
       els.btnBriefingYes.addEventListener("click", () => {
         localStorage.setItem(INTRO_DONE_KEY, "1");
-        showEntryStep(4);
+        showEntryStep(3);
       });
     }
     if (els.btnBriefingBack) {
@@ -6490,26 +6953,22 @@
       });
     }
 
-    const btnModeBoard = document.getElementById("btnModeBoard");
-    const btnModeHorizon = document.getElementById("btnModeHorizon");
-    if (btnModeBoard) {
-      btnModeBoard.addEventListener("click", () => {
-        setHorizonMode(false);
-        showEntryStep(3);
+    const btnRefreshStreams = document.getElementById("btnRefreshStreams");
+    if (btnRefreshStreams) {
+      btnRefreshStreams.addEventListener("click", refreshStreamingRooms);
+    }
+    const btnToggleLobbyPlayers = document.getElementById("btnToggleLobbyPlayers");
+    const btnCloseLobbyPlayersDrawer = document.getElementById("btnCloseLobbyPlayersDrawer");
+    const lobbyPlayersCard = document.getElementById("lobbyPlayersCard");
+    if (btnToggleLobbyPlayers && lobbyPlayersCard) {
+      btnToggleLobbyPlayers.addEventListener("click", () => {
+        lobbyPlayersCard.classList.toggle("drawer-open");
       });
     }
-    if (btnModeHorizon) {
-      btnModeHorizon.addEventListener("click", () => {
-        try {
-          if (location.pathname !== "/tv") history.replaceState(null, "", "/tv");
-        } catch {}
-        initTvMode();
+    if (btnCloseLobbyPlayersDrawer && lobbyPlayersCard) {
+      btnCloseLobbyPlayersDrawer.addEventListener("click", () => {
+        lobbyPlayersCard.classList.remove("drawer-open");
       });
-    }
-
-    const btnStep3Back = document.getElementById("btnStep3Back");
-    if (btnStep3Back) {
-      btnStep3Back.addEventListener("click", () => showEntryStep(4));
     }
 
     const rModal = document.getElementById("resetMatchConfirmModal");
@@ -6615,8 +7074,7 @@
           return;
         }
         if (app.view === "entry") {
-          if (currentEntryStep === 3) showEntryStep(4);
-          else if (currentEntryStep === 4) showEntryStep(2);
+          if (currentEntryStep === 3) showEntryStep(2);
           else if (currentEntryStep === 2) showEntryStep(1);
         }
       } finally {
@@ -6624,9 +7082,39 @@
       }
     });
 
+    const inlineNickForm = document.getElementById("inlineNickEditForm");
+    const inpInlineNick = document.getElementById("inpInlineNick");
+    const btnCancelInlineNick = document.getElementById("btnCancelInlineNick");
+
     els.btnChangeName.addEventListener("click", () => {
-      showEntryStep(1);
+      if (!inlineNickForm) return;
+      const isHidden = inlineNickForm.classList.contains("hidden");
+      inlineNickForm.classList.toggle("hidden", !isHidden);
+      if (isHidden && inpInlineNick) {
+        inpInlineNick.value = app.nickname || "";
+        inpInlineNick.focus();
+        inpInlineNick.select();
+      }
     });
+
+    if (btnCancelInlineNick && inlineNickForm) {
+      btnCancelInlineNick.addEventListener("click", () => {
+        inlineNickForm.classList.add("hidden");
+      });
+    }
+
+    if (inlineNickForm && inpInlineNick) {
+      inlineNickForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const nextNick = inpInlineNick.value.trim().slice(0, 24);
+        if (nextNick.length < 2) return;
+        app.nickname = nextNick;
+        localStorage.setItem(NICKNAME_KEY, nextNick);
+        if (els.inpNickname) els.inpNickname.value = nextNick;
+        if (els.lblPlayerGreeting) els.lblPlayerGreeting.textContent = nextNick;
+        inlineNickForm.classList.add("hidden");
+      });
+    }
 
     // PASSO 3 DA TELA INICIAL: Abrir nova sala OU Entrar em sala existente
     els.btnQuickCreateRoom.addEventListener("click", () => {
@@ -6678,6 +7166,7 @@
           if (els.adminAuthForm) els.adminAuthForm.classList.add("hidden");
           if (els.adminRoomsPanel) els.adminRoomsPanel.classList.remove("hidden");
           renderAdminRoomsList(res.rooms || []);
+          renderAdminLogsList(res.logs || []);
         } catch (err) {
           setAdminMsg(els.adminFeedback, err.message || "Senha de administrador incorreta.", true);
         }
@@ -6686,8 +7175,36 @@
     if (els.btnAdminRefreshRooms) {
       els.btnAdminRefreshRooms.addEventListener("click", refreshAdminRoomsList);
     }
+    if (els.btnAdminExportAllJson) {
+      els.btnAdminExportAllJson.addEventListener("click", () => exportAdminLogs("", "json"));
+    }
+    if (els.btnAdminExportAllTxt) {
+      els.btnAdminExportAllTxt.addEventListener("click", () => exportAdminLogs("", "txt"));
+    }
+    const btnAdminDeleteAllLogs = document.getElementById("btnAdminDeleteAllLogs");
+    if (btnAdminDeleteAllLogs) {
+      btnAdminDeleteAllLogs.addEventListener("click", () => adminDeleteLog("", true));
+    }
     if (els.btnAdminCloseAllRooms) {
       els.btnAdminCloseAllRooms.addEventListener("click", adminCloseAllRooms);
+    }
+    if (els.btnMatchPlayAgain) {
+      els.btnMatchPlayAgain.addEventListener("click", () => sendCommand("table.startRematchVote", {}));
+    }
+    if (els.btnMatchBackToLobby) {
+      els.btnMatchBackToLobby.addEventListener("click", () => sendCommand("table.returnToLobby", {}));
+    }
+    if (els.btnVoteKeepChars) {
+      els.btnVoteKeepChars.addEventListener("click", () => sendCommand("table.castRematchVote", { vote: "keep" }));
+    }
+    if (els.btnVoteChangeChars) {
+      els.btnVoteChangeChars.addEventListener("click", () => sendCommand("table.castRematchVote", { vote: "change" }));
+    }
+    if (els.btnHostFinishVote) {
+      els.btnHostFinishVote.addEventListener("click", () => sendCommand("table.finishRematchVote", {}));
+    }
+    if (els.btnHostStartAfterPick) {
+      els.btnHostStartAfterPick.addEventListener("click", () => sendCommand("table.pickRemainingCharacter", { startNow: true, keepCurrent: true }));
     }
 
     // Lobby
@@ -6752,8 +7269,8 @@
     els.btnLobbyStartSimulator.addEventListener("click", async () => {
       const me = app.room?.players?.find((p) => p.id === app.youId);
       const isRandomChars = app.room?.characterMode === "random";
-      if (!isRandomChars && (!me || !me.hasChosenChar)) {
-        alert("Clique em um dos personagens livres para escolhê-lo antes de entrar na partida!");
+      if (!isRandomChars && (!me || (!me.hasChosenChar && !me.wantsRandom))) {
+        alert("Clique em um dos personagens livres (ou Na Sorte) antes de entrar na partida!");
         return;
       }
       if (app.room?.status !== "started" && !app.isHost) {
@@ -6768,8 +7285,8 @@
     els.btnLobbyStartPlaytest.addEventListener("click", async () => {
       const me = app.room?.players?.find((p) => p.id === app.youId);
       const isRandomChars = app.room?.characterMode === "random";
-      if (!isRandomChars && (!me || !me.hasChosenChar)) {
-        alert("Clique em um dos personagens livres para escolhê-lo antes de entrar na partida!");
+      if (!isRandomChars && (!me || (!me.hasChosenChar && !me.wantsRandom))) {
+        alert("Clique em um dos personagens livres (ou Na Sorte) antes de entrar na partida!");
         return;
       }
       app.manualLobbyVisit = false;
@@ -7280,41 +7797,26 @@
     el.id = "tvPicker";
     el.className = "tv-picker";
     el.innerHTML = `
-      <h1>📺 Nexus · Tela da TV</h1>
-      <div id="tvHomeChoices" class="tv-home-choices">
-        <button id="btnTvCreateRoom" type="button" class="tv-choice-btn primary">
-          <span>➕ Criar Nova Sala</span>
-          <small>Abre uma sala nova e mostra o QR Code para os celulares entrarem</small>
-        </button>
-        <button id="btnTvConnectRoom" type="button" class="tv-choice-btn">
-          <span>📡 Conectar a uma Sala</span>
-          <small>Salas locais do Wi-Fi ou escanear QR Code pelo celular</small>
-        </button>
-      </div>
-
-      <div id="tvConnectPanel" class="tv-connect-panel hidden">
+      <h1>📺 Nexus · Aguardando o Host</h1>
+      <div id="tvConnectPanel" class="tv-connect-panel">
         <div class="tv-connect-grid">
           <div class="tv-pair-box">
-            <span class="tv-pair-label">Escaneie pelo celular (ícone 📺)</span>
+            <span class="tv-pair-label">Código numérico da TV</span>
             <div id="tvPairQrBox" class="tv-qr-box"></div>
             <strong id="tvPairCodeValue" class="tv-pair-code">····</strong>
-            <small>No celular, toque no ícone <b>📺</b> no topo e clique em <b>Ler QR Code</b></small>
+            <small>Quando o Host abrir uma sala, clique em <b>📺 Conectar TV</b> e digite este código numérico (ou leia o QR Code). Em seguida, o QR Code da sala aparecerá aqui para todos entrarem.</small>
           </div>
           <div class="tv-local-col">
             <span class="tv-pair-label">Salas detectadas no seu Wi-Fi</span>
-            <div id="tvRoomList" class="tv-room-list">Procurando salas locais...</div>
+            <div id="tvRoomList" class="tv-room-list">Aguardando o Host abrir uma sala...</div>
             <form id="tvCodeForm" class="tv-code-form">
               <input id="tvCodeInput" placeholder="ou código da sala" autocomplete="off" />
-              <button type="submit">Assistir</button>
+              <button type="submit">Conectar</button>
             </form>
-            <button id="btnTvBackHome" type="button" class="tv-back-btn">← Voltar</button>
           </div>
         </div>
       </div>`;
     document.body.appendChild(el);
-
-    const homeBox = el.querySelector("#tvHomeChoices");
-    const connectPanel = el.querySelector("#tvConnectPanel");
 
     const requestNewPairCode = async () => {
       try {
@@ -7351,7 +7853,7 @@
         const box = document.getElementById("tvRoomList");
         if (!box) return;
         if (!rooms.length) {
-          box.textContent = "Nenhuma sala aberta neste Wi-Fi. Use o QR Code ao lado.";
+          box.textContent = "Nenhuma sala aberta neste Wi-Fi. Aguardando o Host...";
           return;
         }
         box.innerHTML = "";
@@ -7366,34 +7868,17 @@
       } catch {}
     };
 
-    el.querySelector("#btnTvCreateRoom").addEventListener("click", () => {
-      tvCreateRoom();
-    });
-
-    el.querySelector("#btnTvConnectRoom").addEventListener("click", () => {
-      homeBox.classList.add("hidden");
-      connectPanel.classList.remove("hidden");
-      requestNewPairCode();
-      refresh();
-      stopTvPickerTimers();
-      tvPickerTimer = setInterval(refresh, 3000);
-      tvPairTimer = setInterval(checkPairStatus, 2500);
-    });
-
-    el.querySelector("#btnTvBackHome").addEventListener("click", () => {
-      stopTvPickerTimers();
-      connectPanel.classList.add("hidden");
-      homeBox.classList.remove("hidden");
-    });
+    requestNewPairCode();
+    refresh();
+    stopTvPickerTimers();
+    tvPickerTimer = setInterval(refresh, 3000);
+    tvPairTimer = setInterval(checkPairStatus, 2500);
 
     el.querySelector("#tvCodeForm").addEventListener("submit", (e) => {
       e.preventDefault();
       const code = parseRoomCodeFromInput(el.querySelector("#tvCodeInput").value);
       if (code) tvJoin(code);
     });
-
-    const firstBtn = el.querySelector("#btnTvCreateRoom");
-    if (firstBtn) firstBtn.focus();
   }
 
   /* ===== CONECTAR TV PELO CELULAR (modal com link, leitor QR e código manual) ===== */
@@ -7538,16 +8023,16 @@
 
     if (inp) {
       inp.addEventListener("input", () => {
-        inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+        inp.value = inp.value.replace(/[^0-9]/g, "").slice(0, 4);
       });
     }
 
     if (form) {
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
-        const code = (inp ? inp.value : "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+        const code = (inp ? inp.value : "").replace(/[^0-9]/g, "").slice(0, 4);
         if (code.length !== 4) {
-          if (fb) { fb.textContent = "Digite os 4 caracteres exibidos na TV."; fb.classList.remove("hidden", "success"); }
+          if (fb) { fb.textContent = "Digite os 4 números exibidos na TV."; fb.classList.remove("hidden", "success"); }
           return;
         }
         await handleScannedQrPayload(`nexus-tv:${code}`);
@@ -7576,8 +8061,70 @@
     if (h) document.documentElement.style.setProperty("--app-h", `${Math.round(h)}px`);
   }
 
+  function openMobileModePrompt() {
+    const m = document.getElementById("mobileModePromptModal");
+    if (m) m.classList.remove("hidden");
+  }
+
+  function closeMobileModePrompt() {
+    const m = document.getElementById("mobileModePromptModal");
+    if (m) m.classList.add("hidden");
+  }
+
+  function setupResponsiveTooltips() {
+    let tipBox = document.getElementById("nexusFloatingTip");
+    if (!tipBox) {
+      tipBox = document.createElement("div");
+      tipBox.id = "nexusFloatingTip";
+      tipBox.className = "nexus-floating-tip hidden";
+      document.body.appendChild(tipBox);
+    }
+    const showTip = (target) => {
+      const text = target && target.getAttribute("data-tip");
+      if (!text) return;
+      tipBox.textContent = text;
+      tipBox.classList.remove("hidden");
+      const rect = target.getBoundingClientRect();
+      const vw = window.innerWidth || 360;
+      const vh = window.innerHeight || 640;
+      const bw = Math.min(280, vw - 20);
+      tipBox.style.maxWidth = `${bw}px`;
+      const tipRect = tipBox.getBoundingClientRect();
+      let left = rect.left + rect.width / 2 - tipRect.width / 2;
+      left = Math.max(10, Math.min(vw - tipRect.width - 10, left));
+      let top = rect.top - tipRect.height - 8;
+      if (top < 10) top = Math.min(vh - tipRect.height - 10, rect.bottom + 8);
+      tipBox.style.left = `${Math.round(left)}px`;
+      tipBox.style.top = `${Math.round(top)}px`;
+    };
+    const hideTip = () => tipBox.classList.add("hidden");
+
+    let lastTipTapAt = 0;
+    document.addEventListener("mouseover", (e) => {
+      if (Date.now() - lastTipTapAt < 500) return;
+      const t = e.target.closest && e.target.closest(".nexus-term-tip");
+      if (t) showTip(t);
+    });
+    document.addEventListener("mouseout", (e) => {
+      if (Date.now() - lastTipTapAt < 500) return;
+      if (e.target.closest && e.target.closest(".nexus-term-tip")) hideTip();
+    });
+    document.addEventListener("pointerdown", (e) => {
+      const t = e.target.closest && e.target.closest(".nexus-term-tip");
+      if (t) {
+        lastTipTapAt = Date.now();
+        e.stopPropagation();
+        showTip(t);
+      } else {
+        hideTip();
+      }
+    });
+    window.addEventListener("scroll", hideTip, { passive: true, capture: true });
+  }
+
   async function init() {
     syncAppHeight();
+    setupResponsiveTooltips();
     window.addEventListener("resize", syncAppHeight);
     window.addEventListener("orientationchange", () => setTimeout(syncAppHeight, 250));
     if (window.visualViewport) window.visualViewport.addEventListener("resize", syncAppHeight);
@@ -7602,10 +8149,74 @@
     }
 
     try {
-      app.horizonMode = localStorage.getItem(HORIZON_MODE_KEY) === "1";
+      app.horizonMode = isMobileViewport() && localStorage.getItem(HORIZON_MODE_KEY) === "1";
     } catch {
       app.horizonMode = false;
     }
+    const btnChooseMobileHorizon = document.getElementById("btnChooseMobileHorizon");
+    const btnChooseMobileBoard = document.getElementById("btnChooseMobileBoard");
+    if (btnChooseMobileHorizon) {
+      btnChooseMobileHorizon.addEventListener("click", () => {
+        setHorizonMode(true);
+        if (app.room) renderLobbyView();
+        closeMobileModePrompt();
+      });
+    }
+    if (btnChooseMobileBoard) {
+      btnChooseMobileBoard.addEventListener("click", () => {
+        setHorizonMode(false);
+        if (app.room) renderLobbyView();
+        closeMobileModePrompt();
+      });
+    }
+
+    const guideModal = document.getElementById("projectGuideModal");
+    const openGuide = () => {
+      if (guideModal) guideModal.classList.remove("hidden");
+    };
+    const closeGuide = () => {
+      if (guideModal) guideModal.classList.add("hidden");
+    };
+    ["btnOpenProjectGuideEntry", "btnOpenProjectGuideLobby", "btnOpenProjectGuideGame"].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.addEventListener("click", openGuide);
+    });
+    const btnCloseGuide = document.getElementById("btnCloseProjectGuide");
+    const guideBackdrop = document.getElementById("projectGuideBackdrop");
+    if (btnCloseGuide) btnCloseGuide.addEventListener("click", closeGuide);
+    if (guideBackdrop) guideBackdrop.addEventListener("click", closeGuide);
+    if (guideModal) {
+      guideModal.querySelectorAll("[data-guide-tab]").forEach((tabBtn) => {
+        tabBtn.addEventListener("click", () => {
+          const target = tabBtn.getAttribute("data-guide-tab");
+          guideModal.querySelectorAll("[data-guide-tab]").forEach((b) => b.classList.toggle("active", b === tabBtn));
+          guideModal.querySelectorAll("[data-guide-panel]").forEach((p) => {
+            p.classList.toggle("hidden", p.getAttribute("data-guide-panel") !== target);
+          });
+        });
+      });
+    }
+
+    const mobDrawer = document.getElementById("mobileLobbyDrawer");
+    const openMobDrawer = () => { if (mobDrawer) mobDrawer.classList.remove("hidden"); };
+    const closeMobDrawer = () => { if (mobDrawer) mobDrawer.classList.add("hidden"); };
+    const btnOpenMob = document.getElementById("btnOpenMobileLobbyDrawer");
+    const btnCloseMob = document.getElementById("btnCloseMobileLobbyDrawer");
+    const mobBackdrop = document.getElementById("mobileLobbyDrawerBackdrop");
+    if (btnOpenMob) btnOpenMob.addEventListener("click", openMobDrawer);
+    if (btnCloseMob) btnCloseMob.addEventListener("click", closeMobDrawer);
+    if (mobBackdrop) mobBackdrop.addEventListener("click", closeMobDrawer);
+
+    const bindMob = (id, fn) => {
+      const b = document.getElementById(id);
+      if (b) b.addEventListener("click", () => { closeMobDrawer(); fn(); });
+    };
+    bindMob("btnMobCopyCode", copyRoomCodeOnly);
+    bindMob("btnMobCopyLink", copyRoomInviteLink);
+    bindMob("btnMobPairTv", () => openPairTvModal(false));
+    bindMob("btnMobOpenGuide", openGuide);
+    bindMob("btnMobCloseSession", requestCloseRoomSession);
+    bindMob("btnMobLeaveRoom", () => els.btnBackToDirectory && els.btnBackToDirectory.click());
     syncHorizonButtons();
 
     const savedNick = localStorage.getItem(NICKNAME_KEY) || "";
@@ -7619,7 +8230,7 @@
       els.inpRoomCode.value = urlCode;
       const savedIdentity = getRoomIdentity(urlCode);
       if (savedIdentity && savedIdentity.token) {
-        await connectToExistingRoom(urlCode, savedIdentity.name);
+        await connectToExistingRoom(urlCode, savedIdentity.name, Boolean(savedIdentity.spectator), true);
         pollLoop();
         return;
       }
@@ -7627,7 +8238,7 @@
 
     switchView("entry");
     const introAlreadyDone = localStorage.getItem(INTRO_DONE_KEY) === "1";
-    showEntryStep(savedNick.length >= 2 && introAlreadyDone ? 4 : 1);
+    showEntryStep(savedNick.length >= 2 && introAlreadyDone ? 3 : 1);
     pruneStaleSavedRooms();
     pollLoop();
   }

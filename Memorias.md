@@ -1,0 +1,57 @@
+# Memórias e Regras do Projeto — Nexus: Ruptura Virtual
+
+Este documento registra as regras imutáveis, decisões de design, arquitetura e restrições do projeto **Nexus: Ruptura Virtual**. Toda alteração futura deve respeitar estas diretrizes.
+
+---
+
+## Regra de Ouro Visual
+- **NÃO USAR ÍCONES QUE NÃO SEJAM TECH:** É proibido usar emojis comuns na interface (como `📖`, `📷`, `👁`, `✏️`, `🔐`, `📋`, `🎲` soltos em botões/portais quando houver alternativa vetorial). Todos os ícones de ação, setores e ferramentas devem ser **SVG vetoriais com temática tech / holográfica** (`stroke="currentColor"`, brilho/glow compatível com a cor do setor).
+
+---
+
+## Identidade e Fluxo de Entrada
+1. **Sem escolha de "Modo Normal vs Modo TV" na abertura:** Ao abrir o jogo, pergunta-se o **codinome** do agente, exibe-se o briefing do **Projeto Escathon** e segue direto para os **4 Setores**.
+2. **4 Setores com Cores Padronizadas (alinhamento uniforme e mesma altura):**
+   - **Setor 01 — Nova Partida** (`#38bdf8` Azul/Ciano): campo opcional *Nome da Equipe* + botão *Criar Sala* (conexão com TV ocorre apenas *depois* de abrir a sala).
+   - **Setor 02 — Entrar numa Sala** (`#facc15` Dourado): *Digitar o Código* ou *Ler QR Code (TV)*.
+   - **Setor 03 — Streaming** (`#a855f7` Roxo): lista todas as salas abertas no servidor (as salas permanecem abertas enquanto não forem encerradas explicitamente pelo botão `✕` do Host ou pelo painel Admin; clicar em `←` apenas volta para a tela inicial sem apagar a sala). Clicar em uma sala entra como espectador.
+   - **Setor 04 — Boas-Vindas ao Projeto** (`#10b981` Verde Esmeralda): ícone `?` holográfico + *Resumo Rápido das Regras* (guia curto apresentado pela Nebula).
+3. **Crachá do Agente:** Exibe `PROJETO ESCATHON · CREDENCIAL DE ACESSO`, o nome do agente e um lápis tech ao lado do nome para editar o codinome inline, sem voltar para a tela inicial.
+4. **Admin (`Gerenciar / Fechar Salas`)**: Botão discreto **apenas no canto superior direito**, protegido pela senha de administrador (`070812` / `ADMIN_PASSWORD`).
+5. **Centralização:** A caixa de entrada inicial (codinome/briefing) deve permanecer centralizada na tela em qualquer tamanho ou orientação.
+
+---
+
+## Modo TV, Modo Horizon e Celular
+- **PC:** Sempre entra no **Modo Tabuleiro** normal (nunca força Modo Horizon no computador).
+- **Celular:** Ao criar ou entrar em uma sala, pergunta ao jogador:
+  - **Modo Horizon (Controle):** Indicado para quando estiver jogando pela TV ou transmitindo a tela.
+  - **Modo Tabuleiro:** Indicado caso vá jogar vendo o tabuleiro diretamente pelo celular.
+- **Tela da TV (`/tv`):** A TV **não cria salas**; ela aguarda o Host abrir uma sala exibindo um **código numérico de 4 dígitos** (`0–9`). Quando o Host digita esse código na TV, a TV conecta na sala e exibe o **QR Code da sala** para todos os jogadores escanearem e entrarem juntos.
+- **Responsividade Mobile (Vertical e Horizontal):**
+  - Cabeçalho compacto sem ícones entulhados: apenas Logo + Código + botão **☰ Ajustes**.
+  - Menu lateral (**☰ Ajustes**) reúne: Copiar Código, Copiar Link, Screencast (TV), Guia Rápido, Jogadores na Partida, Encerrar Sala (Host) e Sair.
+  - Na horizontal (landscape), o grid de personagens e a ficha/arte ficam lado a lado para evitar rolagem excessiva.
+
+---
+
+## Lobby e Seleção de Personagens
+- **Sem textos de cor ou ordem:** Não exibir cores dos meeples (ex.: *"Orion - Azul"*) nem explicações longas sobre sorteio de ordem de turnos.
+- **Grid de Cartas 3D:** No PC, o grid usa 4 colunas para caber sem rolagem vertical. Os cards exibem apenas o ícone e o nome do personagem (sem rótulos como *"Livre"* ou *"Seu"*). Quando outro jogador escolhe um personagem, a carta **vira para trás em 3D** mostrando o verso.
+- **Na Sorte:** Ao escolher *Na Sorte*, o personagem **não** é revelado no Lobby — só é sorteado e revelado ao iniciar a partida.
+- **Tooltips Responsivos:** Termos de jogo nas habilidades (como *Evento Nexus*, *Despertar Nexus*, *Ponto de Ruptura*, *Constante*, *Único*) exibem explicações flutuantes que sempre respeitam os limites da tela.
+- **Botões Pronto / Iniciar:** Posicionados de forma sutil à direita; o botão de iniciar exibe apenas **Iniciar** (sem contadores extensos) e libera quando todos estiverem prontos.
+- **Introdução da Missão:** Estilo militar **datilografado** exibindo o nome da equipe e o universo da missão (ex.: `EQUIPE <NOME> — MODO DE TESTE ATIVADO! MISSÃO: O ALERTA!`).
+
+---
+
+## Regras de Jogo, Vitória, Logs e Servidor
+1. **Códigos de Sala:** Sempre **4 caracteres alfanuméricos** (`A–Z` e `0–9`, evitando ambíguos).
+2. **Efeitos das Casas:** Os efeitos das casas (como `?`) **só são ativados ao se mover normalmente para elas**, nunca por efeitos de recuo ou avanço.
+3. **Condições de Fim de Partida:**
+   - **O Alerta / Ira de Gaia / Elísia:** Quem chegar à casa **80** vence.
+   - **Ablon-13:** Se todos forem eliminados pelo meteoro, a partida termina em derrota; se coletarem as 6 peças do Canhão e alcançarem a casa **80**, todos vencem.
+   - **A Praga:** Se um sobrevivente chegar à casa **80**, os Sobreviventes vencem; se todos virarem Zumbis, os Zumbis vencem.
+4. **Pós-Partida:** Exibe **Partida Finalizada** + vencedor(es) e pergunta **Jogar Novamente** ou **Voltar para o Lobby**. Ao clicar em *Jogar Novamente*, abre votação (Manter vs Trocar personagens): maioria *Trocar* volta todos ao Lobby; maioria *Manter* permite que quem quis trocar escolha entre os personagens restantes (se não sobrar nenhum, mantém o atual).
+5. **Logs e Espectador:** Partidas gravam logs persistentes em `data/match_logs/` exportáveis (JSON/TXT) e excluíveis apenas com a senha de administrador. O Admin pode assistir a qualquer sala ativa em modo espectador.
+6. **Testes Locais antes do GitHub:** Sempre garantir que o servidor local (`INICIAR_SERVIDOR.bat` / `server.js`) esteja atualizado e testado antes de subir alterações para o GitHub.

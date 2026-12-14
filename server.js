@@ -16,8 +16,10 @@ const zlib = require("zlib");
 const dns = require("dns");
 
 const PORT = process.env.PORT || 3030;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "070812";
 const PUBLIC_DIR = path.join(__dirname, "public");
 const ROOMS_DIR = path.join(__dirname, "data", "rooms");
+const LOGS_DIR = path.join(__dirname, "data", "match_logs");
 const CLOSED_ROOMS_FILE = path.join(__dirname, "data", "closed_rooms.json");
 const TUNNEL_URL_FILE = path.join(__dirname, "data", "tunnel_url.txt");
 const { spawn } = require("child_process");
@@ -343,6 +345,13 @@ function startOnlineTunnel() {
 if (!fs.existsSync(ROOMS_DIR)) {
   fs.mkdirSync(ROOMS_DIR, { recursive: true });
 }
+if (!fs.existsSync(LOGS_DIR)) {
+  fs.mkdirSync(LOGS_DIR, { recursive: true });
+}
+
+function isValidAdminPassword(pwd) {
+  return String(pwd || "").trim() === ADMIN_PASSWORD;
+}
 
 const CHARACTERS = [
   { id: "orion",    name: "Orion",    colorName: "Azul",     color: "#38bdf8", border: "#bae6fd", abilityUsage: "Constante",        awakeningUsage: "Constante" },
@@ -403,8 +412,14 @@ function persistClosedRoomsRegistry() {
   fs.promises.writeFile(CLOSED_ROOMS_FILE, JSON.stringify(obj), "utf-8").catch(() => {});
 }
 
-function generateCode(len = 12) {
-  return crypto.randomBytes(Math.ceil(len / 2)).toString("hex").slice(0, len).toUpperCase();
+function generateCode(len = 4) {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  const bytes = crypto.randomBytes(len);
+  for (let i = 0; i < len; i++) {
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
 }
 
 function generateToken() {
@@ -412,7 +427,7 @@ function generateToken() {
 }
 
 function roomFilePath(code) {
-  const safeCode = String(code || "").toUpperCase().replace(/[^A-F0-9]/g, "");
+  const safeCode = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   return path.join(ROOMS_DIR, `${safeCode}.json`);
 }
 
@@ -431,7 +446,7 @@ function tryReadRoomJsonFile(candidatePath) {
 
 function loadRoom(code) {
   const clean = String(code || "").toUpperCase().trim();
-  if (!/^[A-F0-9]{6,12}$/.test(clean)) return null;
+  if (!/^[A-Z0-9]{4,12}$/.test(clean)) return null;
   if (closedRoomsCache.has(clean)) return null;
   if (roomsCache.has(clean)) return roomsCache.get(clean);
 
@@ -612,7 +627,7 @@ function preloadRoomsFromDisk() {
     const files = fs.readdirSync(ROOMS_DIR);
     const codes = new Set();
     for (const f of files) {
-      const m = f.match(/^([A-F0-9]{6,12})\.json(?:\.(?:tmp|bak))?$/i);
+      const m = f.match(/^([A-Z0-9]{4,12})\.json(?:\.(?:tmp|bak))?$/i);
       if (m) codes.add(m[1].toUpperCase());
     }
     for (const code of codes) {
@@ -670,6 +685,25 @@ function listOpenRooms(requesterIp = "") {
   }
 }
 
+function listStreamingRooms() {
+  try {
+    return listAllRooms()
+      .filter((room) => !room.closed)
+      .map((room) => ({
+        ...sanitizeRoomForPublic(room),
+        spectatorCount: activeSpectators(room).length,
+      }))
+      .sort((a, b) => {
+        const rank = (s) => (s === "started" ? 0 : s === "lobby" ? 1 : 2);
+        const diff = rank(a.status) - rank(b.status);
+        return diff !== 0 ? diff : (b.updatedAt || 0) - (a.updatedAt || 0);
+      })
+      .slice(0, 30);
+  } catch {
+    return [];
+  }
+}
+
 function sanitizeRoomForPublic(room) {
   return {
     code: room.code,
@@ -691,6 +725,7 @@ function sanitizeRoomForPublic(room) {
       position: p.position,
       isZombie: p.isZombie,
       zombieReverse: Boolean(p.zombieReverse),
+      eliminated: Boolean(p.eliminated),
       pieces: p.pieces,
       online: Date.now() - (p.lastSeen || 0) < 15000,
     })),
@@ -737,12 +772,14 @@ function buildClientPayload(room, player, isSpectator = false) {
           color: ch ? ch.color : "#64748b",
           border: ch ? ch.border : "#94a3b8",
           hasChosenChar: Boolean(ch),
+          wantsRandom: Boolean(p.wantsRandom),
           ready: Boolean(p.ready),
           position: p.position,
           offsetX: p.offsetX || 0,
           offsetY: p.offsetY || 0,
           isZombie: Boolean(p.isZombie),
           zombieReverse: Boolean(p.zombieReverse),
+          eliminated: Boolean(p.eliminated),
           pieces: p.pieces || 0,
           abilityUsed: Boolean(p.abilityUsed),
           awakeningUsed: Boolean(p.awakeningUsed),
@@ -923,6 +960,317 @@ function rollTokenTile(usedTiles) {
   return 11;
 }
 
+const UNIVERSE_DISPLAY_NAMES = {
+  "o-alerta": "O Alerta",
+  "a-praga": "A Praga",
+  "ablon-13": "Ablon-13",
+  "overdrive": "Overdrive",
+  "elisia": "Elísia",
+  "ira-de-gaia": "Ira de Gaia",
+};
+
+function getAblonMaxDestroyedTile(meteorPos) {
+  const m = Number(meteorPos) || 0;
+  if (m >= 12) return 80;
+  if (m >= 11) return 70;
+  if (m >= 9) return 55;
+  if (m >= 7) return 40;
+  if (m >= 5) return 25;
+  if (m >= 3) return 12;
+  return 0;
+}
+
+function applyAblonMeteorElimination(room) {
+  if (!room || !room.table || room.table.activeUniverseId !== "ablon-13") return;
+  const m = Number(room.table.meteorPosition) || 0;
+  const maxDestroyed = getAblonMaxDestroyedTile(m);
+  if (maxDestroyed <= 0) return;
+
+  const activePlayers = (room.players || []).filter((p) => Boolean(p.charId));
+  const list = activePlayers.length ? activePlayers : room.players || [];
+  for (const p of list) {
+    if (p.eliminated) continue;
+    if (m >= 12 || (p.position >= 1 && p.position <= maxDestroyed)) {
+      p.eliminated = true;
+      addHistory(
+        room,
+        m >= 12
+          ? `💀 IMPACTO TOTAL (12/12)! ${p.name} foi eliminado pelo meteoro Ablon-13!`
+          : `💀 ${p.name} estava na casa ${p.position} (Zona de Impacto 1–${maxDestroyed}) e foi eliminado pelo meteoro!`,
+        "elimination",
+        { playerId: p.id, position: p.position, meteorPosition: m },
+        p.name
+      );
+    }
+  }
+}
+
+function finishMatch(room, result) {
+  if (!room || room.status === "finished") return;
+  const uId = room.table?.activeUniverseId || "o-alerta";
+  const uName = UNIVERSE_DISPLAY_NAMES[uId] || uId;
+  room.status = "finished";
+  room.table.pendingRupturePrompt = null;
+  room.table.activeRuptureAlert = null;
+  room.table.finalIncursionPrompt = null;
+  room.table.eventRollChallenge = null;
+  room.table.duel = null;
+  room.table.matchResult = {
+    ...result,
+    universeId: uId,
+    universeName: uName,
+    round: room.table.round || 1,
+    finishedAt: Date.now(),
+  };
+  room.table.rematchVote = null;
+  addHistory(
+    room,
+    `🏁 PARTIDA FINALIZADA (${uName}): ${result.headline} — ${result.reason}`,
+    "victory",
+    {
+      matchResult: room.table.matchResult,
+      players: (room.players || []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        charId: p.charId,
+        position: p.position,
+        isZombie: Boolean(p.isZombie),
+        eliminated: Boolean(p.eliminated),
+        pieces: p.pieces || 0,
+      })),
+    }
+  );
+}
+
+function evaluateMatchOutcome(room) {
+  if (!room || room.status !== "started" || !room.table) return;
+  const t = room.table;
+  const uId = t.activeUniverseId || "o-alerta";
+  const uName = UNIVERSE_DISPLAY_NAMES[uId] || uId;
+  const chosen = (room.players || []).filter((p) => Boolean(p.charId));
+  const activePlayers = chosen.length ? chosen : room.players || [];
+  if (!activePlayers.length) return;
+
+  if (uId === "overdrive") {
+    for (const p of activePlayers) {
+      if (!p.eliminated && p.position >= 80) {
+        if ((p.pieces || 0) >= 2) {
+          finishMatch(room, {
+            outcome: "victory",
+            winnerIds: [p.id],
+            winnerNames: [p.name],
+            winnerTeam: "solo",
+            headline: `🏆 Vitória de ${p.name}!`,
+            reason: `${p.name} cruzou a casa 80 com ${p.pieces} peças em ${uName}!`,
+          });
+          return;
+        }
+        p.position = 0;
+        addHistory(
+          room,
+          `🔄 ${p.name} cruzou a casa 80 sem 2 peças e retornou ao Início (Loop do Sistema)!`,
+          "highlight",
+          { playerId: p.id },
+          p.name
+        );
+      }
+    }
+    return;
+  }
+
+  if (uId === "o-alerta" || uId === "ira-de-gaia" || uId === "elisia") {
+    const winner = activePlayers.find((p) => !p.eliminated && p.position >= 80);
+    if (winner) {
+      finishMatch(room, {
+        outcome: "victory",
+        winnerIds: [winner.id],
+        winnerNames: [winner.name],
+        winnerTeam: "solo",
+        headline: `🏆 Vitória de ${winner.name}!`,
+        reason: `${winner.name} alcançou a casa 80 em ${uName}!`,
+      });
+    }
+    return;
+  }
+
+  if (uId === "a-praga") {
+    const survivorAt80 = activePlayers.find((p) => !p.isZombie && !p.eliminated && p.position >= 80);
+    if (survivorAt80) {
+      const survivors = activePlayers.filter((p) => !p.isZombie && !p.eliminated);
+      finishMatch(room, {
+        outcome: "victory",
+        winnerIds: survivors.map((p) => p.id),
+        winnerNames: survivors.map((p) => p.name),
+        reachedBy: survivorAt80.name,
+        winnerTeam: "survivors",
+        headline: `🏆 Sobreviventes Vencem!`,
+        reason: `${survivorAt80.name} (Sobrevivente) alcançou a casa 80!`,
+      });
+      return;
+    }
+    if (activePlayers.every((p) => Boolean(p.isZombie))) {
+      finishMatch(room, {
+        outcome: "zombies_win",
+        winnerIds: activePlayers.map((p) => p.id),
+        winnerNames: activePlayers.map((p) => p.name),
+        winnerTeam: "zombies",
+        headline: `🧟 Zumbis Vencem!`,
+        reason: `Todos os jogadores viraram Zumbis! Os sobreviventes perderam.`,
+      });
+    }
+    return;
+  }
+
+  if (uId === "ablon-13") {
+    const alive = activePlayers.filter((p) => !p.eliminated);
+    if (alive.length === 0) {
+      finishMatch(room, {
+        outcome: "defeat",
+        winnerIds: [],
+        winnerNames: [],
+        winnerTeam: "none",
+        headline: `☄️ Fim de Partida — Todos Eliminados!`,
+        reason: `Todos os jogadores foram eliminados pelo meteoro em Ablon-13!`,
+      });
+      return;
+    }
+    const totalPieces = activePlayers.reduce((s, p) => s + (p.pieces || 0), 0);
+    const collectedTokens = (t.blackTokens || []).filter((tk) => tk.collected).length;
+    const cannonBuilt = Math.max(totalPieces, collectedTokens) >= 6;
+    const reached = alive.find((p) => p.position >= 80);
+    if (cannonBuilt && reached) {
+      finishMatch(room, {
+        outcome: "victory",
+        winnerIds: alive.map((p) => p.id),
+        winnerNames: alive.map((p) => p.name),
+        reachedBy: reached.name,
+        winnerTeam: "all",
+        headline: `🚀 Canhão Construído — Todos Vencem!`,
+        reason: `Os agentes coletaram as 6 peças do Canhão de Antimatéria e alcançaram a casa 80 (${reached.name})!`,
+      });
+    }
+  }
+}
+
+function resetBoardForNewMatch(room, { keepCharacters = true, startImmediately = false } = {}) {
+  const t = room.table;
+  if (room.characterMode === "random" && startImmediately) {
+    assignRandomCharactersToAll(room);
+  }
+  room.players.forEach((p) => {
+    p.position = 0;
+    p.offsetX = 0;
+    p.offsetY = 0;
+    p.isZombie = false;
+    p.zombieReverse = false;
+    p.eliminated = false;
+    p.pieces = 0;
+    p.abilityUsed = false;
+    p.awakeningUsed = false;
+    p.copiedAwakeningFrom = null;
+    p.canAdjustEvenRoll = false;
+    p.evenAdjustedThisRoll = false;
+    p.lastRoll = null;
+    if (!keepCharacters) {
+      p.charId = null;
+      p.ready = false;
+    } else {
+      p.ready = startImmediately ? Boolean(p.charId) : false;
+    }
+  });
+  t.round = 1;
+  t.activePlayerIndex = 0;
+  t.activeUniverseId = "o-alerta";
+  t.currentThemeId = "multiverso-original";
+  t.universeChangesCount = 0;
+  t.universeDeck = buildShuffledUniverseDeck(room.players.length);
+  t.convergence30Used = false;
+  t.lastUniverseTransition = null;
+  t.pendingRupturePrompt = null;
+  t.activeRuptureAlert = null;
+  t.pendingLandingHighlight = null;
+  t.finalIncursionPrompt = null;
+  t.eventRollChallenge = null;
+  t.duel = null;
+  t.cataclysm = null;
+  t.cataclysmPending = false;
+  t.lastEventResult = null;
+  t.recentRolls = [];
+  t.meteorPosition = 0;
+  t.blackTokens = [];
+  t.matchResult = null;
+  t.rematchVote = null;
+
+  if (startImmediately) {
+    shuffleArrayInPlace(room.players);
+    room.status = "started";
+  } else {
+    room.status = "lobby";
+  }
+}
+
+function resolveRematchVote(room) {
+  const rv = room.table?.rematchVote;
+  if (!rv || rv.status !== "voting") return;
+  const voterIds = Array.isArray(rv.voterIds) ? rv.voterIds : [];
+  let keepCount = 0;
+  let changeCount = 0;
+  for (const id of voterIds) {
+    if (rv.votes[id] === "change") changeCount += 1;
+    else keepCount += 1;
+  }
+
+  if (changeCount > keepCount) {
+    resetBoardForNewMatch(room, { keepCharacters: false, startImmediately: false });
+    addHistory(
+      room,
+      `🗳️ Votação encerrada: maioria (${changeCount}×${keepCount}) escolheu TROCAR de personagem. Todos voltaram ao Lobby!`,
+      "vote",
+      { keepCount, changeCount }
+    );
+    return;
+  }
+
+  const changers = room.players.filter((p) => voterIds.includes(p.id) && rv.votes[p.id] === "change");
+  if (changers.length === 0) {
+    resetBoardForNewMatch(room, { keepCharacters: true, startImmediately: true });
+    addHistory(
+      room,
+      `🗳️ Todos mantiveram os mesmos personagens! Nova partida iniciada!`,
+      "vote",
+      { keepCount, changeCount }
+    );
+    return;
+  }
+
+  const usedByKeepers = new Set(
+    room.players
+      .filter((p) => !changers.some((c) => c.id === p.id) && p.charId)
+      .map((p) => p.charId)
+  );
+  const remainingChars = CHARACTERS.filter((c) => !usedByKeepers.has(c.id));
+  if (remainingChars.length === 0) {
+    resetBoardForNewMatch(room, { keepCharacters: true, startImmediately: true });
+    addHistory(
+      room,
+      `🗳️ Maioria manteve (${keepCount}×${changeCount}), mas não sobrou nenhum personagem disponível. Todos mantiveram seus personagens e a nova partida iniciou!`,
+      "vote",
+      { keepCount, changeCount }
+    );
+    return;
+  }
+
+  rv.status = "pick_remaining";
+  rv.changerIds = changers.map((p) => p.id);
+  rv.confirmedChangerIds = [];
+  addHistory(
+    room,
+    `🗳️ Maioria manteve os personagens (${keepCount}×${changeCount}). Quem quis trocar pode escolher entre os ${remainingChars.length} personagem(ns) restante(s)!`,
+    "vote",
+    { keepCount, changeCount, changerIds: rv.changerIds }
+  );
+}
+
 function spawnBlackTokens(room) {
   const usedTiles = new Set();
   const tokens = [];
@@ -945,6 +1293,7 @@ function resetUniverseState(room, nextU) {
     p.pieces = 0;
     p.isZombie = false;
     p.zombieReverse = false;
+    p.eliminated = false;
     p.awakeningUsed = false;
     p.canAdjustEvenRoll = false;
     p.evenAdjustedThisRoll = false;
@@ -1161,7 +1510,127 @@ function triggerRuptureOnLanding(room, targetP, triggerAllowed = true) {
   );
 }
 
-function addHistory(room, text, type = "info") {
+function matchLogFilePath(code) {
+  const safeCode = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return path.join(LOGS_DIR, `${safeCode}.jsonl`);
+}
+
+function appendMatchLog(room, entry) {
+  if (!room || !room.code) return;
+  try {
+    const now = new Date();
+    const record = {
+      ts: now.toISOString(),
+      time: now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+      roomCode: room.code,
+      roomName: room.roomName || `Sala ${room.code}`,
+      status: room.status,
+      round: room.table?.round || 1,
+      universeId: room.table?.activeUniverseId || "o-alerta",
+      type: entry.type || "info",
+      actor: entry.actor || null,
+      message: String(entry.message || ""),
+      details: entry.details || null,
+    };
+    fs.promises.appendFile(matchLogFilePath(room.code), JSON.stringify(record) + "\n", "utf8").catch(() => {});
+  } catch {}
+}
+
+function readMatchLogEntries(code) {
+  const file = matchLogFilePath(code);
+  if (!fs.existsSync(file)) return [];
+  try {
+    const raw = fs.readFileSync(file, "utf8");
+    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const entries = [];
+    for (const line of lines) {
+      try {
+        entries.push(JSON.parse(line));
+      } catch {}
+    }
+    return entries;
+  } catch {
+    return [];
+  }
+}
+
+function listMatchLogs() {
+  try {
+    if (!fs.existsSync(LOGS_DIR)) return [];
+    const files = fs.readdirSync(LOGS_DIR).filter((f) => /^[A-Z0-9]{4,12}\.jsonl$/i.test(f));
+    const list = [];
+    for (const f of files) {
+      const code = f.replace(/\.jsonl$/i, "").toUpperCase();
+      const fullPath = path.join(LOGS_DIR, f);
+      let sizeBytes = 0;
+      try {
+        sizeBytes = fs.statSync(fullPath).size;
+      } catch {}
+      const entries = readMatchLogEntries(code);
+      const first = entries[0] || null;
+      const last = entries[entries.length - 1] || null;
+      const universes = [...new Set(entries.map((e) => e.universeId).filter(Boolean))];
+      const room = loadRoom(code);
+      const players = room
+        ? (room.players || []).map((p) => p.name)
+        : [...new Set(entries.map((e) => e.actor).filter(Boolean))];
+      list.push({
+        code,
+        roomName: room?.roomName || last?.roomName || `Sala ${code}`,
+        status: room?.status || last?.status || "closed",
+        entryCount: entries.length,
+        sizeBytes,
+        firstTs: first?.ts || null,
+        lastTs: last?.ts || null,
+        universes,
+        players,
+        isActiveRoom: Boolean(room),
+      });
+    }
+    return list.sort((a, b) => String(b.lastTs || "").localeCompare(String(a.lastTs || "")));
+  } catch {
+    return [];
+  }
+}
+
+function formatMatchLogAsTxt(code, entries, room) {
+  const lines = [];
+  lines.push("======================================================================");
+  lines.push(`NEXUS: RUPTURA VIRTUAL — LOG DE PARTIDA (${code})`);
+  lines.push(`Sala: ${room?.roomName || entries[entries.length - 1]?.roomName || code}`);
+  lines.push(`Status Atual: ${room?.status || entries[entries.length - 1]?.status || "encerrada"}`);
+  lines.push(`Exportado em: ${new Date().toLocaleString("pt-BR")}`);
+  if (room && Array.isArray(room.players)) {
+    lines.push("----------------------------------------------------------------------");
+    lines.push("JOGADORES ATUAIS NA SALA:");
+    for (const p of room.players) {
+      const ch = CHARACTERS.find((c) => c.id === p.charId);
+      const flags = [
+        p.isZombie ? "ZUMBI" : "Sobrevivente",
+        p.eliminated ? "ELIMINADO" : null,
+        p.pieces ? `${p.pieces} peça(s)` : null,
+      ].filter(Boolean).join(", ");
+      lines.push(`- ${p.name} | Agente: ${ch ? ch.name : "Nenhum"} | Casa: ${p.position} | ${flags}`);
+    }
+  }
+  lines.push("----------------------------------------------------------------------");
+  lines.push(`EVENTOS E ROLAGENS (${entries.length} registros):`);
+  lines.push("----------------------------------------------------------------------");
+  for (const e of entries) {
+    const dt = e.ts ? new Date(e.ts).toLocaleString("pt-BR") : e.time || "";
+    const u = e.universeId || "-";
+    const r = e.round || 1;
+    const t = String(e.type || "info").toUpperCase();
+    lines.push(`[${dt}] [R${r} · ${u}] [${t}] ${e.message}`);
+    if (e.details) {
+      lines.push(`    Detalhes: ${JSON.stringify(e.details)}`);
+    }
+  }
+  lines.push("======================================================================");
+  return lines.join("\n");
+}
+
+function addHistory(room, text, type = "info", details = null, actor = null) {
   room.table.history.unshift({
     id: crypto.randomBytes(6).toString("hex"),
     time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
@@ -1171,12 +1640,13 @@ function addHistory(room, text, type = "info") {
   if (room.table.history.length > 60) {
     room.table.history.length = 60;
   }
+  appendMatchLog(room, { type, actor, message: text, details });
 }
 
 function createInitialRoom({ nickname, roomName, visibility, characterMode, asTv = false, creatorIp = "" }) {
-  let code = generateCode(12);
+  let code = generateCode(4);
   while (loadRoom(code)) {
-    code = generateCode(12);
+    code = generateCode(4);
   }
 
   const cleanNick = String(nickname || (asTv ? "📺 TV" : "Agente 1")).trim().slice(0, 24) || "Agente 1";
@@ -1263,6 +1733,12 @@ function createInitialRoom({ nickname, roomName, visibility, characterMode, asTv
   };
 
   saveRoom(room);
+  appendMatchLog(room, {
+    type: "system",
+    actor: cleanNick,
+    message: `Sala ${code} criada por ${cleanNick}.`,
+    details: { visibility: room.visibility, characterMode: room.characterMode, asTv },
+  });
   return { room, player: room.players[0] || null, spectator: tvSpectator, token };
 }
 
@@ -1472,6 +1948,15 @@ function handleCommand(room, player, cmd) {
         if (cand && (player.id === room.hostId || canControlTarget(player, cand))) return cand;
         return player;
       })();
+      if (cmd.random) {
+        targetPlayer.charId = null;
+        targetPlayer.wantsRandom = true;
+        if (room.status !== "started") {
+          targetPlayer.ready = false;
+        }
+        addHistory(room, `🎲 ${targetPlayer.name} escolheu jogar Na Sorte (personagem será revelado ao iniciar).`);
+        break;
+      }
       const charId = String(cmd.charId || "");
       if (!CHARACTERS.some((c) => c.id === charId)) {
         throw new Error("Personagem inválido.");
@@ -1481,11 +1966,12 @@ function handleCommand(room, player, cmd) {
         throw new Error(`Este agente já está em uso por ${alreadyTaken.name}.`);
       }
       targetPlayer.charId = charId;
+      targetPlayer.wantsRandom = false;
       if (room.status !== "started") {
         targetPlayer.ready = false;
       }
       const ch = CHARACTERS.find((c) => c.id === charId);
-      addHistory(room, `${targetPlayer.name} escolheu o agente ${ch.name} (${ch.colorName}).`);
+      addHistory(room, `${targetPlayer.name} escolheu o agente ${ch.name}.`);
       break;
     }
 
@@ -1495,7 +1981,7 @@ function handleCommand(room, player, cmd) {
         : room.players.filter((p) => canControlTarget(player, p));
       if (!targetList.length) break;
       if (room.characterMode !== "random") {
-        const unchosen = targetList.filter((p) => !p.charId);
+        const unchosen = targetList.filter((p) => !p.charId && !p.wantsRandom);
         if (unchosen.length > 0) {
           throw new Error(`Escolha um personagem primeiro para: ${unchosen.map((p) => p.name).join(", ")}.`);
         }
@@ -1606,7 +2092,7 @@ function handleCommand(room, player, cmd) {
           throw new Error("Apenas o anfitrião (Host) da sala pode iniciar a partida.");
         }
         if (!isRandomChars) {
-          const unchosen = room.players.filter((p) => !p.charId);
+          const unchosen = room.players.filter((p) => !p.charId && !p.wantsRandom);
           if (unchosen.length > 0) {
             throw new Error(`Aguardando escolha de personagem de: ${unchosen.map((p) => p.name).join(", ")}.`);
           }
@@ -1619,6 +2105,13 @@ function handleCommand(room, player, cmd) {
         // Se o modo for sem escolha ("random"), sorteia 1 personagem exclusivo para cada jogador ao iniciar!
         if (isRandomChars) {
           assignRandomCharactersToAll(room);
+        } else {
+          room.players.forEach((p) => {
+            if (p.wantsRandom && !p.charId) {
+              p.charId = pickRandomAvailableCharacter(room);
+            }
+            p.wantsRandom = false;
+          });
         }
 
         // Sorteia automaticamente a ordem dos jogadores assim que entram na partida!
@@ -1645,8 +2138,9 @@ function handleCommand(room, player, cmd) {
         );
       } else {
         if (!player.charId) {
-          if (isRandomChars) {
+          if (isRandomChars || player.wantsRandom) {
             player.charId = pickRandomAvailableCharacter(room);
+            player.wantsRandom = false;
           } else {
             throw new Error("Escolha um personagem antes de entrar na partida.");
           }
@@ -2058,6 +2552,7 @@ function handleCommand(room, player, cmd) {
         addHistory(room, `📍 ${moverLabel} da casa ${oldPos} → ${targetP.position}.`);
         // Dispara automaticamente Ponto de Ruptura (?), Casa 30 (Ponto de Convergência) ou Casa 79 (Incursão Final)!
         triggerRuptureOnLanding(room, targetP, !cmd.skipTileTrigger);
+        applyAblonMeteorElimination(room);
       }
       break;
     }
@@ -2122,6 +2617,7 @@ function handleCommand(room, player, cmd) {
         const delta = Number(cmd.delta) || -1;
         t.meteorPosition = Math.max(0, Math.min(12, (t.meteorPosition || 0) + delta));
         addHistory(room, `☄️ Evento moveu o marcador de Ablon-13 para ${t.meteorPosition}/12.`, "event");
+        applyAblonMeteorElimination(room);
       }
       break;
     }
@@ -2310,6 +2806,7 @@ function handleCommand(room, player, cmd) {
         if (t.activeUniverseId === "ablon-13" && t.meteorPosition < 12) {
           t.meteorPosition += 1;
           addHistory(room, `☄️ Fim da rodada! O Meteoro Ablon-13 avançou para ${t.meteorPosition}/12!`, "highlight");
+          applyAblonMeteorElimination(room);
         }
         if (t.activeUniverseId === "ira-de-gaia") {
           t.cataclysmPending = true;
@@ -2405,6 +2902,134 @@ function handleCommand(room, player, cmd) {
     case "table.setMeteor": {
       t.meteorPosition = Math.max(0, Math.min(12, Number(cmd.position) || 0));
       addHistory(room, `☄️ Marcador do Meteoro ajustado para ${t.meteorPosition}/12.`);
+      applyAblonMeteorElimination(room);
+      break;
+    }
+
+    case "table.toggleEliminated": {
+      const targetP = room.players.find((p) => p.id === cmd.playerId) || player;
+      if (!canControlTarget(player, targetP) && player.id !== room.hostId) {
+        throw new Error("Você só pode alterar o seu próprio personagem.");
+      }
+      targetP.eliminated = !targetP.eliminated;
+      addHistory(
+        room,
+        targetP.eliminated
+          ? `💀 ${targetP.name} foi marcado como ELIMINADO.`
+          : `💚 ${targetP.name} retornou ao jogo (não eliminado).`,
+        "elimination",
+        { playerId: targetP.id, eliminated: targetP.eliminated },
+        targetP.name
+      );
+      break;
+    }
+
+    case "table.returnToLobby": {
+      if (room.status !== "finished" && player.id !== room.hostId) {
+        throw new Error("Apenas o anfitrião pode voltar ao Lobby durante uma partida em andamento.");
+      }
+      resetBoardForNewMatch(room, { keepCharacters: true, startImmediately: false });
+      addHistory(room, `🏠 ${player.name} retornou a sala para o Lobby.`, "lobby", null, player.name);
+      break;
+    }
+
+    case "table.startRematchVote": {
+      if (room.status !== "finished") {
+        throw new Error("A votação de revanche só pode ser iniciada após o fim da partida.");
+      }
+      const voters = room.players.filter((p) => Boolean(p.charId));
+      const voterList = voters.length ? voters : room.players;
+      t.rematchVote = {
+        status: "voting",
+        votes: {},
+        voterIds: voterList.map((p) => p.id),
+        changerIds: [],
+        confirmedChangerIds: [],
+        startedBy: player.name,
+        createdAt: Date.now(),
+      };
+      addHistory(
+        room,
+        `🗳️ ${player.name} clicou em Jogar Novamente: aberta votação para manter os mesmos personagens ou trocar!`,
+        "vote",
+        { voterIds: t.rematchVote.voterIds },
+        player.name
+      );
+      break;
+    }
+
+    case "table.castRematchVote": {
+      const rv = t.rematchVote;
+      if (!rv || rv.status !== "voting") {
+        throw new Error("Não há votação aberta no momento.");
+      }
+      const vote = cmd.vote === "change" ? "change" : "keep";
+      const targets = cmd.playerId
+        ? room.players.filter((p) => p.id === cmd.playerId && (canControlTarget(player, p) || player.id === room.hostId))
+        : room.players.filter((p) => canControlTarget(player, p));
+      if (!targets.length) {
+        throw new Error("Você não pode votar por este jogador.");
+      }
+      for (const tgt of targets) {
+        if (rv.voterIds.includes(tgt.id)) {
+          rv.votes[tgt.id] = vote;
+        }
+      }
+      addHistory(
+        room,
+        `🗳️ ${targets.map((x) => x.name).join(", ")} votou: ${vote === "change" ? "Trocar de personagem" : "Manter mesmo personagem"}.`,
+        "vote",
+        { vote, targetIds: targets.map((x) => x.id) },
+        player.name
+      );
+      const allVoted = rv.voterIds.every((id) => rv.votes[id] === "keep" || rv.votes[id] === "change");
+      if (allVoted) {
+        resolveRematchVote(room);
+      }
+      break;
+    }
+
+    case "table.finishRematchVote": {
+      if (player.id !== room.hostId) {
+        throw new Error("Apenas o anfitrião pode encerrar a votação antecipadamente.");
+      }
+      resolveRematchVote(room);
+      break;
+    }
+
+    case "table.pickRemainingCharacter": {
+      const rv = t.rematchVote;
+      if (!rv || rv.status !== "pick_remaining") {
+        throw new Error("A seleção de personagens restantes não está ativa.");
+      }
+      const targetP = cmd.playerId ? room.players.find((p) => p.id === cmd.playerId) : player;
+      if (!targetP || (!canControlTarget(player, targetP) && player.id !== room.hostId)) {
+        throw new Error("Você não pode alterar este jogador.");
+      }
+      if (!rv.changerIds.includes(targetP.id)) {
+        throw new Error("Apenas quem votou para trocar pode escolher outro personagem agora.");
+      }
+      if (!cmd.keepCurrent && cmd.charId) {
+        const charId = String(cmd.charId);
+        if (!CHARACTERS.some((c) => c.id === charId)) {
+          throw new Error("Personagem inválido.");
+        }
+        const conflict = room.players.find((p) => p.id !== targetP.id && p.charId === charId);
+        if (conflict) {
+          throw new Error(`Este personagem já está com ${conflict.name}.`);
+        }
+        targetP.charId = charId;
+        const ch = CHARACTERS.find((c) => c.id === charId);
+        addHistory(room, `🎭 ${targetP.name} trocou para ${ch.name} (${ch.colorName}).`, "vote", { playerId: targetP.id, charId }, targetP.name);
+      }
+      if (!rv.confirmedChangerIds.includes(targetP.id)) {
+        rv.confirmedChangerIds.push(targetP.id);
+      }
+      const allPicked = rv.changerIds.every((id) => rv.confirmedChangerIds.includes(id));
+      if (allPicked || (cmd.startNow && player.id === room.hostId)) {
+        resetBoardForNewMatch(room, { keepCharacters: true, startImmediately: true });
+        addHistory(room, `🚀 Trocas concluídas! Nova partida iniciada!`, "highlight");
+      }
       break;
     }
 
@@ -2453,24 +3078,7 @@ function handleCommand(room, player, cmd) {
     }
 
     case "table.resetMatch": {
-      if (room.characterMode === "random") {
-        assignRandomCharactersToAll(room);
-      }
-      shuffleArrayInPlace(room.players);
-      room.players.forEach((p) => {
-        p.position = 0;
-        p.offsetX = 0;
-        p.offsetY = 0;
-        p.abilityUsed = false;
-      });
-      t.activePlayerIndex = 0;
-      t.activeUniverseId = "o-alerta";
-      t.currentThemeId = "multiverso-original";
-      t.universeChangesCount = 0;
-      t.universeDeck = buildShuffledUniverseDeck(room.players.length);
-      t.convergence30Used = false;
-      t.lastUniverseTransition = null;
-      resetUniverseState(room, "o-alerta");
+      resetBoardForNewMatch(room, { keepCharacters: true, startImmediately: true });
       const orderSummary = room.players
         .map((p, i) => {
           const ch = CHARACTERS.find((c) => c.id === p.charId);
@@ -2702,7 +3310,7 @@ function handleCommand(room, player, cmd) {
     case "room.close": {
       const isHost = player.id === room.hostId;
       const providedPwd = String(cmd.password || "").trim();
-      if (!isHost && providedPwd !== "070812") {
+      if (!isHost && !isValidAdminPassword(providedPwd)) {
         throw new Error("Senha incorreta! Apenas o Admin da sala (ou quem possui a senha) pode fechar a sessão.");
       }
       room.closed = true;
@@ -2712,6 +3320,10 @@ function handleCommand(room, player, cmd) {
 
     default:
       throw new Error(`Comando desconhecido: ${type}`);
+  }
+
+  if (!room.closed && room.status === "started") {
+    evaluateMatchOutcome(room);
   }
 
   if (!room.closed) {
@@ -2886,7 +3498,7 @@ function reconstructRoomFromClientSnapshot(code, body) {
 // Fica só em memória: códigos expiram em 30 minutos.
 // =========================================================================
 const tvPairs = new Map(); // pairCode -> { createdAt, roomCode }
-const TV_PAIR_ALPHABET = "ACDEFHJKMNPRTUVWXY34679"; // sem letras/números parecidos (0/O, 1/I, 5/S...)
+const TV_PAIR_ALPHABET = "0123456789"; // código numérico de 4 dígitos exibido na TV
 const TV_PAIR_TTL_MS = 30 * 60 * 1000;
 
 function cleanupTvPairs() {
@@ -2910,7 +3522,7 @@ function createTvPairCode() {
 }
 
 function normalizeTvPairCode(raw) {
-  return String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+  return String(raw || "").replace(/[^0-9]/g, "").slice(0, 4);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -2949,7 +3561,7 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === "/api/admin/rooms" && req.method === "POST") {
       const body = await parseJsonBody(req);
-      if (String(body.password || "").trim() !== "070812") {
+      if (!isValidAdminPassword(body.password)) {
         return sendJson(res, 403, { error: "Senha de administrador incorreta." });
       }
       const rooms = listAllRooms()
@@ -2961,16 +3573,131 @@ const server = http.createServer(async (req, res) => {
           activeUniverseId: r.table?.activeUniverseId || "o-alerta",
           round: r.table?.round || 1,
           playerCount: (r.players || []).length,
+          spectatorCount: activeSpectators(r).length,
+          matchResult: r.table?.matchResult || null,
           players: (r.players || []).map((p) => ({ id: p.id, name: p.name, charId: p.charId })),
           updatedAt: r.updatedAt || 0,
         }))
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-      return sendJson(res, 200, { rooms });
+      return sendJson(res, 200, { rooms, logs: listMatchLogs() });
+    }
+
+    if (pathname === "/api/admin/logs" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      if (!isValidAdminPassword(body.password)) {
+        return sendJson(res, 403, { error: "Senha de administrador incorreta." });
+      }
+      return sendJson(res, 200, { logs: listMatchLogs() });
+    }
+
+    if (pathname === "/api/admin/logs/export" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      if (!isValidAdminPassword(body.password)) {
+        return sendJson(res, 403, { error: "Senha de administrador incorreta." });
+      }
+      const format = String(body.format || "json").toLowerCase() === "txt" ? "txt" : "json";
+      const code = body.code ? String(body.code).toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+
+      if (code) {
+        const entries = readMatchLogEntries(code);
+        const room = loadRoom(code);
+        if (!entries.length && !room) {
+          return sendJson(res, 404, { error: `Nenhum log encontrado para a sala ${code}.` });
+        }
+        if (format === "txt") {
+          return sendJson(res, 200, {
+            filename: `nexus-log-${code}-${stamp}.txt`,
+            mimeType: "text/plain;charset=utf-8",
+            content: formatMatchLogAsTxt(code, entries, room),
+          });
+        }
+        return sendJson(res, 200, {
+          filename: `nexus-log-${code}-${stamp}.json`,
+          mimeType: "application/json;charset=utf-8",
+          content: JSON.stringify(
+            {
+              exportedAt: new Date().toISOString(),
+              code,
+              roomName: room?.roomName || entries[entries.length - 1]?.roomName || code,
+              roomSnapshot: room ? sanitizeRoomForPublic(room) : null,
+              entryCount: entries.length,
+              entries,
+            },
+            null,
+            2
+          ),
+        });
+      }
+
+      const allSummaries = listMatchLogs();
+      const allData = allSummaries.map((s) => {
+        const entries = readMatchLogEntries(s.code);
+        const room = loadRoom(s.code);
+        return {
+          code: s.code,
+          roomName: s.roomName,
+          status: s.status,
+          roomSnapshot: room ? sanitizeRoomForPublic(room) : null,
+          entryCount: entries.length,
+          entries,
+        };
+      });
+
+      if (format === "txt") {
+        const txtParts = allData.map((d) => formatMatchLogAsTxt(d.code, d.entries, loadRoom(d.code)));
+        return sendJson(res, 200, {
+          filename: `nexus-todos-logs-${stamp}.txt`,
+          mimeType: "text/plain;charset=utf-8",
+          content: txtParts.join("\n\n") || "Nenhum log registrado ainda.",
+        });
+      }
+      return sendJson(res, 200, {
+        filename: `nexus-todos-logs-${stamp}.json`,
+        mimeType: "application/json;charset=utf-8",
+        content: JSON.stringify(
+          {
+            exportedAt: new Date().toISOString(),
+            totalRooms: allData.length,
+            rooms: allData,
+          },
+          null,
+          2
+        ),
+      });
+    }
+
+    if (pathname === "/api/admin/logs/delete" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      if (!isValidAdminPassword(body.password)) {
+        return sendJson(res, 403, { error: "Senha de administrador incorreta." });
+      }
+      let deletedCount = 0;
+      if (body.deleteAll) {
+        try {
+          const files = fs.readdirSync(LOGS_DIR).filter((f) => /^[A-Z0-9]{4,12}\.jsonl$/i.test(f));
+          for (const f of files) {
+            try {
+              fs.unlinkSync(path.join(LOGS_DIR, f));
+              deletedCount += 1;
+            } catch {}
+          }
+        } catch {}
+      } else if (body.code) {
+        const file = matchLogFilePath(body.code);
+        if (fs.existsSync(file)) {
+          try {
+            fs.unlinkSync(file);
+            deletedCount = 1;
+          } catch {}
+        }
+      }
+      return sendJson(res, 200, { deletedCount, logs: listMatchLogs() });
     }
 
     if (pathname === "/api/admin/rooms/close" && req.method === "POST") {
       const body = await parseJsonBody(req);
-      if (String(body.password || "").trim() !== "070812") {
+      if (!isValidAdminPassword(body.password)) {
         return sendJson(res, 403, { error: "Senha de administrador incorreta." });
       }
       let closedCount = 0;
@@ -3042,6 +3769,10 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === "/api/rooms" && req.method === "GET") {
       return sendJson(res, 200, { rooms: listOpenRooms(getClientIp(req)) });
+    }
+
+    if (pathname === "/api/streams" && req.method === "GET") {
+      return sendJson(res, 200, { rooms: listStreamingRooms() });
     }
 
     if (pathname === "/api/rooms" && req.method === "POST") {

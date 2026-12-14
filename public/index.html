@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@700;800;900&family=Rajdhani:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261207e" />
+  <link rel="stylesheet" href="styles.css?v=20261214f" />
 </head>
 <body>
   <!-- ====================================================================
@@ -65,32 +65,31 @@
         </div>
       </div>
 
-      <!-- PASSO 4: ESCOLHA DO MODO (NORMAL / TV) -->
-      <div id="stepModeBox" class="entry-step cine-step hidden">
-        <h1 class="cine-headline">Onde você vai jogar?</h1>
-        <p class="cine-subtext">Jogue normalmente neste aparelho ou use esta tela como TV (tabuleiro).</p>
-        <div class="cine-briefing-actions">
-          <button id="btnModeBoard" type="button" class="btn-primary cine-btn-yes">🎮 Modo Normal</button>
-          <button id="btnModeHorizon" type="button" class="btn-secondary cine-btn-yes">📺 Modo TV</button>
-        </div>
-        <button type="button" class="btn-text-link" onclick="document.getElementById('btnBriefingBack').click()">Alterar codinome</button>
-      </div>
-
       <!-- PASSO 3: SALAS DE TREINAMENTO (PORTAS TECNOLÓGICAS) -->
       <div id="stepActionBox" class="entry-step cine-step cine-doors-step hidden">
-        <div class="welcome-bar">
-          <span>Agente <strong id="lblPlayerGreeting">Agente</strong></span>
-          <div style="display:flex;gap:10px;align-items:center">
-            <button id="btnStep3Back" type="button" class="btn-text-link">← Voltar</button>
-            <button id="btnChangeName" type="button" class="btn-text-link">Alterar codinome</button>
+        <div class="welcome-bar agent-badge-bar">
+          <span class="agent-badge-kicker">PROJETO ESCATHON · CREDENCIAL DE ACESSO</span>
+          <div class="agent-badge-name" style="display:inline-flex;align-items:center;gap:6px">
+            <span>Agente <strong id="lblPlayerGreeting">Agente</strong></span>
+            <button id="btnChangeName" type="button" class="btn-pencil-nick" title="Alterar codinome" aria-label="Alterar codinome">
+              <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"/>
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+              </svg>
+            </button>
           </div>
+          <form id="inlineNickEditForm" class="inline-nick-form hidden">
+            <input id="inpInlineNick" type="text" minlength="2" maxlength="24" placeholder="Novo codinome" class="clean-input inline-nick-input" required />
+            <button type="submit" class="btn-primary btn-xs">OK</button>
+            <button id="btnCancelInlineNick" type="button" class="btn-ghost btn-xs">✕</button>
+          </form>
         </div>
 
-        <p class="cine-room-prompt">Escolha uma das salas de treinamento, agente.</p>
+        <p class="cine-room-prompt">Selecione um setor do Projeto Escathon para iniciar sua atividade.</p>
 
-        <div class="tech-doors-grid">
-          <!-- PORTA 01: ABRIR NOVA SALA -->
-          <button id="btnQuickCreateRoom" type="button" class="tech-door door-create">
+        <div class="tech-doors-grid four-doors">
+          <!-- SETOR 01: NOVA PARTIDA -->
+          <div class="tech-door door-create">
             <div class="door-frame-top">
               <span class="door-code">SETOR 01</span>
               <span class="door-status-led"></span>
@@ -99,12 +98,22 @@
               <div class="door-ring"></div>
               <span class="door-symbol">+</span>
             </div>
-            <strong class="door-title">Abrir Nova Sala</strong>
-            <span class="door-desc">Inicializar nova sala de treinamento e gerar link de acesso</span>
-            <span class="door-cta">ATIVAR PORTAL ▸</span>
-          </button>
+            <strong class="door-title">Nova Partida</strong>
+            <span class="door-desc">Dê um nome para sua equipe e crie a sala</span>
+            <div class="door-join-form">
+              <input
+                id="inpTeamName"
+                type="text"
+                maxlength="32"
+                placeholder="Nome da Equipe (opcional)"
+                autocomplete="off"
+                class="clean-input door-code-input"
+              />
+              <button id="btnQuickCreateRoom" type="button" class="btn-primary door-submit-btn">Criar Sala</button>
+            </div>
+          </div>
 
-          <!-- PORTA 02: ENTRAR EM SALA EXISTENTE -->
+          <!-- SETOR 02: ENTRAR NUMA SALA -->
           <div class="tech-door door-join">
             <div class="door-frame-top">
               <span class="door-code">SETOR 02</span>
@@ -114,8 +123,8 @@
               <div class="door-ring"></div>
               <span class="door-symbol">⟁</span>
             </div>
-            <strong class="door-title">Entrar em Sala Existente</strong>
-            <span class="door-desc">Insira o código ou link tecnológico de uma sala ativa</span>
+            <strong class="door-title">Entrar numa Sala</strong>
+            <span class="door-desc">Digite o código da sala ou leia o QR Code da TV</span>
             <form id="joinCodeForm" class="door-join-form">
               <input
                 id="inpRoomCode"
@@ -126,23 +135,69 @@
                 spellcheck="false"
                 class="clean-input door-code-input"
               />
-              <button type="submit" class="btn-secondary door-submit-btn">Conectar</button>
-              <button type="button" id="btnScanQrEntry" class="btn-ghost door-submit-btn" title="Ler QR Code da sala na TV">📷 Ler QR Code</button>
-              <button type="button" id="btnJoinSpectator" class="btn-ghost door-submit-btn" title="Entrar somente para assistir a partida">👁 Assistir</button>
+              <button type="submit" class="btn-secondary door-submit-btn">Digitar o Código</button>
+              <button type="button" id="btnScanQrEntry" class="btn-ghost door-submit-btn btn-holo-inline" title="Ler QR Code da sala na TV">
+                <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 7V5a2 2 0 0 1 2-2h2"/>
+                  <path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+                  <path d="M21 17v2a2 2 0 0 1-2 2h-2"/>
+                  <path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+                  <rect x="7" y="7" width="10" height="10" rx="1"/>
+                </svg>
+                <span>Ler QR Code (TV)</span>
+              </button>
             </form>
           </div>
-        </div>
 
-        <!-- Seletor do Modo Horizon (Controle pelo Celular sem Tabuleiro) -->
-        <div class="horizon-entry-bar">
-          <button id="btnToggleHorizonEntry" type="button" class="horizon-toggle-btn" aria-pressed="false">
-            <span class="hz-toggle-icon">📱</span>
-            <div class="hz-toggle-copy">
-              <strong>Entrar em Modo Horizon</strong>
-              <small>Controle pelo celular (sem mapa) enquanto o tabuleiro fica na TV / PC</small>
+          <!-- SETOR 03: STREAMING (ASSISTIR PARTIDAS) -->
+          <div class="tech-door door-stream">
+            <div class="door-frame-top">
+              <span class="door-code">SETOR 03</span>
+              <span class="door-status-led stream"></span>
             </div>
-            <span id="hzEntryStatusPill" class="hz-status-pill">OFF</span>
-          </button>
+            <div class="door-portal-core stream">
+              <div class="door-ring"></div>
+              <svg class="holo-portal-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/>
+                <circle cx="12" cy="12" r="2.8"/>
+              </svg>
+            </div>
+            <strong class="door-title">Streaming</strong>
+            <span class="door-desc">Clique em uma sala para assistir a partida ao vivo</span>
+            <div class="stream-rooms-box">
+              <div class="stream-rooms-toolbar">
+                <span class="clean-sub-label">Salas ao vivo</span>
+                <button type="button" id="btnRefreshStreams" class="btn-ghost btn-xs">↻</button>
+              </div>
+              <div id="streamingRoomsList" class="stream-rooms-list">Carregando salas...</div>
+            </div>
+          </div>
+
+          <!-- SETOR 04: BOAS-VINDAS AO PROJETO (GUIA / TUTORIAL) -->
+          <div class="tech-door door-guide">
+            <div class="door-frame-top">
+              <span class="door-code">SETOR 04</span>
+              <span class="door-status-led guide"></span>
+            </div>
+            <div class="door-portal-core guide">
+              <div class="door-ring"></div>
+              <svg class="holo-portal-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" stroke-dasharray="3 2"/>
+                <path d="M9.5 9.2a2.7 2.7 0 0 1 5.1.9c0 1.8-2.6 2.3-2.6 3.9"/>
+                <circle cx="12" cy="17.3" r="0.7" fill="currentColor"/>
+              </svg>
+            </div>
+            <strong class="door-title">Boas-Vindas ao Projeto</strong>
+            <span class="door-desc">Resumo Rápido das Regras</span>
+            <div class="door-join-form">
+              <button id="btnOpenProjectGuideEntry" type="button" class="btn-sector-guide door-submit-btn btn-holo-inline">
+                <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+                </svg>
+                <span>Abrir Guia</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <!-- Se o jogador já tiver salas salvas no navegador (Anti-F5), aparece de forma discreta -->
@@ -150,17 +205,15 @@
           <span class="clean-sub-label">Continuar missão recente:</span>
           <div id="savedRoomsList" class="saved-rooms-list"></div>
         </div>
-
-        <div class="doors-admin-footer">
-          <button id="btnOpenAdminRoomsInline" type="button" class="btn-ghost btn-xs">
-            🔐 Gerenciar / Fechar Salas (Admin)
-          </button>
-        </div>
       </div>
     </div>
 
-    <button id="btnOpenAdminRooms" type="button" class="admin-rooms-fab" title="Gerenciar e fechar salas abertas (Admin)">
-      🔐 Admin · Salas
+    <button id="btnOpenAdminRooms" type="button" class="admin-rooms-fab btn-holo-inline" title="Gerenciar e fechar salas abertas (Admin)">
+      <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+        <path d="M9.5 12a2.5 2.5 0 0 1 5 0v2h-5v-2Z"/>
+      </svg>
+      <span>Admin · Salas</span>
     </button>
   </section>
 
@@ -172,97 +225,70 @@
       <header class="lobby-header">
         <div class="lobby-title-group">
           <img src="assets/logo.png" alt="Nexus: Ruptura" class="lobby-mini-logo" />
-          <div>
-            <h1>Sala de Espera</h1>
-            <span class="lobby-sub">Universo inicial: <strong>O Alerta</strong></span>
+          <div class="lobby-code-inline">
+            <div id="lobbyCodePill" class="code-pill clickable-code-pill" role="button" tabindex="0" title="Clique para copiar o código da sala">
+              <strong id="lobbyInviteCode">----</strong>
+            </div>
+            <button id="btnCopyRoomCode" type="button" class="btn-ghost btn-icon-sm" title="Copiar código da sala" aria-label="Copiar código da sala">
+              📋
+            </button>
           </div>
         </div>
 
         <div class="lobby-invite-group">
-          <div id="lobbyCodePill" class="code-pill clickable-code-pill" role="button" tabindex="0" title="Clique para copiar o código da sala">
-            <span>Código:</span>
-            <strong id="lobbyInviteCode">------</strong>
-          </div>
-          <button id="btnCopyRoomCode" type="button" class="btn-secondary btn-sm" title="Copiar apenas o código/ID da sala">
-            🔑 Copiar código
-          </button>
-          <button id="btnCopyInvite" type="button" class="btn-secondary btn-sm" title="Copiar link completo de convite">
+          <button id="btnCopyInvite" type="button" class="btn-secondary btn-sm desktop-only-btn" title="Copiar link completo de convite">
             🔗 Copiar link
           </button>
-          <button id="btnPairTv" type="button" class="btn-secondary btn-sm" title="Conectar uma TV a esta sala com o código de 4 dígitos">
-            📺 Conectar TV
+          <button id="btnPairTv" type="button" class="btn-secondary btn-sm btn-screencast" title="Conectar esta partida na TV" aria-label="Conectar esta partida na TV">
+            <svg class="screencast-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/>
+              <line x1="2" y1="20" x2="2.01" y2="20"/>
+            </svg>
+            <span class="btn-label-desktop">Conectar TV</span>
           </button>
-          <button id="btnToggleHorizonLobby" type="button" class="btn-ghost btn-sm horizon-lobby-btn" aria-pressed="false" title="Jogar pelo celular como controle sem ver o tabuleiro">
+          <button id="btnToggleHorizonLobby" type="button" class="btn-ghost btn-sm horizon-lobby-btn desktop-only-btn" aria-pressed="false" title="Jogar pelo celular como controle sem ver o tabuleiro">
             📱 Modo Horizon: <span id="hzLobbyStatusText">OFF</span>
           </button>
-          <button id="btnLobbyCloseSession" type="button" class="btn-ghost btn-sm" style="color:#fca5a5;border-color:rgba(239,68,68,0.35)">
-            Encerrar Sessão
+          <button id="btnToggleLobbyPlayers" type="button" class="btn-ghost btn-sm lobby-players-toggle-btn" title="Ver jogadores na sala">
+            👥 <span id="lobbyPlayerCountBtn">1</span>/8
           </button>
-          <button id="btnBackToDirectory" type="button" class="btn-ghost btn-sm">
-            Sair
+          <button id="btnOpenProjectGuideLobby" type="button" class="btn-ghost btn-sm btn-guide-green" title="Boas-Vindas ao Projeto (Resumo Rápido das Regras)" aria-label="Resumo Rápido das Regras">
+            <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" stroke-dasharray="3 2"/>
+              <path d="M9.5 9.2a2.7 2.7 0 0 1 5.1.9c0 1.8-2.6 2.3-2.6 3.9"/>
+              <circle cx="12" cy="17.3" r="0.8" fill="currentColor"/>
+            </svg>
+          </button>
+          <button id="btnOpenMobileLobbyDrawer" type="button" class="btn-ghost btn-sm mobile-only-drawer-btn" title="Ajustes e Jogadores" aria-label="Ajustes">
+            ☰ Ajustes
+          </button>
+          <button id="btnLobbyCloseSession" type="button" class="btn-ghost btn-sm btn-close-x" title="Encerrar Sessão" aria-label="Encerrar Sessão">
+            ✕
+          </button>
+          <button id="btnBackToDirectory" type="button" class="btn-ghost btn-sm btn-back-arrow" title="Sair da sala" aria-label="Sair da sala">
+            ←
           </button>
         </div>
       </header>
 
-      <!-- Barra de Modo de Personagens (Escolha Livre vs Sem Escolha / Sorteio) -->
+      <!-- Barra de Modo de Personagens (Somente Host define: Selecionar vs Aleatório) -->
       <div id="lobbyCharModeBar" class="lobby-char-mode-bar">
         <div class="char-mode-info">
-          <span class="char-mode-kicker">MODO DA PARTIDA</span>
-          <span id="lobbyCharModeDesc" class="char-mode-desc">Cada jogador escolhe seu personagem · Ordem dos turnos sorteada ao entrar na partida.</span>
+          <span class="char-mode-kicker">MODO</span>
+          <span id="lobbyCharModeDesc" class="char-mode-desc">Cada jogador escolhe seu personagem.</span>
         </div>
         <div id="lobbyCharModeControls" class="char-mode-toggle-group">
-          <button id="btnModeChooseChar" type="button" class="char-mode-btn active">
-            🎭 Escolher Personagens
+          <button id="btnModeChooseChar" type="button" class="char-mode-btn active" title="Selecionar Personagens" aria-label="Selecionar Personagens">
+            🎭 <span class="mode-btn-txt">Selecionar</span>
           </button>
-          <button id="btnModeRandomChar" type="button" class="char-mode-btn">
-            🎲 Sem Escolha (Sorteio)
+          <button id="btnModeRandomChar" type="button" class="char-mode-btn" title="Aleatório (Sorteio)" aria-label="Aleatório">
+            🎲 <span class="mode-btn-txt">Aleatório</span>
           </button>
         </div>
-        <span id="lobbyCharModeGuestBadge" class="char-mode-guest-badge hidden">🎭 Escolher Personagens</span>
+        <span id="lobbyCharModeGuestBadge" class="char-mode-guest-badge hidden">🎭</span>
       </div>
 
-      <div class="lobby-grid">
-        <!-- Coluna Esquerda: Jogadores na Sala -->
-        <div class="lobby-card lobby-players-card">
-          <div class="lobby-card-header">
-            <h2>Jogadores na Sala (<span id="lobbyPlayerCount">1</span>/8)</h2>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <button id="btnShuffleTurnOrder" type="button" class="btn-ghost btn-xs hidden" title="Sortear ordem de turnos aleatoriamente">
-                🎲 Sortear Ordem
-              </button>
-              <button id="btnAddExtraAgent" type="button" class="btn-ghost btn-xs" title="Adicionar mais um personagem na mesa">
-                + Jogador (neste PC)
-              </button>
-            </div>
-          </div>
-          <span id="lobbyTurnOrderHint" class="muted-hint">🔀 A ordem dos jogadores será sorteada automaticamente assim que entrarem na partida!</span>
-          <ul id="lobbyPlayersList" class="lobby-players-list"></ul>
-        </div>
-
-        <!-- Banner exibido quando o Modo Sem Escolha (Sorteio) está ativo -->
-        <div id="lobbyRandomModeBanner" class="lobby-card lobby-random-mode-card hidden">
-          <div class="random-mode-icon">🎲</div>
-          <h3>Personagens e Ordem Sorteados Automaticamente</h3>
-          <p>Neste modo os jogadores <strong>não escolhem</strong> os personagens. Assim que a partida iniciar, o sistema sorteará <strong>1 personagem exclusivo para cada jogador</strong> e definirá aleatoriamente a <strong>ordem dos turnos</strong>!</p>
-          <span class="random-mode-cta">Clique em <strong>✅ Pronto!</strong> abaixo para confirmar presença.</span>
-        </div>
-
-        <!-- Centro: Arte do personagem sob o mouse + Habilidades -->
-        <div id="lobbyDetailCard" class="lobby-card lobby-detail-card">
-          <div id="lobbyCharDetail" class="char-detail-banner"></div>
-        </div>
-
-        <!-- Direita: Lista de Avatares -->
-        <div id="lobbyListCard" class="lobby-card lobby-list-card">
-          <div class="lobby-card-header">
-            <h2>Escolha seu Avatar</h2>
-            <span class="muted-hint hidden"></span>
-          </div>
-          <div id="lobbyCharactersGrid" class="char-name-list"></div>
-        </div>
-      </div>
-
-      <footer class="lobby-footer">
+      <footer class="lobby-footer lobby-footer-top">
         <button id="btnLobbyReady" type="button" class="btn-secondary btn-lg lobby-ready-btn">
           ✅ Pronto
         </button>
@@ -276,6 +302,70 @@
           Iniciar em Modo Playtest (Dados Físicos)
         </button>
       </footer>
+
+      <div class="lobby-grid">
+        <!-- Lista de Jogadores na Sala (Suspensa/recolhível no celular/Horizon) -->
+        <div id="lobbyPlayersCard" class="lobby-card lobby-players-card">
+          <div class="lobby-card-header">
+            <h2>Jogadores (<span id="lobbyPlayerCount">1</span>/8)</h2>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button id="btnShuffleTurnOrder" type="button" class="btn-ghost btn-xs hidden"></button>
+              <button id="btnAddExtraAgent" type="button" class="btn-ghost btn-xs desktop-only-btn" title="Adicionar mais um personagem na mesa">
+                + Jogador (neste PC)
+              </button>
+              <button id="btnCloseLobbyPlayersDrawer" type="button" class="btn-ghost btn-xs hidden">✕</button>
+            </div>
+          </div>
+          <ul id="lobbyPlayersList" class="lobby-players-list"></ul>
+        </div>
+
+        <!-- Banner exibido quando o Modo Sem Escolha (Sorteio) está ativo -->
+        <div id="lobbyRandomModeBanner" class="lobby-card lobby-random-mode-card hidden">
+          <div class="random-mode-icon">🎲</div>
+          <h3>Personagens Sorteados ao Iniciar</h3>
+          <p>Neste modo, o sistema sorteará <strong>1 personagem exclusivo para cada jogador</strong> assim que a partida iniciar.</p>
+          <span class="random-mode-cta">Clique em <strong>✅ Pronto!</strong> acima para confirmar presença.</span>
+        </div>
+
+        <!-- Direita: Grid de Ícones dos Personagens -->
+        <div id="lobbyListCard" class="lobby-card lobby-list-card">
+          <div class="lobby-card-header">
+            <h2 id="lobbyCharPickerTitle">Jogar com:</h2>
+            <span class="muted-hint hidden"></span>
+          </div>
+          <div id="lobbyCharactersGrid" class="char-icon-grid"></div>
+        </div>
+
+        <!-- Centro: Arte do personagem clicado + Habilidades -->
+        <div id="lobbyDetailCard" class="lobby-card lobby-detail-card">
+          <div id="lobbyCharDetail" class="char-detail-banner"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Menu Lateral Mobile (Ajustes + Jogadores + Screencast + Guia + Sair) -->
+    <div id="mobileLobbyDrawer" class="mobile-lobby-drawer hidden" role="dialog" aria-modal="true">
+      <div id="mobileLobbyDrawerBackdrop" class="mobile-drawer-backdrop"></div>
+      <aside class="mobile-drawer-panel">
+        <div class="mobile-drawer-header">
+          <strong>⚙️ Ajustes</strong>
+          <button id="btnCloseMobileLobbyDrawer" type="button" class="btn-ghost btn-xs">✕</button>
+        </div>
+        <div class="mobile-drawer-actions">
+          <button id="btnMobCopyCode" type="button" class="btn-secondary btn-sm">📋 Copiar Código (<span id="mobDrawerCodeLbl">----</span>)</button>
+          <button id="btnMobCopyLink" type="button" class="btn-ghost btn-sm">🔗 Copiar Link de Convite</button>
+          <button id="btnMobPairTv" type="button" class="btn-secondary btn-sm">📺 Conectar na TV (Screencast)</button>
+          <button id="btnMobOpenGuide" type="button" class="btn-ghost btn-sm btn-guide-green">❓ Guia Rápido (Regras)</button>
+        </div>
+        <div class="mobile-drawer-players">
+          <div class="mobile-drawer-sub">👥 Jogadores na Partida (<span id="mobDrawerPlayerCount">1</span>/8)</div>
+          <ul id="mobileDrawerPlayersList" class="lobby-players-list"></ul>
+        </div>
+        <div class="mobile-drawer-footer">
+          <button id="btnMobCloseSession" type="button" class="btn-ghost btn-sm btn-danger-outline hidden">✕ Encerrar Sala</button>
+          <button id="btnMobLeaveRoom" type="button" class="btn-ghost btn-sm">← Sair da Sala</button>
+        </div>
+      </aside>
     </div>
   </section>
 
@@ -304,6 +394,14 @@
       <!-- DIREITA DO TOPO: FERRAMENTAS DISCRETAS -->
       <div class="topbar-tools">
         <span id="tableRoomCodeLabel" class="room-code-tag clickable-code-pill" role="button" tabindex="0" title="Clique para copiar o código da sala">SALA</span>
+        <button id="btnOpenProjectGuideGame" type="button" class="btn-ghost btn-xs btn-guide-green btn-holo-inline" title="Boas-Vindas ao Projeto (Resumo Rápido das Regras)">
+          <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke-dasharray="3 2"/>
+            <path d="M9.5 9.2a2.7 2.7 0 0 1 5.1.9c0 1.8-2.6 2.3-2.6 3.9"/>
+            <circle cx="12" cy="17.3" r="0.8" fill="currentColor"/>
+          </svg>
+          <span>Regras</span>
+        </button>
         <button id="btnTableCopyCode" type="button" class="btn-ghost btn-xs" title="Copiar apenas o código/ID da sala">🔑 Código</button>
         <button id="btnTableCopyLink" type="button" class="btn-ghost btn-xs" title="Copiar link de convite">🔗 Convite</button>
         <div class="camera-toolbar">
@@ -1003,15 +1101,16 @@
         </div>
 
         <form id="pairTvForm" class="pair-tv-manual-form">
-          <label for="inpPairTvCode" class="clean-sub-label">Ou digite o código de 4 caracteres da TV:</label>
+          <label for="inpPairTvCode" class="clean-sub-label">Ou digite o código numérico de 4 dígitos exibido na TV:</label>
           <div class="join-inline-form">
             <input
               id="inpPairTvCode"
               type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
               maxlength="4"
-              placeholder="EX: K7M2"
+              placeholder="EX: 4827"
               autocomplete="off"
-              autocapitalize="characters"
               spellcheck="false"
               class="clean-input pair-tv-input"
               required
@@ -1052,13 +1151,139 @@
       <div id="adminRoomsPanel" class="admin-rooms-panel hidden">
         <div class="admin-rooms-toolbar">
           <span id="adminRoomsCount" class="clean-sub-label">0 salas abertas</span>
-          <div style="display:flex;gap:8px">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button id="btnAdminRefreshRooms" type="button" class="btn-ghost btn-xs">↻ Atualizar</button>
+            <button id="btnAdminExportAllJson" type="button" class="btn-ghost btn-xs" title="Exportar logs de todas as partidas em JSON">📥 Logs (JSON)</button>
+            <button id="btnAdminExportAllTxt" type="button" class="btn-ghost btn-xs" title="Exportar logs de todas as partidas em TXT">📄 Logs (TXT)</button>
             <button id="btnAdminCloseAllRooms" type="button" class="btn-ghost btn-xs btn-danger-outline">⚠️ Fechar Todas</button>
           </div>
         </div>
         <p id="adminPanelFeedback" class="feedback-msg hidden"></p>
         <div id="adminRoomsList" class="admin-rooms-list"></div>
+        <div class="admin-logs-section">
+          <div class="admin-logs-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span class="clean-sub-label">📜 Logs de Partidas Gravados</span>
+            <button id="btnAdminDeleteAllLogs" type="button" class="btn-ghost btn-xs btn-danger-outline">🗑️ Excluir Todos Logs</button>
+          </div>
+          <div id="adminLogsList" class="admin-rooms-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Partida Finalizada + Votação de Revanche -->
+  <div id="matchFinishModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog match-finish-dialog">
+      <div class="match-finish-badge" id="matchFinishBadge">🏁 PARTIDA FINALIZADA</div>
+      <h2 id="matchFinishHeadline" class="match-finish-headline">Vitória!</h2>
+      <p id="matchFinishReason" class="match-finish-reason"></p>
+      <div id="matchFinishMeta" class="match-finish-meta"></div>
+
+      <!-- Etapa 1: Escolher Jogar Novamente ou Voltar ao Lobby -->
+      <div id="matchFinishActions" class="match-finish-actions hidden">
+        <button id="btnMatchPlayAgain" type="button" class="btn-primary">🔄 Jogar Novamente</button>
+        <button id="btnMatchBackToLobby" type="button" class="btn-secondary">🏠 Voltar para o Lobby</button>
+      </div>
+
+      <!-- Etapa 2: Votação (Manter personagens ou Trocar) -->
+      <div id="matchRematchVoteBox" class="match-vote-box hidden">
+        <h3 class="match-vote-title">Manter os mesmos personagens ou trocar?</h3>
+        <div id="matchVoteButtons" class="match-vote-buttons">
+          <button id="btnVoteKeepChars" type="button" class="btn-secondary">🛡️ Manter mesmo personagem</button>
+          <button id="btnVoteChangeChars" type="button" class="btn-primary">🎭 Trocar de personagem</button>
+        </div>
+        <div id="matchVoteStatus" class="match-vote-status"></div>
+        <div id="matchVoteHostControls" class="match-vote-host hidden">
+          <button id="btnHostFinishVote" type="button" class="btn-ghost btn-xs">Encerrar Votação Agora</button>
+        </div>
+      </div>
+
+      <!-- Etapa 3: Maioria manteve, mas quem quis trocar escolhe dos restantes -->
+      <div id="matchPickRemainingBox" class="match-vote-box hidden">
+        <h3 class="match-vote-title">Escolha entre os personagens restantes</h3>
+        <p id="matchPickRemainingInfo" class="match-finish-reason"></p>
+        <div id="matchRemainingCharsGrid" class="match-remaining-grid"></div>
+        <div id="matchPickRemainingStatus" class="match-vote-status"></div>
+        <div id="matchPickHostControls" class="match-vote-host hidden">
+          <button id="btnHostStartAfterPick" type="button" class="btn-primary btn-sm">🚀 Iniciar Partida Agora</button>
+        </div>
+      </div>
+
+      <p id="matchFinishSpectatorNote" class="match-spectator-note hidden">
+        👁 Modo Espectador — aguardando decisão dos jogadores.
+      </p>
+    </div>
+  </div>
+
+  <!-- Modal no Celular: Escolher Modo Horizon ou Tabuleiro -->
+  <div id="mobileModePromptModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog match-finish-dialog">
+      <div class="match-finish-badge">📱 MODO DE JOGO NO CELULAR</div>
+      <h2 class="match-finish-headline">Modo Horizon ou Tabuleiro?</h2>
+      <div class="mobile-mode-options">
+        <button id="btnChooseMobileHorizon" type="button" class="mobile-mode-choice-btn primary">
+          <strong>📱 Modo Horizon (Controle)</strong>
+          <small>Indicado para quando estiver jogando pela TV ou transmitindo a tela.</small>
+        </button>
+        <button id="btnChooseMobileBoard" type="button" class="mobile-mode-choice-btn">
+          <strong>🎲 Modo Tabuleiro</strong>
+          <small>Indicado caso vá jogar vendo o tabuleiro diretamente pelo celular.</small>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Guia: Boas-Vindas ao Projeto (Nebula / Empresa Escathon) -->
+  <div id="projectGuideModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="projectGuideBackdrop"></div>
+    <div class="modal-dialog project-guide-dialog">
+      <div class="guide-nebula-header">
+        <img src="assets/avatar_nebula.jpg" alt="Nebula" class="guide-nebula-avatar" />
+        <div class="guide-nebula-intro">
+          <div class="guide-nebula-kicker">PROJETO ESCATHON · ORIENTAÇÃO OFICIAL</div>
+          <h2>Boas-Vindas ao Projeto</h2>
+          <p class="guide-nebula-speech">
+            "Olá, agente. Sou <strong>Nebula</strong>, do Projeto Escathon. Aqui está o resumo rápido para você dominar a missão."
+          </p>
+        </div>
+        <button id="btnCloseProjectGuide" type="button" class="btn-ghost btn-xs">✕</button>
+      </div>
+
+      <div class="guide-tabs" role="tablist">
+        <button type="button" class="guide-tab-btn active" data-guide-tab="tutorial">▶ Como Jogar</button>
+        <button type="button" class="guide-tab-btn" data-guide-tab="elements">🧩 O que é cada coisa</button>
+        <button type="button" class="guide-tab-btn" data-guide-tab="universes">🌌 Fases (Universos)</button>
+      </div>
+
+      <div class="guide-tab-body" data-guide-panel="tutorial">
+        <ol class="guide-steps-list">
+          <li><strong>1. Escolha seu Agente:</strong> No Lobby, selecione um personagem (ou <em>Na Sorte</em>) e clique em <strong>Pronto</strong>.</li>
+          <li><strong>2. Role e Avance:</strong> Na sua vez, role o dado de movimento e mova seu agente pela trilha de <strong>0 a 80</strong>.</li>
+          <li><strong>3. Ative Rupturas (?):</strong> Ao cair em uma casa <strong>?</strong>, role os <strong>2 Dados de Evento</strong>. Resultados extremos (como 2 ou 12) podem trocar o Universo! <em>(Os efeitos das casas só são ativados ao se mover normalmente para elas, nunca por recuo ou avanço.)</em></li>
+          <li><strong>4. Cumpra a Missão:</strong> Vença alcançando a <strong>Casa 80</strong> ou completando o objetivo do Universo ativo.</li>
+        </ol>
+      </div>
+
+      <div class="guide-tab-body hidden" data-guide-panel="elements">
+        <ul class="guide-items-list">
+          <li><strong>Trilha (0 a 80):</strong> Caminho do Início (0) até o Fim (80). A casa <strong>30</strong> é Convergência e a <strong>79</strong> é Incursão Final.</li>
+          <li><strong>Pontos de Ruptura (?):</strong> Disparam Eventos Nexus (2 dados) que mudam posições, peças ou o próprio Universo. <strong>Importante:</strong> os efeitos das casas só ativam ao se mover normalmente para lá, e não por efeitos de recuo ou avanço.</li>
+          <li><strong>Habilidade &amp; Despertar:</strong> Cada agente tem 1 Habilidade base e 1 <strong>Despertar Nexus</strong> (ativado fora de <em>O Alerta</em>).</li>
+          <li><strong>TV &amp; Modo Horizon:</strong> Conecte uma TV para exibir o tabuleiro e use o celular em Modo Horizon como controle individual.</li>
+        </ul>
+      </div>
+
+      <div class="guide-tab-body hidden" data-guide-panel="universes">
+        <ul class="guide-items-list">
+          <li><strong>O Alerta:</strong> Corrida direta — quem chegar primeiro na casa 80 vence.</li>
+          <li><strong>A Praga:</strong> Sobreviventes vencem se 1 chegar à casa 80; Zumbis vencem se infectarem todos.</li>
+          <li><strong>Ablon-13:</strong> Colete as 6 peças do Canhão e chegue à casa 80 antes do meteoro eliminar todos.</li>
+          <li><strong>Overdrive:</strong> Colete ao menos 2 peças e chegue à casa 80 (sem 2 peças, volta ao Início).</li>
+          <li><strong>Elísia:</strong> Duelos ao ultrapassar oponentes — quem chegar primeiro à casa 80 vence.</li>
+          <li><strong>Ira de Gaia:</strong> Cataclismas a cada rodada — quem chegar primeiro à casa 80 vence.</li>
+        </ul>
       </div>
     </div>
   </div>
@@ -1074,6 +1299,6 @@
   <script src="vendor/qrcode.js"></script>
   <script src="vendor/jsQR.js"></script>
   <script src="board-data.js?v=20261207e"></script>
-  <script src="app.js?v=20261212a"></script>
+  <script src="app.js?v=20261214e"></script>
 </body>
 </html>
