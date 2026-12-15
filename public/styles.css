@@ -5990,6 +5990,20 @@ body.vp-mobile-landscape .hz-command-station .hz-last-event-box {
   max-height: 58px;
 }
 
+body.vp-mobile-landscape .mission-intro-stage {
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+body.vp-mobile-landscape .mission-squad-card {
+  padding: 6px;
+}
+
+body.vp-mobile-landscape .mission-squad-card img {
+  width: 66px;
+  height: 66px;
+}
+
 .cataclysm-stage-overlay.kind-terremoto { --cat-glow: #f59e0b; }
 .cataclysm-stage-overlay.kind-vulcao    { --cat-glow: #ef4444; }
 .cataclysm-stage-overlay.kind-tsunami   { --cat-glow: #0ea5e9; }

@@ -965,7 +965,7 @@
         : `Equipe ${rawTeam}`
       : "Equipe Nexus";
 
-    const missionFullText = `${teamLabel.toUpperCase()} — MODO DE TESTE ATIVADO!\nMISSÃO: ${missionName.toUpperCase()}!`;
+    const missionFullText = teamLabel.toUpperCase();
     if (els.missionIntroTitle) {
       els.missionIntroTitle.textContent = "";
       els.missionIntroTitle.classList.add("typewriter-mode", "typing");
@@ -3417,13 +3417,6 @@
       g.appendChild(innerPoly);
 
       if (!(cs.useSpecialTextures && (tile.id === 30 || tile.id === 79))) {
-        const numBg = document.createElementNS(svgNS, "circle");
-        numBg.setAttribute("class", "hex-num-bg");
-        numBg.setAttribute("cx", tile.cx);
-        numBg.setAttribute("cy", tile.cy);
-        numBg.setAttribute("r", tile.id === 0 || tile.id === 80 ? "24" : "20");
-        g.appendChild(numBg);
-
         const text = document.createElementNS(svgNS, "text");
         text.setAttribute("class", "hex-label");
         text.setAttribute("x", tile.cx);
