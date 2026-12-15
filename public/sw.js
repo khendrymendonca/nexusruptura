@@ -1,4 +1,4 @@
-const CACHE_NAME = "nexus-ruptura-pwa-v20261215af";
+const CACHE_NAME = "nexus-ruptura-pwa-v20261215ag";
 
 const PRECACHE_URLS = [
   "/",

@@ -11150,9 +11150,27 @@ body.mobile-horizon-lobby .lobby-players-card.drawer-open #btnCloseLobbyPlayersD
 }
 
 .mobile-drawer-players {
-  flex: 1;
-  min-height: 0;
+  flex: 0 0 auto;
+  min-height: 96px;
+  overflow: visible;
+}
+
+.lobby-char-detail .char-detail-texts:only-child {
+  grid-column: 1 / -1 !important;
+  width: 100%;
+}
+
+body.vp-mobile-landscape .lobby-char-detail,
+body.vp-compact-width .lobby-char-detail {
+  grid-template-columns: minmax(0, 1fr) !important;
   overflow-y: auto;
+  max-height: 100%;
+}
+
+body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
+  max-height: 140px;
+  width: auto;
+  margin: 0 auto;
 }
 
 .mobile-drawer-sub {
