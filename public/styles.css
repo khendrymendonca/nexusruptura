@@ -5362,7 +5362,7 @@ body {
 }
 
 .modal-overlay {
-  z-index: 120 !important;
+  z-index: 9500 !important;
 }
 
 .rupture-modal-dialog {
