@@ -8170,9 +8170,23 @@ body.vp-mobile-landscape .hz-command-station .hz-last-event-box {
       max(20px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   }
 
-  .cine-letterbox,
-  .admin-rooms-fab {
+  .cine-letterbox {
     display: none !important;
+  }
+
+  .admin-rooms-fab {
+    display: inline-flex !important;
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    padding: 5px 10px;
+    font-size: 0.7rem;
+    z-index: 520;
+  }
+
+  .admin-rooms-dialog {
+    width: min(94vw, 680px);
+    max-height: 88dvh;
+    overflow-y: auto;
   }
 
   .entry-box,
