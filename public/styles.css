@@ -5867,6 +5867,109 @@ body.vp-mobile-portrait .fs-dock-right {
   grid-row: 2;
 }
 
+/* Ajuste fino Modo Horizon em celulares paisagem baixos (ex: 873x393) */
+body.vp-mobile-landscape .horizon-panel {
+  grid-template-rows: 36px auto minmax(0, 1fr);
+  gap: 4px !important;
+}
+
+body.vp-mobile-landscape .horizon-panel .hz-header {
+  height: 36px;
+  min-height: 36px;
+  max-height: 36px;
+}
+
+body.vp-mobile-landscape .hz-radar-wrap {
+  height: 28px;
+  padding: 5px 12px 2px;
+}
+
+body.vp-mobile-landscape .hz-local-agents .local-chip {
+  padding: 2px 8px;
+  font-size: 0.65rem;
+}
+
+body.vp-mobile-landscape .horizon-panel .hz-char-card {
+  gap: 8px;
+}
+
+body.vp-mobile-landscape .hz-portrait-frame {
+  width: 64px;
+}
+
+body.vp-mobile-landscape .hz-portrait-frame .hz-char-portrait {
+  min-height: 68px;
+}
+
+body.vp-mobile-landscape .horizon-panel .hz-char-info {
+  padding: 4px 0;
+  gap: 2px;
+}
+
+body.vp-mobile-landscape .horizon-panel .hz-char-name {
+  font-size: 0.88rem;
+}
+
+body.vp-mobile-landscape .horizon-panel .hz-open-card-btn {
+  padding: 4px 8px;
+  font-size: 0.68rem;
+}
+
+body.vp-mobile-landscape .hz-col-left .hz-move-card {
+  padding: 4px 8px !important;
+  gap: 3px;
+}
+
+body.vp-mobile-landscape .hz-col-left .hz-step-btn {
+  height: 24px !important;
+  font-size: 0.68rem;
+}
+
+body.vp-mobile-landscape .hz-col-left .hz-log-card {
+  min-height: 52px;
+  padding: 4px 8px !important;
+}
+
+body.vp-mobile-landscape .hz-command-station {
+  padding: 6px 10px !important;
+  gap: 4px;
+}
+
+body.vp-mobile-landscape .hz-command-core {
+  gap: 4px;
+}
+
+body.vp-mobile-landscape .hz-command-station.state-move .hz-big-roll-btn,
+body.vp-mobile-landscape .hz-command-station.state-pass .hz-big-roll-btn {
+  min-height: 30px;
+  padding: 3px 10px;
+}
+
+body.vp-mobile-landscape .hz-move-dice-btn {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 0.7rem;
+}
+
+body.vp-mobile-landscape .hz-command-station.state-move .hz-pass-turn-btn,
+body.vp-mobile-landscape .hz-command-station.state-pass .hz-pass-turn-btn {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+}
+
+body.vp-mobile-landscape .horizon-panel .hz-action-btn {
+  min-height: 28px;
+  padding: 2px 6px;
+  font-size: 0.68rem;
+}
+
+body.vp-mobile-landscape .hz-command-station .hz-last-event-box {
+  padding: 4px 7px;
+  font-size: 0.64rem;
+  max-height: 58px;
+}
+
 .cataclysm-stage-overlay.kind-terremoto { --cat-glow: #f59e0b; }
 .cataclysm-stage-overlay.kind-vulcao    { --cat-glow: #ef4444; }
 .cataclysm-stage-overlay.kind-tsunami   { --cat-glow: #0ea5e9; }
