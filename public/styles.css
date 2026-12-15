@@ -4308,6 +4308,32 @@ body {
   background: rgba(56, 189, 248, 0.22);
 }
 
+.pwa-install-fab {
+  position: fixed;
+  left: max(14px, env(safe-area-inset-left));
+  top: max(12px, env(safe-area-inset-top));
+  z-index: 520;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  background: rgba(8, 13, 25, 0.9);
+  color: #67e8f9;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+}
+
+.btn-offline-mode {
+  margin-top: 6px;
+  border-color: rgba(56, 189, 248, 0.4) !important;
+  color: #bae6fd !important;
+}
+
 .doors-admin-footer {
   display: flex;
   justify-content: center;

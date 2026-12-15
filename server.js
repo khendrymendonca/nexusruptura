@@ -3416,6 +3416,7 @@ const MIME_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -3464,7 +3465,7 @@ function listMediaFiles() {
   };
 }
 
-const COMPRESSIBLE_EXTS = new Set([".html", ".css", ".js", ".json", ".svg"]);
+const COMPRESSIBLE_EXTS = new Set([".html", ".css", ".js", ".json", ".webmanifest", ".svg"]);
 // Cache em memória RAM para evitar latência de leitura no Google Drive (D:\Meu Drive) a cada requisição do túnel SSH
 const staticFilesCache = new Map();
 
