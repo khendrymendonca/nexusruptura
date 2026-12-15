@@ -574,11 +574,6 @@
   async function sendCommand(type, payload = {}) {
     if (!app.roomCode || !app.token) return;
     if (app.spectator) return; // Espectadores só assistem
-    if (app.offlineMode && window.NexusOfflineEngine) {
-      const res = window.NexusOfflineEngine.execute(type, payload);
-      if (res) applyServerPayload(res, true);
-      return res;
-    }
     const cmdId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
     try {
       const result = await apiRequest(`/api/rooms/${app.roomCode}/command`, {
@@ -6937,7 +6932,6 @@
       return;
     }
     const desiredKey = `${app.roomCode}:${app.token}`;
-    if (app.offlineMode) return;
     if (app.sseSource && app.sseKey === desiredKey && app.sseSource.readyState !== EventSource.CLOSED) {
       return;
     }
@@ -7013,8 +7007,7 @@
 
   async function pollLoop() {
     if (app.roomCode && app.token && app.view !== "entry") {
-      if (app.offlineMode) return;
-    ensureRoomEventStream();
+      ensureRoomEventStream();
       // Quando o canal SSE em tempo real está ativo, só faz um check leve de segurança ocasional; se cair, assume o polling rápido na hora!
       const shouldSkipPoll = app.sseConnected && Date.now() - (app.lastSafetyPollAt || 0) < 3800;
       if (!shouldSkipPoll) {
@@ -7031,8 +7024,7 @@
             if (result.networkInfo) app.networkInfo = result.networkInfo;
           } else if (result && result.publicOnly) {
             await tryRecoverActiveRoom();
-            if (app.offlineMode) return;
-    ensureRoomEventStream();
+            ensureRoomEventStream();
           } else if (result) {
             applyServerPayload(result);
           }
@@ -7044,8 +7036,7 @@
               const recovered = await tryRecoverActiveRoom();
               if (recovered) {
                 app.missingRoomStrikes = 0;
-                if (app.offlineMode) return;
-    ensureRoomEventStream();
+                ensureRoomEventStream();
               } else {
                 app.missingRoomStrikes = (app.missingRoomStrikes || 0) + 1;
                 if (app.missingRoomStrikes >= 6) {
@@ -8044,8 +8035,7 @@
       switchView("game");
       setFullscreenBoardMode(true, true);
       syncTvLobbyOverlay();
-      if (app.offlineMode) return;
-    ensureRoomEventStream();
+      ensureRoomEventStream();
     } catch (err) {
       alert((err && err.message) || "Não foi possível criar a sala na TV.");
       showTvPicker();
@@ -8408,7 +8398,7 @@
     window.addEventListener("scroll", hideTip, { passive: true, capture: true });
   }
 
-  function setupPwaAndOffline() {
+  function setupPwaInstall() {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
@@ -8433,29 +8423,11 @@
         btnInstall.classList.add("hidden");
       });
     }
-
-    const btnOffline = document.getElementById("btnPlayOffline");
-    if (btnOffline) {
-      btnOffline.addEventListener("click", () => {
-        if (!window.NexusOfflineEngine) return;
-        const nick = (document.getElementById("inpNickname")?.value || "").trim() || "Agente";
-        const team = (document.getElementById("inpTeamName")?.value || "").trim() || `Equipe ${nick}`;
-        app.offlineMode = true;
-        app.roomCode = "OFFL";
-        app.token = "offline";
-        app.spectator = false;
-        app.revision = 0;
-        const snap = window.NexusOfflineEngine.startOfflineRoom({ hostName: nick, teamName: team });
-        applyServerPayload(snap, true);
-        switchView("lobby");
-        renderLobbyView();
-      });
-    }
   }
 
   async function init() {
     syncViewportLayout();
-    setupPwaAndOffline();
+    setupPwaInstall();
     setupResponsiveTooltips();
     window.addEventListener("resize", syncViewportLayout);
     window.addEventListener("orientationchange", () => {

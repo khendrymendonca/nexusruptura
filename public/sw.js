@@ -6,7 +6,6 @@ const PRECACHE_URLS = [
   "/styles.css",
   "/board-data.js",
   "/fx-engine.js",
-  "/offline-engine.js",
   "/app.js",
   "/manifest.webmanifest",
   "/favicon.ico",

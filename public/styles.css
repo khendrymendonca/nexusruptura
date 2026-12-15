@@ -4328,12 +4328,6 @@ body {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 }
 
-.btn-offline-mode {
-  margin-top: 6px;
-  border-color: rgba(56, 189, 248, 0.4) !important;
-  color: #bae6fd !important;
-}
-
 .doors-admin-footer {
   display: flex;
   justify-content: center;
