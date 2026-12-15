@@ -55,3 +55,18 @@ Este documento registra as regras imutáveis, decisões de design, arquitetura e
 4. **Pós-Partida:** Exibe **Partida Finalizada** + vencedor(es) e pergunta **Jogar Novamente** ou **Voltar para o Lobby**. Ao clicar em *Jogar Novamente*, abre votação (Manter vs Trocar personagens): maioria *Trocar* volta todos ao Lobby; maioria *Manter* permite que quem quis trocar escolha entre os personagens restantes (se não sobrar nenhum, mantém o atual).
 5. **Logs e Espectador:** Partidas gravam logs persistentes em `data/match_logs/` exportáveis (JSON/TXT) e excluíveis apenas com a senha de administrador. O Admin pode assistir a qualquer sala ativa em modo espectador.
 6. **Testes Locais antes do GitHub:** Sempre garantir que o servidor local (`INICIAR_SERVIDOR.bat` / `server.js`) esteja atualizado e testado antes de subir alterações para o GitHub.
+
+## Refatorações Recentes de UI/UX (15/12/2026)
+- **HUD do Modo Tabuleiro (`#gameView.fullscreen-board-mode` / `#fsDock`):**
+  - Container principal travado em `grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; overflow: hidden;` (zero barras de rolagem).
+  - Palco superior dedicado ao `#boardSvg` (`viewBox="-8 -36 1456 856"`, `padding-top: 26px`) com pílula flutuante discreta no canto superior esquerdo (`#fsFloatingPill`).
+  - Dock Tático Inferior fixo (`height: 84px`) em 3 colunas (`auto 1fr auto`): Fila de Agentes com casa e rolagem abaixo de cada avatar, Status + Ferramentas (`Regras`, `Evento` com hexágono `?`, `Duelo`, `Gaia`, `Mapa`) sem sobreposição, e Estação de Dados/Turno contextual (`1D | 2D` + `ROLAR DADOS` que alterna para `PASSAR VEZ`).
+  - Faixas duplicadas inferiores ocultadas no modo tabuleiro e emojis substituídos por ícones SVG inline.
+- **Modal de Evento Nexus (`#ruptureRouletteModal`):**
+  - Revelação progressiva em 2 etapas dentro de `max-height: 88dvh; width: min(92vw, 640px); overflow: hidden;` e `z-index: 120` (acima do `.audio-panel` em `z-index: 40`).
+  - Etapa 1 (Antes da rolagem): Grelha `2–12` oculta por padrão, foco nos 2 dados 3D, botão `ROLAR 2D6` (`min-height: 48px`) + `IGNORAR EVENTO` (Orion) + botão discreto `Ver Tabela (2–12)`.
+  - Etapa 2 (Após a rolagem): Recolhe os controles de rolagem e destaca apenas a carta sorteada com botão único de confirmação.
+- **Detector Automático de Viewport (`syncViewportLayout`):**
+  - Calcula `vw`/`vh` via `window.visualViewport` (ou `innerWidth`/`innerHeight`) no carregamento, `resize`, `orientationchange` e `visualViewport.resize`.
+  - Injeta `--app-vw` e `--app-vh` no `:root` e aplica classes no `<body>`: `vp-mobile-landscape` (`vh <= 500 && vw > vh`), `vp-mobile-portrait` (`vw <= 600 && vh >= vw`), `vp-compact-width` (`vw <= 920`) e `vp-desktop`.
+  - Em `vp-mobile-landscape` / `vp-compact-width`, o dock inferior reduz para `68–74px`, oculta rótulos de texto secundários nos botões do centro (`36x36px` apenas SVG) e compacta avatares não-ativos; em `vp-mobile-portrait`, empilha o dock em 2 linhas confortáveis.

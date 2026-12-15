@@ -1015,14 +1015,33 @@ function finishMatch(room, result) {
   room.table.finalIncursionPrompt = null;
   room.table.eventRollChallenge = null;
   room.table.duel = null;
+  const nowEnd = Date.now();
+  const durationMs = room.table.matchStartedAt ? Math.max(0, nowEnd - room.table.matchStartedAt) : 0;
+  const durationFormatted = formatDurationMs(durationMs);
+  room.table.matchEndedAt = nowEnd;
   room.table.matchResult = {
     ...result,
     universeId: uId,
     universeName: uName,
     round: room.table.round || 1,
-    finishedAt: Date.now(),
+    finishedAt: nowEnd,
+    matchNumber: room.table.matchNumber || 1,
+    durationMs,
+    durationFormatted,
   };
   room.table.rematchVote = null;
+  appendMatchLog(room, {
+    type: "match_timer",
+    message: `⏱️ Cronômetro Partida #${room.table.matchNumber || 1} finalizada — Duração: ${durationFormatted}`,
+    details: {
+      matchNumber: room.table.matchNumber || 1,
+      event: "end",
+      durationMs,
+      durationFormatted,
+      headline: result.headline,
+      universeId: uId,
+    },
+  });
   addHistory(
     room,
     `🏁 PARTIDA FINALIZADA (${uName}): ${result.headline} — ${result.reason}`,
@@ -1154,6 +1173,23 @@ function evaluateMatchOutcome(room) {
 
 function resetBoardForNewMatch(room, { keepCharacters = true, startImmediately = false } = {}) {
   const t = room.table;
+  if (t.matchStartedAt && !t.matchEndedAt) {
+    const elapsedMs = Math.max(0, Date.now() - t.matchStartedAt);
+    const dur = formatDurationMs(elapsedMs);
+    appendMatchLog(room, {
+      type: "match_timer",
+      message: `⏱️ Cronômetro Partida #${t.matchNumber || 1} encerrada ao reiniciar — Duração: ${dur}`,
+      details: {
+        matchNumber: t.matchNumber || 1,
+        event: "reset",
+        durationMs: elapsedMs,
+        durationFormatted: dur,
+      },
+    });
+  }
+  t.matchNumber = (t.matchNumber || 1) + (t.matchStartedAt ? 1 : 0);
+  t.matchStartedAt = null;
+  t.matchEndedAt = null;
   if (room.characterMode === "random" && startImmediately) {
     assignRandomCharactersToAll(room);
   }
@@ -1515,6 +1551,18 @@ function matchLogFilePath(code) {
   return path.join(LOGS_DIR, `${safeCode}.jsonl`);
 }
 
+function formatDurationMs(ms) {
+  const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  const clock = `${pad(h)}:${pad(m)}:${pad(s)}`;
+  if (h > 0) return `${h}h ${m}m ${s}s (${clock})`;
+  if (m > 0) return `${m}m ${s}s (${clock})`;
+  return `${s}s (${clock})`;
+}
+
 function appendMatchLog(room, entry) {
   if (!room || !room.code) return;
   try {
@@ -1600,6 +1648,20 @@ function formatMatchLogAsTxt(code, entries, room) {
   lines.push(`Sala: ${room?.roomName || entries[entries.length - 1]?.roomName || code}`);
   lines.push(`Status Atual: ${room?.status || entries[entries.length - 1]?.status || "encerrada"}`);
   lines.push(`Exportado em: ${new Date().toLocaleString("pt-BR")}`);
+  const timerEntries = entries.filter((e) => e.type === "match_timer" && e.details && e.details.durationFormatted);
+  if (timerEntries.length) {
+    lines.push("----------------------------------------------------------------------");
+    lines.push("CRONÔMETRO / DURAÇÃO DAS PARTIDAS:");
+    for (const te of timerEntries) {
+      const mNum = te.details.matchNumber || 1;
+      const reason = te.details.event === "reset" ? "Reiniciada" : "Finalizada";
+      lines.push(`- Partida #${mNum} (${reason}): ${te.details.durationFormatted}${te.details.headline ? ` · ${te.details.headline}` : ""}`);
+    }
+  } else if (room?.table?.matchStartedAt) {
+    const runningMs = Math.max(0, (room.table.matchEndedAt || Date.now()) - room.table.matchStartedAt);
+    lines.push("----------------------------------------------------------------------");
+    lines.push(`CRONÔMETRO ATUAL (Partida #${room.table.matchNumber || 1}): ${formatDurationMs(runningMs)} (em andamento)`);
+  }
   if (room && Array.isArray(room.players)) {
     lines.push("----------------------------------------------------------------------");
     lines.push("JOGADORES ATUAIS NA SALA:");
@@ -1695,6 +1757,9 @@ function createInitialRoom({ nickname, roomName, visibility, characterMode, asTv
       : [],
     table: {
       round: 1,
+      matchNumber: 1,
+      matchStartedAt: null,
+      matchEndedAt: null,
       activePlayerIndex: 0,
       isPlaytestMode: false,
       activeUniverseId: "o-alerta",
@@ -2168,6 +2233,20 @@ function handleCommand(room, player, cmd) {
       }
       // MESA REAL LIVRE: Qualquer jogador pode clicar nos dados da mesa e rolar 1 ou 2 dados a qualquer momento (inclusive fora do turno para resolver eventos como "Todos rolam 1d6"!).
       // Os resultados ficam salvos no jogador e na mesa para que TODOS os jogadores vejam o resultado de cada um!
+      if (!t.matchStartedAt) {
+        t.matchStartedAt = Date.now();
+        t.matchEndedAt = null;
+        appendMatchLog(room, {
+          type: "match_timer",
+          actor: roller.name,
+          message: `⏱️ Cronômetro da Partida #${t.matchNumber || 1} iniciado na primeira rolagem de dado.`,
+          details: {
+            matchNumber: t.matchNumber || 1,
+            event: "start",
+            startedAt: new Date(t.matchStartedAt).toISOString(),
+          },
+        });
+      }
       if (cmd.count === 1 || cmd.count === 2) {
         t.diceCount = cmd.count;
       } else if (roller.isZombie) {

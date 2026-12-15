@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@700;800;900&family=Rajdhani:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261215m" />
+  <link rel="stylesheet" href="styles.css?v=20261215z" />
 </head>
 <body>
   <!-- ====================================================================
@@ -402,10 +402,19 @@
           </svg>
           <span>Regras</span>
         </button>
-        <button id="btnTableCopyCode" type="button" class="btn-ghost btn-xs" title="Copiar apenas o código/ID da sala">🔑 Código</button>
-        <button id="btnTableCopyLink" type="button" class="btn-ghost btn-xs" title="Copiar link de convite">🔗 Convite</button>
+        <button id="btnTableCopyCode" type="button" class="btn-ghost btn-xs btn-holo-inline" title="Copiar apenas o código/ID da sala">
+          <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <span>Código</span>
+        </button>
+        <button id="btnTableCopyLink" type="button" class="btn-ghost btn-xs btn-holo-inline" title="Copiar link de convite">
+          <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <span>Convite</span>
+        </button>
         <div class="camera-toolbar">
-          <button id="btnCamLock" type="button" class="cam-btn cam-lock-btn" title="Tabuleiro fixo — clique para liberar movimento e zoom">🔒 Fixo</button>
+          <button id="btnCamLock" type="button" class="cam-btn cam-lock-btn btn-holo-inline" title="Tabuleiro fixo — clique para liberar movimento e zoom">
+            <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Fixo</span>
+          </button>
           <button id="btnCamZoomOut" type="button" class="cam-btn hidden" title="Afastar">−</button>
           <button id="btnCamZoomIn" type="button" class="cam-btn hidden" title="Aproximar">+</button>
           <button id="btnCamTilt" type="button" class="cam-btn hidden" title="Alternar visão 2D / 3D">3D</button>
@@ -416,8 +425,14 @@
         <button id="btnSwitchModeToggle" type="button" class="btn-ghost btn-xs hidden">
           <span id="lblSwitchMode">Playtest</span>
         </button>
-        <button id="btnHorizonMode" type="button" class="btn-ghost btn-xs" title="Modo Horizon (controle individual sem tabuleiro)">📱 Horizon</button>
-        <button id="btnFullscreenMode" type="button" class="btn-ghost btn-xs" title="Modo Tela Cheia (tabuleiro em tela inteira)">⛶ Tela Cheia</button>
+        <button id="btnHorizonMode" type="button" class="btn-ghost btn-xs btn-holo-inline" title="Modo Horizon (controle individual sem tabuleiro)">
+          <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4m-2-2v4m7-1h.01M18 11h.01"/></svg>
+          <span>Horizon</span>
+        </button>
+        <button id="btnFullscreenMode" type="button" class="btn-ghost btn-xs btn-holo-inline" title="Modo Tela Cheia (tabuleiro em tela inteira)">
+          <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+          <span>Tela Cheia</span>
+        </button>
         <button id="btnReturnLobby" type="button" class="btn-ghost btn-xs">Lobby</button>
         <button id="btnResetPlayers" type="button" class="btn-ghost btn-xs" title="Reiniciar partida">↺</button>
         <button id="btnTableCloseSession" type="button" class="btn-ghost btn-xs btn-danger-outline" title="Encerrar sessão">✕</button>
@@ -441,8 +456,14 @@
         </div>
 
         <div class="mockup-left-actions universe-quick-actions">
-          <button id="btnOpenUniverseInfo" type="button" class="btn-moduladores">📜 Ler Moduladores</button>
-          <button id="btnOpenEventsTable" type="button" class="btn-ghost btn-xs" title="Tabela de Eventos (2 a 12)">🎲 Eventos</button>
+          <button id="btnOpenUniverseInfo" type="button" class="btn-moduladores btn-holo-inline">
+            <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+            <span>Ler Moduladores</span>
+          </button>
+          <button id="btnOpenEventsTable" type="button" class="btn-ghost btn-xs btn-holo-inline" title="Tabela de Eventos (2 a 12)">
+            <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+            <span>Eventos</span>
+          </button>
         </div>
 
         <!-- Elementos ocultos de compatibilidade (as regras agora abrem no modal local ao clicar em Ler Moduladores) -->
@@ -458,11 +479,11 @@
           <div id="tableDiceTray" class="left-dice-dock" data-universe-theme="o-alerta">
             <div id="localPlayersBar" class="local-players-bar hidden"></div>
 
-            <!-- Topo: Seletor 1D6 / 2D6 -->
+            <!-- Topo: Seletor 1D / 2D -->
             <div class="left-dice-top-row">
               <div class="dice-count-switch" role="group" aria-label="1 ou 2 dados">
-                <button id="btnSetDice1" type="button" class="dice-count-pill active" title="Rolar 1 Dado">1 🎲</button>
-                <button id="btnSetDice2" type="button" class="dice-count-pill" title="Rolar 2 Dados">2 🎲</button>
+                <button id="btnSetDice1" type="button" class="dice-count-pill active" title="Rolar 1 Dado">1D</button>
+                <button id="btnSetDice2" type="button" class="dice-count-pill" title="Rolar 2 Dados">2D</button>
                 <button id="btnToggleDiceCount" type="button" class="hidden">1D</button>
               </div>
               <div class="latest-roll-banner hidden">
@@ -481,8 +502,9 @@
                 <span id="dicePlusOne" class="dice-plus-one hidden" title="Trilha do Ablon-13 (Rodada 3+): você pode andar +1 casa extra se quiser">+1</span>
               </div>
               <button id="btnRollDice" type="button" class="hidden">Rolar</button>
-              <button id="btnNextTurnSidebar" type="button" class="pass-turn-btn left-pass-turn-btn" title="Avançar para o próximo jogador da fila">
-                Passar Vez ⏭
+              <button id="btnNextTurnSidebar" type="button" class="pass-turn-btn left-pass-turn-btn btn-holo-inline" title="Avançar para o próximo jogador da fila">
+                <span>Passar Vez</span>
+                <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
               </button>
             </div>
 
@@ -496,7 +518,10 @@
                   <div id="cubeEventDie1" class="scene-3d"><div class="cube-3d"></div></div>
                   <div id="cubeEventDie2" class="scene-3d"><div class="cube-3d"></div></div>
                 </div>
-                <span>⚡ Evento (?)</span>
+                <span class="btn-holo-inline">
+                  <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  <span>Evento (?)</span>
+                </span>
                 <small id="topEventStatusText">2 Dados</small>
               </button>
             </div>
@@ -522,6 +547,9 @@
                 <div id="cubeCataclysmDie" class="scene-3d scene-mockup-die gaia-die"><div class="cube-3d"></div></div>
               </div>
             </div>
+
+            <!-- Mini-histórico das últimas 3 jogadas da sala -->
+            <div id="desktopMiniHistory" class="desktop-mini-history hidden"></div>
           </div>
 
           <div id="eventPanelCard" class="event-spotlight-card hidden">
@@ -593,7 +621,7 @@
             <div class="board-grid-overlay"></div>
             <div id="boardTintOverlay" class="board-tint-overlay"></div>
             <div id="gaiaUnderFxLayer" class="gaia-under-fx-layer" aria-hidden="true"></div>
-            <svg id="boardSvg" class="board-svg" viewBox="-8 -6 1456 826" preserveAspectRatio="none"></svg>
+            <svg id="boardSvg" class="board-svg" viewBox="-8 -36 1456 856" preserveAspectRatio="none"></svg>
             <div id="standeesLayer" class="standees-layer"></div>
             <div id="gaiaOverFxLayer" class="gaia-over-fx-layer" aria-hidden="true"></div>
           </div>
@@ -611,201 +639,329 @@
     <section id="horizonPanel" class="horizon-panel hidden" aria-label="Controle Modo Horizon">
       <header class="hz-header">
         <div class="hz-header-left">
-          <span class="hz-brand-badge">📱 HORIZON</span>
-          <span id="hzUniverseBadge" class="hz-universe-badge">O ALERTA</span>
-          <button id="hzBtnRules" type="button" class="btn-ghost btn-xs">📜 Moduladores</button>
+          <span class="hz-brand-badge">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4m-2-2v4m7-1h.01M18 11h.01"/></svg>
+            <span>HORIZON</span>
+          </span>
+          <button id="hzUniverseBadge" type="button" class="hz-universe-badge" title="Ver moduladores do universo">O ALERTA</button>
           <select id="hzUniverseSelect" class="clean-select hz-universe-select" title="Trocar universo (anfitrião)"></select>
+          <button id="hzBtnRules" type="button" class="btn-ghost btn-xs hz-icon-pill" title="Moduladores &amp; Regras">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+          </button>
         </div>
         <div class="hz-header-right">
-          <button id="hzBtnPairTv" type="button" class="btn-ghost btn-xs" title="Conectar uma TV a esta sala">📺 TV</button>
-          <button id="hzBtnLobby" type="button" class="btn-ghost btn-xs" title="Voltar ao Lobby da sala">← Lobby</button>
-          <button id="hzBtnShowBoard" type="button" class="btn-ghost btn-xs" title="Alternar para visualização do tabuleiro">🗺️ Tabuleiro</button>
-          <button id="hzBtnLeave" type="button" class="btn-ghost btn-xs btn-danger-outline" title="Sair da partida">🚪 Sair</button>
+          <button id="hzBtnShowBoard" type="button" class="btn-ghost btn-xs hz-btn-board" title="Alternar para visualização do tabuleiro">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>
+            <span>Tabuleiro</span>
+          </button>
+          <button id="hzBtnMenu" type="button" class="btn-ghost btn-xs hz-btn-menu" aria-label="Abrir menu Horizon" title="Menu (TV, Lobby, Sair)">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
         </div>
       </header>
 
-      <!-- Banner de Turno + Seletor de agentes locais (se houver mais de 1 no mesmo celular) -->
-      <div id="hzTurnBanner" class="hz-turn-banner">
-        <span id="hzTurnBannerText">⏳ Aguardando turno...</span>
-        <span id="hzRoundTag" class="hz-round-tag">Rodada 1</span>
-      </div>
-      <div id="hzLocalAgentsBar" class="hz-local-agents hidden"></div>
-
-      <div class="hz-scroll-body">
-        <!-- 1. CARTA / RESUMO DO PERSONAGEM -->
-        <div id="hzCharacterCard" class="hz-char-card"></div>
-
-        <!-- 2. ALERTA DE PONTO DE RUPTURA (?) OU TRANSIÇÃO DE UNIVERSO PENDENTE -->
-        <button id="hzRuptureCalloutBtn" type="button" class="hz-rupture-callout hidden">
-          <span>⚡ PONTO DE RUPTURA ATIVO!</span>
-          <small>Toque para abrir e rolar o Evento Nexus (2 Dados)</small>
-        </button>
-        <button id="hzUniverseTransitionCalloutBtn" type="button" class="hz-universe-callout hidden">
-          <span>🌌 TRANSIÇÃO DE UNIVERSO PENDENTE!</span>
-          <small>Toque para ver as regras e confirmar a entrada no universo</small>
-        </button>
-
-        <!-- 3. ROLAGEM DE DADOS + MOVIMENTAÇÃO AUTOMÁTICA PELO DADO -->
-        <div class="hz-section-card hz-dice-card">
-          <div class="hz-card-top">
-            <span class="hz-section-title">🎲 ROLAGEM DE DADOS</span>
-            <div class="dice-count-switch">
-              <button id="hzBtn1D" type="button" class="dice-count-pill active" title="Rolar 1 Dado">1 🎲</button>
-              <button id="hzBtn2D" type="button" class="dice-count-pill" title="Rolar 2 Dados">2 🎲</button>
-            </div>
-          </div>
-
-          <button id="hzBtnRollMain" type="button" class="hz-big-roll-btn">
-            <div id="hzDiceDisplay" class="hz-dice-values">—</div>
-            <span id="hzRollSubLabel" class="hz-roll-sub">TOQUE AQUI PARA ROLAR</span>
-          </button>
-
-          <!-- Botões inteligentes de mover pelo resultado do dado -->
-          <div id="hzDiceModeBanner" class="hz-dice-mode-banner hidden"></div>
-          <div id="hzAutoMoveWrap" class="hz-auto-move-wrap hidden"></div>
-        </div>
-
-        <!-- 4. MOVIMENTAÇÃO MANUAL & DE EVENTOS (SEM VER O TABULEIRO) -->
-        <div class="hz-section-card hz-move-card">
-          <div class="hz-card-top">
-            <span class="hz-section-title">🧭 MOVIMENTAÇÃO (EVENTOS / AJUSTES)</span>
-            <span id="hzCurrentTileLabel" class="hz-tile-pill">Casa 0 / 80</span>
-          </div>
-
-          <div class="hz-step-grid">
-            <button type="button" class="hz-step-btn neg" data-hz-delta="-5">-5</button>
-            <button type="button" class="hz-step-btn neg" data-hz-delta="-3">-3</button>
-            <button type="button" class="hz-step-btn neg" data-hz-delta="-1">-1</button>
-            <button type="button" class="hz-step-btn pos" data-hz-delta="1">+1</button>
-            <button type="button" class="hz-step-btn pos" data-hz-delta="3">+3</button>
-            <button type="button" class="hz-step-btn pos" data-hz-delta="5">+5</button>
-          </div>
-
-          <form id="hzGotoTileForm" class="hz-goto-row">
-            <label for="hzInpGotoTile" class="hz-goto-lbl">Ir p/ casa:</label>
-            <input id="hzInpGotoTile" type="number" min="0" max="80" placeholder="0–80" class="clean-input hz-goto-input" />
-            <button type="submit" class="btn-secondary btn-sm">Mover ➔</button>
-          </form>
-        </div>
-
-        <!-- 5. EVENTOS, AÇÕES DO UNIVERSO & PASSAR VEZ -->
-        <div class="hz-actions-footer">
-          <div class="hz-secondary-actions">
-            <button id="hzBtnEvent" type="button" class="btn-rupture-bottom hz-action-btn">⚡ Evento (?) 2 Dados</button>
-            <button id="hzBtnEventsTable" type="button" class="btn-ghost btn-sm hz-action-btn">🎲 Ver Tabela</button>
-            <button id="hzBtnDuel" type="button" class="btn-duel hz-action-btn hidden">⚔️ Iniciar Duelo</button>
-            <button id="hzBtnCataclysm" type="button" class="btn-secondary hz-action-btn hz-cataclysm-btn hidden">🌋 Rolar Cataclisma</button>
-            <button id="hzBtnResortPieces" type="button" class="btn-secondary hz-action-btn hidden">💾 Re-sortear Fichas</button>
-          </div>
-        </div>
-
-        <!-- 6. LOG DE EVENTOS NEXUS & HISTÓRICO RECENTE -->
-        <div id="hzEventLogCard" class="hz-section-card hz-log-card">
-          <div class="hz-card-top">
-            <span class="hz-section-title">📜 LOG DE EVENTOS &amp; PARTIDA</span>
-          </div>
-          <div id="hzLastEventHighlight" class="hz-last-event-box hidden"></div>
-          <div id="hzHistoryList" class="hz-history-list">Nenhum evento registrado ainda.</div>
-        </div>
-      </div>
-
-      <!-- Rodapé fixo: Passar Vez sempre visível, fora da área de rolagem -->
-      <button id="hzBtnNextTurn" type="button" class="pass-turn-btn hz-pass-turn-btn">
-        Passar Vez ⏭
-      </button>
-    </section>
-
-    <!-- HUD DO MODO TELA CHEIA & CELULAR: BARRA LATERAL ESQUERDA (NUNCA COBRE A PARTE INFERIOR DO TABULEIRO) -->
-    <div id="fsDock" class="fs-dock fs-sidebar-dock hidden">
-      <!-- Botão flutuante discreto quando a barra lateral estiver recolhida -->
-      <button id="fsBtnExpandSidebar" type="button" class="fs-expand-tab hidden" title="Mostrar barra lateral de controles">
-        ▶ HUD
-      </button>
-
-      <!-- Barra lateral vertical à esquerda -->
-      <aside id="fsSidebarPanel" class="fs-main-bar fs-sidebar-panel" aria-label="Controles da partida">
-        <!-- 1. Topo: Universo + Regras + Trocar + Recolher -->
-        <div class="fs-group fs-universe-group">
-          <div class="fs-sidebar-head-row">
-            <span id="fsUniverseName" class="fs-universe-name">O ALERTA</span>
-            <button id="fsBtnCollapseSidebar" type="button" class="fs-collapse-btn" title="Recolher barra lateral">◀</button>
-          </div>
-          <div class="fs-top-actions-row">
-            <button id="fsBtnRules" type="button" class="fs-icon-btn" title="Regras do Universo">📜</button>
-            <button id="fsBtnSwapUniverse" type="button" class="fs-icon-btn uni-swap-btn" title="Trocar universo">⇄</button>
-          </div>
-        </div>
-
-        <span class="fs-sep"></span>
-
-        <!-- 2. Centro rolável: Ordem de Turnos + Passar Vez -->
-        <div class="fs-group fs-turns-group">
-          <div id="fsTurnOrder" class="fs-turn-order"></div>
-          <button id="fsBtnNextTurn" type="button" class="fs-side-wide-btn fs-next-btn" title="Passar Vez">
-            <span>⏭</span>
-            <small>Vez</small>
+      <!-- Gaveta Lateral (Menu Horizon: TV, Lobby, Moduladores, Sair) -->
+      <div id="hzMenuBackdrop" class="hz-drawer-backdrop hidden"></div>
+      <aside id="hzMenuDrawer" class="hz-drawer hidden" aria-label="Menu Horizon">
+        <div class="hz-drawer-head">
+          <span class="hz-drawer-title">CONTROLE HORIZON</span>
+          <button id="hzBtnCloseMenu" type="button" class="btn-ghost btn-xs" aria-label="Fechar menu">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
         </div>
-
-        <span class="fs-sep"></span>
-
-        <!-- 3. Dados + Evento + Habilidades + Ações do Universo -->
-        <div class="fs-group fs-dice-group">
-          <div id="fsLocalChips" class="fs-local-chips hidden"></div>
-          <div class="fs-dice-toggle">
-            <button id="fsBtn1D" type="button" class="fs-mini-pill active">1D</button>
-            <button id="fsBtn2D" type="button" class="fs-mini-pill">2D</button>
-          </div>
-          <button id="fsBtnRollDice" type="button" class="fs-roll-btn" title="Clique para rolar os dados">
-            <span class="fs-roll-ico">🎲</span>
-            <strong id="fsRollValue">—</strong>
+        <div class="hz-drawer-list">
+          <button id="hzBtnPairTv" type="button" class="hz-drawer-item">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+            <span>Conectar TV</span>
           </button>
-          <span id="fsPlusOne" class="dice-plus-one fs-plus-one hidden" title="Ablon-13 (Rodada 3+): +1 casa opcional">+1</span>
-          <div class="fs-quick-grid">
-            <button id="fsBtnEvent" type="button" class="fs-icon-btn fs-event-btn" title="Ativar Ponto de Ruptura (Evento 2 Dados)">⚡</button>
-            <button id="fsBtnMyHeroQuick" type="button" class="fs-icon-btn fs-hero-quick-btn" title="Minhas Habilidades e Ficha">🃏</button>
-            <button id="fsBtnDuel" type="button" class="fs-icon-btn fs-duel-btn hidden" title="Iniciar Duelo (Elísia)">⚔️</button>
-            <button id="fsBtnCataclysm" type="button" class="fs-icon-btn fs-cataclysm-btn hidden" title="Rolar Dado do Cataclisma (Ira de Gaia)">🌪️</button>
-          </div>
-        </div>
-
-        <span class="fs-sep"></span>
-
-        <!-- 4. Rodapé da barra lateral: Centralizar Mapa + Menu de Configurações -->
-        <div class="fs-group fs-settings-wrap">
-          <button id="fsBtnQuickCenter" type="button" class="fs-icon-btn fs-center-quick-btn" title="Centralizar tabuleiro">⛶</button>
-          <button id="fsBtnSettings" type="button" class="fs-icon-btn fs-settings-btn" title="Configurações da Sala">⚙️</button>
+          <button id="hzBtnDrawerRules" type="button" class="hz-drawer-item">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+            <span>Moduladores do Universo</span>
+          </button>
+          <button id="hzBtnLobby" type="button" class="hz-drawer-item">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            <span>Voltar ao Lobby</span>
+          </button>
+          <button id="hzBtnLeave" type="button" class="hz-drawer-item danger">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span>Sair da Partida</span>
+          </button>
         </div>
       </aside>
+
+      <!-- Faixa de Status: Banner de Turno + Radar de Proximidade (0 → 80) + Agentes Locais -->
+      <div class="hz-status-strip">
+        <div class="hz-turn-radar-row">
+          <div id="hzTurnBanner" class="hz-turn-banner">
+            <span id="hzTurnBannerText" class="hz-turn-text">Aguardando turno...</span>
+            <span id="hzRoundTag" class="hz-round-tag">R1</span>
+          </div>
+          <div id="hzProximityRadar" class="hz-radar-wrap" aria-label="Radar de Proximidade até a Casa 80"></div>
+        </div>
+        <div id="hzLocalAgentsBar" class="hz-local-agents hidden"></div>
+      </div>
+
+      <div class="hz-scroll-body">
+        <!-- COLUNA ESQUERDA: CARTA DO AGENTE + AJUSTES MANUAIS + LOG COMPACTO -->
+        <div class="hz-col-left">
+          <div id="hzCharacterCard" class="hz-char-card"></div>
+
+          <button id="hzRuptureCalloutBtn" type="button" class="hz-rupture-callout hidden">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <div>
+              <span>PONTO DE RUPTURA ATIVO!</span>
+              <small>Toque para abrir e rolar o Evento Nexus (2 Dados)</small>
+            </div>
+          </button>
+          <button id="hzUniverseTransitionCalloutBtn" type="button" class="hz-universe-callout hidden">
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a14 14 0 0 1 0 18M3 12h18"/></svg>
+            <div>
+              <span>TRANSIÇÃO DE UNIVERSO PENDENTE!</span>
+              <small>Toque para ver as regras e confirmar a entrada no universo</small>
+            </div>
+          </button>
+
+          <div class="hz-section-card hz-move-card">
+            <div class="hz-card-top">
+              <span class="hz-section-title">
+                <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                <span>MOVIMENTO MANUAL</span>
+              </span>
+              <span id="hzCurrentTileLabel" class="hz-tile-pill">Casa 0 / 80</span>
+            </div>
+
+            <div class="hz-step-grid">
+              <button type="button" class="hz-step-btn neg" data-hz-delta="-5">-5</button>
+              <button type="button" class="hz-step-btn neg" data-hz-delta="-3">-3</button>
+              <button type="button" class="hz-step-btn neg" data-hz-delta="-1">-1</button>
+              <button type="button" class="hz-step-btn pos" data-hz-delta="1">+1</button>
+              <button type="button" class="hz-step-btn pos" data-hz-delta="3">+3</button>
+              <button type="button" class="hz-step-btn pos" data-hz-delta="5">+5</button>
+            </div>
+
+            <form id="hzGotoTileForm" class="hz-goto-row">
+              <label for="hzInpGotoTile" class="hz-goto-lbl">Ir p/ casa:</label>
+              <input id="hzInpGotoTile" type="number" min="0" max="80" placeholder="0–80" class="clean-input hz-goto-input" />
+              <button type="submit" class="btn-secondary btn-xs">Mover</button>
+            </form>
+          </div>
+
+          <div id="hzEventLogCard" class="hz-section-card hz-log-card">
+            <div class="hz-card-top">
+              <span class="hz-section-title">
+                <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                <span>LOG DA PARTIDA</span>
+              </span>
+            </div>
+            <div id="hzHistoryList" class="hz-history-list">Nenhum evento registrado ainda.</div>
+          </div>
+        </div>
+
+        <!-- COLUNA DIREITA: ESTAÇÃO DE COMANDO UNIFICADA (DADOS + AÇÕES + PASSAR VEZ) -->
+        <div class="hz-col-right">
+          <div id="hzCommandStation" class="hz-section-card hz-dice-card hz-command-station">
+            <div class="hz-card-top">
+              <span class="hz-section-title">
+                <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+                <span>ESTAÇÃO DE COMANDO</span>
+              </span>
+              <div class="dice-count-switch">
+                <button id="hzBtn1D" type="button" class="dice-count-pill active" title="Rolar 1 Dado">1D</button>
+                <button id="hzBtn2D" type="button" class="dice-count-pill" title="Rolar 2 Dados">2D</button>
+              </div>
+            </div>
+
+            <div id="hzDiceModeBanner" class="hz-dice-mode-banner hidden"></div>
+
+            <div class="hz-command-core">
+              <button id="hzBtnRollMain" type="button" class="hz-big-roll-btn">
+                <div id="hzDiceDisplay" class="hz-dice-values">
+                  <svg class="hz-die-3d-svg" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                    <polygon points="18 3 32 10.5 32 25.5 18 33 4 25.5 4 10.5" fill="rgba(56,189,248,0.14)"/>
+                    <polyline points="4 10.5 18 18 32 10.5"/>
+                    <line x1="18" y1="18" x2="18" y2="33"/>
+                    <circle cx="18" cy="10.5" r="1.6" fill="currentColor" stroke="none"/>
+                    <circle cx="11" cy="21.5" r="1.5" fill="currentColor" stroke="none"/>
+                    <circle cx="25" cy="21.5" r="1.5" fill="currentColor" stroke="none"/>
+                  </svg>
+                </div>
+                <span id="hzRollSubLabel" class="hz-roll-sub">TOQUE PARA ROLAR</span>
+              </button>
+
+              <div id="hzAutoMoveWrap" class="hz-auto-move-wrap hidden"></div>
+
+              <button id="hzBtnNextTurn" type="button" class="pass-turn-btn hz-pass-turn-btn">
+                <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                <span>PASSAR VEZ</span>
+              </button>
+            </div>
+
+            <div class="hz-secondary-actions">
+              <button id="hzBtnEvent" type="button" class="btn-rupture-bottom hz-action-btn">
+                <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>Evento (?)</span>
+              </button>
+              <button id="hzBtnEventsTable" type="button" class="btn-ghost btn-sm hz-action-btn">
+                <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+                <span>Tabela</span>
+              </button>
+              <button id="hzBtnDuel" type="button" class="btn-duel hz-action-btn hidden">
+                <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 17.5-9-9V4h4.5l9 9M13 19l6-6M16 16l4 4M19 21l2-2"/></svg>
+                <span>Duelo</span>
+              </button>
+              <button id="hzBtnCataclysm" type="button" class="btn-secondary hz-action-btn hz-cataclysm-btn hidden">
+                <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 20h16L12 2z"/><path d="M12 9v4M12 17h.01"/></svg>
+                <span>Cataclisma</span>
+              </button>
+              <button id="hzBtnResortPieces" type="button" class="btn-secondary hz-action-btn hidden">
+                <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                <span>Re-sortear</span>
+              </button>
+            </div>
+            <div id="hzLastEventHighlight" class="hz-last-event-box hidden"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HUD DO MODO TABULEIRO: PALCO SUPERIOR (~80%) + DOCK TÁTICO INFERIOR (~20%) -->
+    <div id="fsDock" class="fs-dock fs-tactical-dock hidden">
+      <!-- Pílula discreta flutuante no canto superior esquerdo -->
+      <div id="fsFloatingPill" class="universe-floating-pill">
+        <span id="fsUniverseName" class="fs-universe-name">O ALERTA</span>
+        <button id="fsBtnSwapUniverse" type="button" class="fs-icon-btn uni-swap-btn" title="Trocar universo">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+        </button>
+        <button id="fsBtnSettings" type="button" class="fs-icon-btn fs-settings-btn" title="Menu (Regras, Eventos, Horizon, Sair)">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+
+      <!-- Dock Tático Inferior (3 Zonas: Placar | Visor & Contexto | Zona do Polegar) -->
+      <footer id="fsSidebarPanel" class="bottom-tactical-dock" aria-label="Dock Tático da Partida">
+        <!-- Esquerda: Placar & Fila de Turno -->
+        <div class="fs-dock-left">
+          <div id="fsTurnOrder" class="fs-turn-order"></div>
+        </div>
+
+        <!-- Centro: Log Rápido & Contexto + Consultas -->
+        <div class="fs-dock-center">
+          <div id="fsCenterVisor" class="fs-center-visor">
+            <span id="fsVisorRollText" class="fs-visor-roll">Aguardando rolagem</span>
+            <span id="fsVisorUniText" class="fs-visor-uni"></span>
+          </div>
+          <div class="fs-quick-grid">
+            <button id="fsBtnRules" type="button" class="fs-icon-btn fs-labeled-btn" title="Moduladores do Universo">
+              <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+              <span>Regras</span>
+            </button>
+            <button id="fsBtnEvent" type="button" class="fs-icon-btn fs-labeled-btn fs-event-btn" title="Ativar Ponto de Ruptura (Evento 2 Dados)">
+              <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/><path d="M9.8 9.2a2.4 2.4 0 0 1 4.5.9c0 1.4-2.3 1.8-2.3 3.2"/><circle cx="12" cy="16.8" r="0.8" fill="currentColor" stroke="none"/></svg>
+              <span>Evento</span>
+            </button>
+            <button id="fsBtnDuel" type="button" class="fs-icon-btn fs-labeled-btn fs-duel-btn hidden" title="Iniciar Duelo (Elísia)">
+              <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 17.5-9-9V4h4.5l9 9M13 19l6-6M16 16l4 4M19 21l2-2"/></svg>
+              <span>Duelo</span>
+            </button>
+            <button id="fsBtnCataclysm" type="button" class="fs-icon-btn fs-labeled-btn fs-cataclysm-btn hidden" title="Rolar Dado do Cataclisma (Ira de Gaia)">
+              <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 20h16L12 2z"/><path d="M12 9v4M12 17h.01"/></svg>
+              <span>Gaia</span>
+            </button>
+            <button id="fsBtnQuickCenter" type="button" class="fs-icon-btn fs-labeled-btn fs-center-quick-btn" title="Centralizar tabuleiro">
+              <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+              <span>Mapa</span>
+            </button>
+          </div>
+          <button id="fsBtnMyHeroQuick" type="button" class="hidden"></button>
+        </div>
+
+        <!-- Direita: Zona do Polegar (1D/2D + ROLAR DADO / PASSAR VEZ contextual) -->
+        <div id="fsDockRight" class="fs-dock-right">
+          <div id="fsLocalChips" class="fs-local-chips hidden"></div>
+          <div class="fs-dice-unit">
+            <div class="fs-dice-toggle">
+              <button id="fsBtn1D" type="button" class="fs-mini-pill active">1D</button>
+              <button id="fsBtn2D" type="button" class="fs-mini-pill">2D</button>
+            </div>
+            <button id="fsBtnRollDice" type="button" class="fs-roll-btn" title="Clique para rolar os dados">
+              <span class="fs-roll-ico">
+                <svg class="fs-svg fs-die-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7"/><polyline points="3 7 12 12 21 7"/><line x1="12" y1="12" x2="12" y2="22"/><circle cx="12" cy="7" r="1.1" fill="currentColor" stroke="none"/><circle cx="7.5" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="14.5" r="1" fill="currentColor" stroke="none"/></svg>
+              </span>
+              <strong id="fsRollValue">—</strong>
+              <small id="fsRollActionLbl" class="fs-roll-lbl">ROLAR</small>
+            </button>
+          </div>
+          <span id="fsPlusOne" class="dice-plus-one fs-plus-one hidden" title="Ablon-13 (Rodada 3+): +1 casa opcional">+1</span>
+          <button id="fsBtnNextTurn" type="button" class="fs-side-wide-btn fs-next-btn" title="Passar Vez">
+            <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+            <small>PASSAR VEZ</small>
+          </button>
+        </div>
+      </footer>
+
+      <!-- Compatibilidade oculta -->
+      <button id="fsBtnExpandSidebar" type="button" class="hidden"></button>
+      <button id="fsBtnCollapseSidebar" type="button" class="hidden"></button>
+      <div id="fsAblonBar" class="hidden"></div>
+      <div id="fsRollsLog" class="hidden"></div>
+      <div id="fsLastEvent" class="hidden"></div>
 
       <!-- Menu Popover de Configurações (abre ao lado direito da barra lateral) -->
       <div id="fsSettingsMenu" class="fs-settings-menu hidden">
         <div id="fsMenuRoomBox" class="fs-menu-room clickable-code-pill" title="Clique para copiar o código da sala">Sala: <strong id="fsMenuRoomCode">------</strong></div>
-        <button id="fsMenuHorizonMode" type="button" class="fs-menu-item accent">📱 Alternar p/ Modo Horizon</button>
-        <button id="fsMenuMyAbilities" type="button" class="fs-menu-item accent">⚡ Minhas Habilidades</button>
-        <button id="fsMenuBrowserFs" type="button" class="fs-menu-item">⛶ Tela Cheia do Navegador</button>
-        <button id="fsMenuCopyCode" type="button" class="fs-menu-item">🔑 Copiar Código da Sala</button>
-        <button id="fsMenuCopyLink" type="button" class="fs-menu-item">🔗 Copiar Link de Convite</button>
-        <button id="fsMenuCamLock" type="button" class="fs-menu-item">🔒 Tabuleiro Fixo</button>
+        <button id="fsMenuHorizonMode" type="button" class="fs-menu-item accent">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4m-2-2v4m7-1h.01M18 11h.01"/></svg>
+          <span>Alternar p/ Modo Horizon</span>
+        </button>
+        <button id="fsMenuMyAbilities" type="button" class="fs-menu-item accent">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>Minhas Habilidades</span>
+        </button>
+        <button id="fsMenuBrowserFs" type="button" class="fs-menu-item">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+          <span>Tela Cheia do Navegador</span>
+        </button>
+        <button id="fsMenuCopyCode" type="button" class="fs-menu-item">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <span>Copiar Código da Sala</span>
+        </button>
+        <button id="fsMenuCopyLink" type="button" class="fs-menu-item">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <span>Copiar Link de Convite</span>
+        </button>
+        <button id="fsMenuCamLock" type="button" class="fs-menu-item">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Tabuleiro Fixo</span>
+        </button>
         <div id="fsMenuCamTools" class="fs-menu-cam-row hidden">
           <button id="fsCamOut" type="button" class="btn-ghost btn-xs">−</button>
           <button id="fsCamIn" type="button" class="btn-ghost btn-xs">+</button>
-          <button id="fsCamReset" type="button" class="btn-ghost btn-xs">⛶ Centralizar</button>
+          <button id="fsCamReset" type="button" class="btn-ghost btn-xs">Centralizar</button>
         </div>
-        <button id="fsMenuEventsTable" type="button" class="fs-menu-item">🎲 Tabela de Eventos (2–12)</button>
-        <button id="fsMenuLobby" type="button" class="fs-menu-item">🏠 Voltar ao Lobby</button>
-        <button id="fsMenuReset" type="button" class="fs-menu-item">↺ Reiniciar Partida</button>
-        <button id="fsMenuCloseSession" type="button" class="fs-menu-item danger">✕ Encerrar Sessão</button>
+        <button id="fsMenuEventsTable" type="button" class="fs-menu-item">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+          <span>Tabela de Eventos (2–12)</span>
+        </button>
+        <button id="fsMenuLobby" type="button" class="fs-menu-item">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+          <span>Voltar ao Lobby</span>
+        </button>
+        <button id="fsMenuReset" type="button" class="fs-menu-item">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <span>Reiniciar Partida</span>
+        </button>
+        <button id="fsMenuCloseSession" type="button" class="fs-menu-item danger">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>Sair / Encerrar Sessão</span>
+        </button>
         <div class="fs-menu-divider desktop-only-fs-exit"></div>
-        <button id="fsMenuExitFullscreen" type="button" class="fs-menu-item accent desktop-only-fs-exit">↙ Sair da Tela Cheia</button>
+        <button id="fsMenuExitFullscreen" type="button" class="fs-menu-item accent desktop-only-fs-exit">
+          <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          <span>Sair da Tela Cheia</span>
+        </button>
       </div>
 
-      <!-- Pílulas informativas discretas no TOPO da tela (nunca na parte inferior do tabuleiro!) -->
-      <div class="fs-info-row">
-        <div id="fsAblonBar" class="fs-pill-card fs-ablon-bar hidden"></div>
-        <div id="fsRollsLog" class="fs-pill-card fs-rolls-log hidden"></div>
-        <div id="fsLastEvent" class="fs-pill-card fs-last-event hidden"></div>
-      </div>
+      <!-- Faixa superior flutuante removida para manter palco superior 100% livre -->
     </div>
 
     <!-- Modal de Ficha do Personagem (APENAS ARTE DO PERSONAGEM + TEXTO ATUALIZADO, SEM IMAGEM DE CARTA ANTIGA) -->
@@ -888,31 +1044,32 @@
       </div>
     </div>
 
-    <!-- Modal de Ponto de Ruptura (?): Grid/Roleta de Eventos 2 a 12 + Animação 2D6 + Resolução Manual -->
+    <!-- Modal de Ponto de Ruptura (?): 2 Fases (1: Foco no 2D6; 2: Carta Sorteada) -->
     <div id="ruptureRouletteModal" class="modal-overlay hidden">
       <div class="modal-backdrop" id="ruptureRouletteBackdrop"></div>
       <div class="modal-dialog rupture-modal-dialog">
         <div class="modal-header">
           <div>
-            <strong id="ruptureModalTitle">⚡ Ponto de Ruptura Detectado!</strong>
-            <div id="ruptureModalSub" class="clean-sub-label">Role os 2 dados para sortear o Evento Nexus</div>
+            <strong id="ruptureModalTitle">EVENTO NEXUS</strong>
+            <div id="ruptureModalSub" class="clean-sub-label">Role 2D6 para sortear o Evento Nexus</div>
           </div>
           <button id="btnCloseRuptureModal" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
         </div>
 
         <!-- Palco de Animação dos 2 Dados 3D -->
-        <div class="rupture-dice-stage">
+        <div id="ruptureDiceStage" class="rupture-dice-stage">
           <div class="rupture-dice-pair">
             <div id="modalEventDie1" class="scene-3d scene-lg event-die"><div class="cube-3d"></div></div>
             <div id="modalEventDie2" class="scene-3d scene-lg event-die"><div class="cube-3d"></div></div>
           </div>
           <div id="ruptureRollControls" class="rupture-roll-controls"></div>
+          <button id="btnToggleRuptureTable" type="button" class="btn-ghost btn-xs rupture-table-toggle-btn">Ver Tabela (2–12)</button>
         </div>
 
-        <!-- Grid / Roleta Visual com os Eventos de 2 a 12 do Universo Ativo -->
-        <div id="ruptureEventsGrid" class="rupture-events-grid"></div>
+        <!-- Grid / Roleta Visual (oculta por padrão no mobile até clicar em Ver Tabela) -->
+        <div id="ruptureEventsGrid" class="rupture-events-grid hidden"></div>
 
-        <!-- Caixa de Destaque do Evento Sorteado + Painel de Resolução Manual pelo Jogador -->
+        <!-- Caixa de Destaque do Evento Sorteado + Botão Único de Aplicar/Continuar -->
         <div id="ruptureResultPanel" class="rupture-result-panel hidden"></div>
       </div>
     </div>
@@ -1301,6 +1458,6 @@
   <script src="vendor/jsQR.js"></script>
   <script src="board-data.js?v=20261214i"></script>
   <script src="fx-engine.js?v=20261215k"></script>
-  <script src="app.js?v=20261215l"></script>
+  <script src="app.js?v=20261215z"></script>
 </body>
 </html>

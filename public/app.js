@@ -1494,6 +1494,7 @@
       if (isMobileViewport()) {
         app.cam.movable = true;
         setFullscreenBoardMode(true, true);
+        requestNativeFullscreen({ lockLandscape: true });
       } else {
         requestAnimationFrame(() => {
           resetCameraHome();
@@ -1516,13 +1517,16 @@
       app.room.players.find((p) => p.id === app.youId) ||
       app.room.players.find((p) => p.hasChosenChar) ||
       app.room.players[0];
+    const isMeZombie = Boolean(me && me.isZombie);
+    panel.classList.toggle("hz-zombie-mode", isMeZombie);
 
     const uBadge = document.getElementById("hzUniverseBadge");
+    const hzUniSel = document.getElementById("hzUniverseSelect");
     if (uBadge && u) {
       uBadge.textContent = u.name.toUpperCase();
       uBadge.style.color = u.color || "#38bdf8";
+      uBadge.classList.toggle("hidden", Boolean(app.isHost));
     }
-    const hzUniSel = document.getElementById("hzUniverseSelect");
     if (hzUniSel) {
       hzUniSel.classList.toggle("hidden", !app.isHost);
       if (u && hzUniSel.value !== u.id) hzUniSel.value = u.id;
@@ -1535,13 +1539,41 @@
     const roundTag = document.getElementById("hzRoundTag");
     if (turnBanner) turnBanner.classList.toggle("my-turn", isMyTurn);
     if (turnText) {
-      turnText.textContent = isMyTurn
-        ? `⚡ SUA VEZ DE JOGAR, ${(me.name || "").toUpperCase()}!`
+      turnText.innerHTML = isMyTurn
+        ? `<svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span>SUA VEZ · ${escapeHtml((me.name || "").toUpperCase())}</span>`
         : activePlayer
-          ? `⏳ Vez de ${activePlayer.name} (Casa ${activePlayer.position || 0})`
-          : "⏳ Aguardando início...";
+          ? `<svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>Vez de ${escapeHtml(activePlayer.name)} · C${activePlayer.position || 0}</span>`
+          : `<span>Aguardando início...</span>`;
     }
-    if (roundTag) roundTag.textContent = `Rodada ${t.round || 1}`;
+    if (roundTag) roundTag.textContent = `R${t.round || 1}`;
+
+    // Radar de Proximidade (0 → 80)
+    const radarEl = document.getElementById("hzProximityRadar");
+    if (radarEl) {
+      const racers = (app.room.players || []).filter((p) => p.hasChosenChar);
+      const markersHtml = racers
+        .map((p) => {
+          const ch = CHARACTERS.find((c) => c.id === p.charId);
+          const col = p.isZombie ? "#4ade80" : ch?.color || "#38bdf8";
+          const pos = Math.max(0, Math.min(80, p.position || 0));
+          const pct = (pos / 80) * 100;
+          const isTurn = activePlayer && activePlayer.id === p.id;
+          const isMe = me && me.id === p.id;
+          return `<span class="hz-radar-pin ${isTurn ? "is-turn" : ""} ${isMe ? "is-me" : ""}" style="left:${pct.toFixed(1)}%;--pin-col:${col}" title="${escapeHtml(p.name)}: Casa ${pos}/80"><em>${pos}</em></span>`;
+        })
+        .join("");
+      radarEl.innerHTML = `
+        <div class="hz-radar-track">
+          <span class="hz-radar-tick" style="left:0%">0</span>
+          <span class="hz-radar-tick" style="left:25%">20</span>
+          <span class="hz-radar-tick" style="left:50%">40</span>
+          <span class="hz-radar-tick" style="left:75%">60</span>
+          <span class="hz-radar-tick end" style="left:100%">80</span>
+          <div class="hz-radar-fill"></div>
+          ${markersHtml}
+        </div>
+      `;
+    }
 
     // Seletor de agentes locais caso jogue com mais de 1 personagem no mesmo celular
     const localsBar = document.getElementById("hzLocalAgentsBar");
@@ -1568,7 +1600,7 @@
       }
     }
 
-    // 1. Carta do Personagem
+    // 1. Carta do Personagem (Sem emojis, retrato vertical completo)
     const charCard = document.getElementById("hzCharacterCard");
     if (charCard && me) {
       const ch = CHARACTERS.find((c) => c.id === me.charId) || CHARACTERS[0];
@@ -1576,31 +1608,34 @@
       const adrState = getLastSurvivorAdrenalineState();
       const hasAdr = Boolean(adrState && adrState.survivor.id === me.id);
 
-      let badgesHtml = `<span class="hz-mini-badge">📍 Casa <b>${me.position || 0}</b> / 80</span>`;
+      let badgesHtml = `<span class="hz-mini-badge"><svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/></svg> Casa <b>${me.position || 0}</b>/80</span>`;
       if (me.isZombie) {
-        badgesHtml += `<span class="hz-mini-badge" style="border-color:#4ade80;color:#bbf7d0">🧟 Zumbi</span>`;
+        badgesHtml += `<span class="hz-mini-badge" style="border-color:#4ade80;color:#bbf7d0">Zumbi</span>`;
         if (me.zombieReverse) {
-          badgesHtml += `<span class="hz-mini-badge" style="border-color:#fb923c;color:#fed7aa">🔄 Caminho Reverso</span>`;
+          badgesHtml += `<span class="hz-mini-badge" style="border-color:#fb923c;color:#fed7aa">Reverso</span>`;
         }
       }
-      if (uid === "overdrive") badgesHtml += `<span class="hz-mini-badge" style="border-color:#22d3ee;color:#a5f3fc">💾 Fichas: ${me.pieces || 0}/2</span>`;
+      if (uid === "overdrive") badgesHtml += `<span class="hz-mini-badge" style="border-color:#22d3ee;color:#a5f3fc">Fichas: ${me.pieces || 0}/2</span>`;
       if (uid === "ablon-13") {
         const totalHeld = app.room.players.reduce((s, pl) => s + (pl.pieces || 0), 0);
-        badgesHtml += `<span class="hz-mini-badge" style="border-color:#fb923c;color:#fed7aa">☄️ Meteoro ${t.meteorPosition || 0}/12 · ⚙️ ${totalHeld}/6</span>`;
+        badgesHtml += `<span class="hz-mini-badge" style="border-color:#fb923c;color:#fed7aa">Meteoro ${t.meteorPosition || 0}/12 · ${totalHeld}/6</span>`;
       }
       if (hasAdr) {
-        badgesHtml += `<span class="hz-mini-badge" style="border-color:#facc15;color:#fef08a">${adrState.zombieWithin5 ? "🔥 Adrenalina Ativa!" : "⚡ Último Sobrevivente"}</span>`;
+        badgesHtml += `<span class="hz-mini-badge" style="border-color:#facc15;color:#fef08a">${adrState.zombieWithin5 ? "Adrenalina" : "Último Sobrev."}</span>`;
       }
 
       charCard.style.setProperty("--hz-col", me.isZombie ? "#4ade80" : ch.color);
       charCard.innerHTML = `
-        <img src="${portraitSrc}" alt="${escapeHtml(ch.name)}" class="hz-char-portrait" />
+        <div class="hz-portrait-frame">
+          <img src="${portraitSrc}" alt="${escapeHtml(ch.name)}" class="hz-char-portrait" />
+        </div>
         <div class="hz-char-info">
           <div class="hz-char-name">${escapeHtml(me.name)}</div>
           <div class="hz-char-sub">Agente ${escapeHtml(ch.name)}</div>
           <div class="hz-char-badges">${badgesHtml}</div>
           <button type="button" id="hzBtnOpenMyCard" class="hz-open-card-btn">
-            ⚡ Ver Carta &amp; Usar Habilidades
+            <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>Carta &amp; Habilidades</span>
           </button>
         </div>
       `;
@@ -1612,7 +1647,7 @@
     const rupCallout = document.getElementById("hzRuptureCalloutBtn");
     const rupOff = rupturesDisabledByMeteor();
     const myRuptureActive = Boolean(
-      !rupOff && t.activeRuptureAlert && (!me || t.activeRuptureAlert.playerId === me.id || isMyTurn)
+      !isMeZombie && !rupOff && t.activeRuptureAlert && (!me || t.activeRuptureAlert.playerId === me.id || isMyTurn)
     );
     if (rupCallout) {
       rupCallout.classList.toggle("hidden", !myRuptureActive);
@@ -1639,13 +1674,13 @@
       const adrState = getLastSurvivorAdrenalineState();
       const adrActive = Boolean(adrState && adrState.survivor.id === me.id && adrState.zombieWithin5);
       if (me.isZombie && me.zombieReverse) {
-        diceBanner.textContent = "🔄 ZUMBI EM CAMINHO REVERSO: Role 2 Dados e escolha Dado 1 ou Dado 2 para voltar (Fim → Início)!";
+        diceBanner.textContent = "ZUMBI REVERSO: Role 2 Dados e escolha qual usar (Fim → Início).";
         diceBanner.className = "hz-dice-mode-banner zombie-reverse";
       } else if (me.isZombie) {
-        diceBanner.textContent = "🧟 MODO ZUMBI: Role 2 Dados e escolha Dado 1 ou Dado 2 para usar!";
+        diceBanner.textContent = "MODO ZUMBI: Role 2 Dados e escolha Dado 1 ou Dado 2.";
         diceBanner.className = "hz-dice-mode-banner zombie";
       } else if (adrActive) {
-        diceBanner.textContent = "🔥 ADRENALINA ATIVA (Zumbi a ≤ 5 casas): Você pode rolar 2 Dados!";
+        diceBanner.textContent = "ADRENALINA ATIVA (Zumbi a ≤ 5 casas): 2 Dados liberados.";
         diceBanner.className = "hz-dice-mode-banner adrenaline";
       } else {
         diceBanner.className = "hz-dice-mode-banner hidden";
@@ -1656,27 +1691,35 @@
     const diceDisp = document.getElementById("hzDiceDisplay");
     const rollSub = document.getElementById("hzRollSubLabel");
     const autoMoveWrap = document.getElementById("hzAutoMoveWrap");
+    const cmdStation = document.getElementById("hzCommandStation");
     const myRoll = me && me.lastRoll ? me.lastRoll : null;
+    const plh = t.pendingLandingHighlight;
+    const hasPendingMove = Boolean(plh && me && plh.playerId === me.id && myRoll);
+    const readyToPass = Boolean(myRoll && !hasPendingMove);
+    if (cmdStation) {
+      cmdStation.classList.toggle("state-roll", !myRoll);
+      cmdStation.classList.toggle("state-move", hasPendingMove);
+      cmdStation.classList.toggle("state-pass", readyToPass);
+    }
+
+    const svgDie3d = `<svg class="hz-die-3d-svg" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="18 3 32 10.5 32 25.5 18 33 4 25.5 4 10.5" fill="rgba(56,189,248,0.14)"/><polyline points="4 10.5 18 18 32 10.5"/><line x1="18" y1="18" x2="18" y2="33"/><circle cx="18" cy="10.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="11" cy="21.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="25" cy="21.5" r="1.5" fill="currentColor" stroke="none"/></svg>`;
 
     if (diceDisp && rollSub) {
       if (myRoll) {
-        diceDisp.textContent =
+        diceDisp.innerHTML =
           myRoll.count === 2
-            ? `🎲 ${myRoll.d1}  |  🎲 ${myRoll.d2}`
-            : `🎲 ${myRoll.d1}`;
-        rollSub.textContent =
-          myRoll.count === 2
-            ? "TOQUE PARA ROLAR 2 DADOS (ESCOLHA QUAL USAR)"
-            : "TOQUE PARA ROLAR NOVAMENTE";
+            ? `<span class="hz-die-chip">${myRoll.d1}</span><span class="hz-die-sep">|</span><span class="hz-die-chip">${myRoll.d2}</span>`
+            : `<span class="hz-die-chip">${myRoll.d1}</span>`;
+        rollSub.textContent = effective2D
+          ? "ROLAR NOVAMENTE (2D)"
+          : "ROLAR NOVAMENTE (1D)";
       } else {
-        diceDisp.textContent = "🎲 —";
-        rollSub.textContent = me && me.isZombie ? "TOQUE PARA ROLAR 2 DADOS (ZUMBI)" : "TOQUE AQUI PARA ROLAR";
+        diceDisp.innerHTML = svgDie3d;
+        rollSub.textContent = me && me.isZombie ? "TOQUE PARA ROLAR 2 DADOS (ZUMBI)" : "TOQUE PARA ROLAR";
       }
     }
 
     if (autoMoveWrap && me) {
-      const plh = t.pendingLandingHighlight;
-      const hasPendingMove = Boolean(plh && plh.playerId === me.id && myRoll);
       if (!myRoll) {
         autoMoveWrap.classList.add("hidden");
         autoMoveWrap.innerHTML = "";
@@ -1685,7 +1728,7 @@
         const isTornado = uid === "ira-de-gaia" && t.activeCataclysm && t.activeCataclysm.kind === "tornado";
         const isZombieRev = Boolean(me.isZombie && me.zombieReverse);
         const sign = isTornado || isZombieRev ? -1 : 1;
-        const verb = isZombieRev ? "🔄 Voltar" : isTornado ? "🌪️ Recuar" : "🏃 Avançar";
+        const verb = isZombieRev ? "Voltar" : isTornado ? "Recuar" : "Avançar";
         const curPos = me.position || 0;
         const btns = [];
 
@@ -1693,23 +1736,23 @@
           const dest1 = Math.max(0, Math.min(80, curPos + sign * myRoll.d1));
           const dest2 = Math.max(0, Math.min(80, curPos + sign * myRoll.d2));
           btns.push(
-            `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.d1}">${verb} Dado 1 (${sign > 0 ? "+" : ""}${sign * myRoll.d1} → Casa ${dest1})</button>`
+            `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.d1}">${verb} Dado 1 (${sign > 0 ? "+" : ""}${sign * myRoll.d1} → C${dest1})</button>`
           );
           if (myRoll.d2 !== myRoll.d1) {
             btns.push(
-              `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.d2}">${verb} Dado 2 (${sign > 0 ? "+" : ""}${sign * myRoll.d2} → Casa ${dest2})</button>`
+              `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${sign * myRoll.d2}">${verb} Dado 2 (${sign > 0 ? "+" : ""}${sign * myRoll.d2} → C${dest2})</button>`
             );
           }
         } else {
           const steps = myRoll.d1;
           const dest = Math.max(0, Math.min(80, curPos + sign * steps));
           btns.push(
-            `<button type="button" class="hz-move-dice-btn" style="${hasPendingMove ? "" : "opacity:0.82"}" data-hz-move-delta="${sign * steps}">${verb} ${sign > 0 ? "+" : ""}${sign * steps} casa(s) (Casa ${curPos} → ${dest})</button>`
+            `<button type="button" class="hz-move-dice-btn" style="${hasPendingMove ? "" : "opacity:0.82"}" data-hz-move-delta="${sign * steps}">${verb} ${sign > 0 ? "+" : ""}${sign * steps} (C${curPos} → C${dest})</button>`
           );
           if (sign > 0 && uid === "ablon-13" && (t.meteorPosition || 0) >= 3) {
             const destBonus = Math.max(0, Math.min(80, curPos + steps + 1));
             btns.push(
-              `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${steps + 1}">☄️ Avançar +${steps + 1} (Bônus Meteoro → Casa ${destBonus})</button>`
+              `<button type="button" class="hz-move-dice-btn" data-hz-move-delta="${steps + 1}">Bônus Meteoro +${steps + 1} (→ C${destBonus})</button>`
             );
           }
         }
@@ -1730,21 +1773,24 @@
 
     const hzEvBtn = document.getElementById("hzBtnEvent");
     if (hzEvBtn) {
-      hzEvBtn.disabled = rupOff;
+      hzEvBtn.classList.toggle("hidden", isMeZombie);
+      hzEvBtn.disabled = rupOff || isMeZombie;
       hzEvBtn.classList.toggle("rupture-btn-disabled", rupOff);
     }
+    const hzEvTblBtn = document.getElementById("hzBtnEventsTable");
+    if (hzEvTblBtn) hzEvTblBtn.classList.toggle("hidden", isMeZombie);
     const hzDuel = document.getElementById("hzBtnDuel");
-    if (hzDuel) hzDuel.classList.toggle("hidden", uid !== "elisia");
+    if (hzDuel) hzDuel.classList.toggle("hidden", isMeZombie || uid !== "elisia");
 
     const hzCat = document.getElementById("hzBtnCataclysm");
     if (hzCat) {
-      hzCat.classList.toggle("hidden", uid !== "ira-de-gaia");
+      hzCat.classList.toggle("hidden", isMeZombie || uid !== "ira-de-gaia");
       hzCat.classList.toggle("rupture-ready-glow", Boolean(t.cataclysmPending));
     }
 
     const hzResort = document.getElementById("hzBtnResortPieces");
     if (hzResort) {
-      hzResort.classList.toggle("hidden", !(uid === "overdrive" && me && (me.pieces || 0) > 0));
+      hzResort.classList.toggle("hidden", isMeZombie || !(uid === "overdrive" && me && (me.pieces || 0) > 0));
     }
 
     // 5. Log do Último Evento Nexus + Histórico recente
@@ -1757,7 +1803,7 @@
         const evInfo = evTbl[evRes.sum] || { title: `Evento #${evRes.sum}`, effect: "" };
         lastEvBox.classList.remove("hidden");
         lastEvBox.innerHTML = `
-          <div class="hz-ev-head">⚡ <strong>${escapeHtml(evRes.rolledByName || "Agente")}</strong> rolou <strong>${evRes.d1} + ${evRes.d2} = ${evRes.sum}</strong></div>
+          <div class="hz-ev-head"><strong>${escapeHtml(evRes.rolledByName || "Agente")}</strong> rolou <strong>${evRes.d1} + ${evRes.d2} = ${evRes.sum}</strong></div>
           <div class="hz-ev-title">${escapeHtml(evInfo.title || "")}</div>
           <div class="hz-ev-effect">${escapeHtml(evInfo.effect || "")}</div>
         `;
@@ -1820,20 +1866,31 @@
         item.className = `fs-char-slot ${isCurrent ? "active-turn" : ""} ${p.isZombie ? "is-zombie" : ""} ${isColl ? "collision" : ""} ${isPlayerLostToMeteor(p) ? "meteor-lost" : ""}`;
         item.style.setProperty("--fs-col", p.isZombie ? "#4ade80" : ch.color);
         item.title = `${idx + 1}º: ${p.name} (${ch.name} · Casa ${p.position}) — Clique para ver ficha/habilidades`;
+        const chipIconSvg = `<svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>`;
+        const resortIconSvg = `<svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`;
+        const rollChip = p.lastRoll
+          ? `<span class="fs-char-roll">${p.lastRoll.count === 2 ? `${p.lastRoll.d1}|${p.lastRoll.d2}` : p.lastRoll.d1 ?? p.lastRoll.sum}</span>`
+          : "";
         item.innerHTML = `
-          <div class="fs-char-avatar-wrap">
-            <img src="${ch.avatar || ch.art}" alt="${ch.name}" class="fs-char-avatar" />
-            <span class="fs-turn-num">${idx + 1}º</span>
-            ${p.isZombie ? `<span class="fs-zombie-dot" title="Zumbi">🧟</span>` : ""}
+          <div class="fs-char-top">
+            <div class="fs-char-avatar-wrap">
+              <img src="${ch.avatar || ch.art}" alt="${ch.name}" class="fs-char-avatar" />
+              <span class="fs-turn-num">${idx + 1}º</span>
+              ${p.isZombie ? `<span class="fs-zombie-dot" title="Zumbi">Z</span>` : ""}
+            </div>
+            <div class="fs-char-meta">
+              <span class="fs-char-name">${escapeHtml(p.name.slice(0, 10))}</span>
+              <span class="fs-char-pos">C${p.position || 0}</span>
+            </div>
+            ${
+              uid === "overdrive"
+                ? `<span class="fs-overdrive-count ${isColl ? "warn" : ""}" title="Fichas coletadas no Overdrive">${chipIconSvg}<span>${nPieces}/2</span>${
+                    nPieces > 0 ? `<button type="button" class="fs-mini-resort" data-pid="${p.id}" title="Re-sortear fichas de ${escapeHtml(p.name)}">${resortIconSvg}</button>` : ""
+                  }</span>`
+                : ""
+            }
           </div>
-          <span class="fs-char-name">${escapeHtml(p.name.slice(0, 9))}</span>
-          ${
-            uid === "overdrive"
-              ? `<span class="fs-overdrive-count ${isColl ? "warn" : ""}" title="Fichas coletadas no Overdrive">💾${nPieces}/2${
-                  nPieces > 0 ? `<button type="button" class="fs-mini-resort" data-pid="${p.id}" title="Re-sortear fichas de ${escapeHtml(p.name)}">🎲</button>` : ""
-                }</span>`
-              : ""
-          }
+          ${rollChip}
         `;
         item.addEventListener("click", (ev) => {
           const resortBtn = ev.target.closest(".fs-mini-resort");
@@ -1860,6 +1917,16 @@
     const rollVal = document.getElementById("fsRollValue");
     if (rollVal) rollVal.textContent = t.diceCount === 2 ? `${d1} | ${d2}` : `${d1}`;
 
+    const fsDockRight = document.getElementById("fsDockRight");
+    const fsActiveP = app.room.players[t.activePlayerIndex] || actingPlayer();
+    const fsHasRolled = Boolean(fsActiveP && fsActiveP.lastRoll);
+    if (fsDockRight) {
+      fsDockRight.classList.toggle("state-roll", !fsHasRolled);
+      fsDockRight.classList.toggle("state-pass", fsHasRolled);
+    }
+    const fsRollLbl = document.getElementById("fsRollActionLbl");
+    if (fsRollLbl) fsRollLbl.textContent = fsHasRolled ? `${t.diceCount === 2 ? `${d1}|${d2}` : d1}` : "ROLAR DADOS";
+
     const plusOne = document.getElementById("fsPlusOne");
     if (plusOne) plusOne.classList.toggle("hidden", !(uid === "ablon-13" && (t.meteorPosition || 0) >= 3));
 
@@ -1879,24 +1946,53 @@
       const isGaia = uid === "ira-de-gaia";
       catBtn.classList.toggle("hidden", !isGaia);
       catBtn.classList.toggle("pending", Boolean(isGaia && t.cataclysmPending));
-      catBtn.textContent = t.activeCataclysm ? t.activeCataclysm.icon : "🌪️";
+      catBtn.innerHTML =
+        t.activeCataclysm && GAIA_TECH_ICONS[t.activeCataclysm.kind]
+          ? GAIA_TECH_ICONS[t.activeCataclysm.kind]
+          : `<svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 20h16L12 2z"/><path d="M12 9v4M12 17h.01"/></svg>`;
       catBtn.title = t.activeCataclysm
         ? `Cataclisma: ${t.activeCataclysm.title} — ${t.activeCataclysm.effect} (Clique para rolar)`
         : "Rolar Dado do Cataclisma (Ira de Gaia)";
     }
 
-    // Chips de jogadores locais (mesmo PC)
+    // Visor Central do Dock Tático (Última rolagem + Estado do Universo)
+    const vRoll = document.getElementById("fsVisorRollText");
+    const vUni = document.getElementById("fsVisorUniText");
+    if (vRoll) {
+      const roller = t.lastDiceRollerName;
+      vRoll.textContent = roller
+        ? `${roller} rolou ${t.diceCount === 2 ? `${d1} | ${d2}` : d1}`
+        : `Rodada ${t.round || 1} · Aguardando rolagem`;
+    }
+    if (vUni) {
+      if (uid === "overdrive") {
+        const onB = (t.blackTokens || []).filter((tok) => !tok.collected).length;
+        vUni.textContent = `${onB} ficha(s) na trilha`;
+      } else if (uid === "ablon-13") {
+        const held = app.room.players.reduce((s, p) => s + (p.pieces || 0), 0);
+        vUni.textContent = `Meteoro ${t.meteorPosition || 0}/12 · ${held}/6 peças`;
+      } else if (uid === "ira-de-gaia" && t.activeCataclysm) {
+        vUni.textContent = `${t.activeCataclysm.title}`;
+      } else {
+        vUni.textContent = `Rodada ${t.round || 1}`;
+      }
+    }
+
+    // Chips de jogadores locais (mesmo PC) com rótulo claro
     const localWrap = document.getElementById("fsLocalChips");
     if (localWrap) {
       const locals = localPlayers();
       if (locals.length < 2) {
         localWrap.classList.add("hidden");
+        localWrap.innerHTML = "";
       } else {
         const acting = actingPlayer();
         localWrap.classList.remove("hidden");
-        localWrap.innerHTML = locals
-          .map((p) => {
-            const ch = CHARACTERS.find((c) => c.id === p.charId);
+        localWrap.innerHTML =
+          `<span class="fs-chips-label">AGENTE NO CONTROLE</span>` +
+          locals
+            .map((p) => {
+              const ch = CHARACTERS.find((c) => c.id === p.charId);
             const isAct = acting && acting.id === p.id;
             return `<button type="button" class="lp-chip ${isAct ? "acting" : ""}" data-pid="${p.id}" style="--lp-col:${ch ? ch.color : "#38bdf8"}">${escapeHtml(p.name.slice(0, 8))}</button>`;
           })
@@ -2012,15 +2108,34 @@
       const el = document.getElementById(id);
       if (el) el.addEventListener("click", fn);
     };
+    const setHzDrawerOpen = (open) => {
+      const dr = document.getElementById("hzMenuDrawer");
+      const bd = document.getElementById("hzMenuBackdrop");
+      if (dr) dr.classList.toggle("hidden", !open);
+      if (bd) bd.classList.toggle("hidden", !open);
+    };
+    bindHz("hzBtnMenu", () => {
+      const dr = document.getElementById("hzMenuDrawer");
+      setHzDrawerOpen(dr ? dr.classList.contains("hidden") : true);
+    });
+    bindHz("hzBtnCloseMenu", () => setHzDrawerOpen(false));
+    bindHz("hzMenuBackdrop", () => setHzDrawerOpen(false));
+    bindHz("hzUniverseBadge", openUniverseInfoModal);
     bindHz("hzBtnRules", openUniverseInfoModal);
+    bindHz("hzBtnDrawerRules", () => {
+      setHzDrawerOpen(false);
+      openUniverseInfoModal();
+    });
+    bindHz("hzBtnPairTv", () => setHzDrawerOpen(false));
     bindHz("hzBtnShowBoard", () => setHorizonMode(false));
     bindHz("hzBtnLeave", () => {
+      setHzDrawerOpen(false);
       if (!confirm("Sair do controle desta partida neste aparelho? (A sala continuará aberta na TV/PC.)")) return;
       app.roomCode = "";
       app.token = "";
       app.missionIntroPlayedForRoom = null;
       if (els.gameView) els.gameView.classList.remove("horizon-mode", "fullscreen-board-mode");
-    document.body.classList.remove("hz-active");
+      document.body.classList.remove("hz-active");
       updateUrlWithRoom("");
       switchView("entry");
       showEntryStep(3);
@@ -2034,6 +2149,7 @@
       sendCommand("table.rollMoveDice", payload);
     });
     bindHz("hzBtnLobby", () => {
+      setHzDrawerOpen(false);
       app.manualLobbyVisit = true;
       switchView("lobby");
       renderLobbyView();
@@ -3066,6 +3182,19 @@
     renderMeteorTrack();
     updateTokensStatusUI();
     renderEventEffectCard();
+    const dmHist = document.getElementById("desktopMiniHistory");
+    if (dmHist) {
+      const items = (t.history || []).slice(0, 3);
+      if (items.length) {
+        dmHist.classList.remove("hidden");
+        dmHist.innerHTML =
+          `<div class="dmh-title">ÚLTIMAS JOGADAS</div>` +
+          items.map((h) => `<div class="dmh-item">${escapeHtml(h.text || "")}</div>`).join("");
+      } else {
+        dmHist.classList.add("hidden");
+        dmHist.innerHTML = "";
+      }
+    }
     renderBoardSvg();
     renderStandeesLayer();
     renderPlayersList();
@@ -3190,7 +3319,7 @@
     const ruptureOff = rupturesDisabledByMeteor();
 
     // Casa onde o jogador vai parar após rolar o dado
-    // Ira de Gaia: Tornado e Erupção Vulcânica apontam para trás (recuo)
+    // Ira de Gaia: apenas Tornado aponta para trás (recuo); Vulcão avança normalmente
     let landingTargetTileId = null;
     let landingTargetColor = "#38bdf8";
     const plh = app.table.pendingLandingHighlight;
@@ -3198,7 +3327,7 @@
       app.table.activeUniverseId === "ira-de-gaia" && app.table.activeCataclysm
         ? app.table.activeCataclysm.kind
         : null;
-    const reverseLanding = gaiaCatKind === "tornado" || gaiaCatKind === "vulcao";
+    const reverseLanding = gaiaCatKind === "tornado";
     if (plh && plh.steps > 0) {
       const rollerP = app.room.players.find((p) => p.id === plh.playerId);
       if (rollerP && !rollerP.isZombie) {
@@ -3288,6 +3417,13 @@
       g.appendChild(innerPoly);
 
       if (!(cs.useSpecialTextures && (tile.id === 30 || tile.id === 79))) {
+        const numBg = document.createElementNS(svgNS, "circle");
+        numBg.setAttribute("class", "hex-num-bg");
+        numBg.setAttribute("cx", tile.cx);
+        numBg.setAttribute("cy", tile.cy);
+        numBg.setAttribute("r", tile.id === 0 || tile.id === 80 ? "24" : "20");
+        g.appendChild(numBg);
+
         const text = document.createElementNS(svgNS, "text");
         text.setAttribute("class", "hex-label");
         text.setAttribute("x", tile.cx);
@@ -3298,6 +3434,7 @@
           text.setAttribute("fill", "#ffffff");
           text.textContent = "INÍCIO";
         } else if (tile.id === 80) {
+          text.setAttribute("class", "hex-label hex-label-fim");
           text.setAttribute("font-size", "18");
           text.setAttribute("fill", "#ffffff");
           text.textContent = "FIM";
@@ -3347,8 +3484,8 @@
 
       const g = document.createElementNS(svgNS, "g");
       g.setAttribute("class", "board-black-token");
-      const tx = tile.cx + 24;
-      const ty = tile.cy - 24;
+      const tx = tile.cx + 31;
+      const ty = tile.cy - 31;
       g.setAttribute("transform", `translate(${tx.toFixed(1)}, ${ty.toFixed(1)})`);
 
       const isOverdriveTok = app.table.activeUniverseId === "overdrive";
@@ -3356,20 +3493,27 @@
       const disc = document.createElementNS(svgNS, "circle");
       disc.setAttribute("cx", "0");
       disc.setAttribute("cy", "0");
-      disc.setAttribute("r", "24");
-      disc.setAttribute("fill", "#090d16");
+      disc.setAttribute("r", "15");
+      disc.setAttribute("fill", "#060b14");
       disc.setAttribute("stroke", tokColor);
-      disc.setAttribute("stroke-width", "4");
+      disc.setAttribute("stroke-width", "2.6");
       g.appendChild(disc);
 
-      const label = document.createElementNS(svgNS, "text");
-      label.setAttribute("x", "0");
-      label.setAttribute("y", "2");
-      label.setAttribute("text-anchor", "middle");
-      label.setAttribute("dominant-baseline", "central");
-      label.setAttribute("font-size", "28");
-      label.textContent = isOverdriveTok ? "💾" : "⚙️";
-      g.appendChild(label);
+      const iconSvg = document.createElementNS(svgNS, "svg");
+      iconSvg.setAttribute("x", "-9");
+      iconSvg.setAttribute("y", "-9");
+      iconSvg.setAttribute("width", "18");
+      iconSvg.setAttribute("height", "18");
+      iconSvg.setAttribute("viewBox", "0 0 24 24");
+      iconSvg.setAttribute("fill", "none");
+      iconSvg.setAttribute("stroke", tokColor);
+      iconSvg.setAttribute("stroke-width", "2.1");
+      iconSvg.setAttribute("stroke-linecap", "round");
+      iconSvg.setAttribute("stroke-linejoin", "round");
+      iconSvg.innerHTML = isOverdriveTok
+        ? `<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" fill="${tokColor}" stroke="none"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>`
+        : `<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/>`;
+      g.appendChild(iconSvg);
 
       g.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -4195,9 +4339,16 @@
     const chosen = app.room.players.filter((p) => p.hasChosenChar);
     const held = chosen.reduce((s, p) => s + (p.pieces || 0), 0);
 
-    if (els.tokensStatusText) {
-      els.tokensStatusText.textContent =
-        uid === "ablon-13" ? `Faltam ${Math.max(0, 6 - held)} de 6 peças` : `Fichas na trilha: ${onBoard}`;
+    // Oculta controles de debug (Sortear 6 Peças) durante partida normal; visível apenas em Playtest
+    const tokensBarSec = document.getElementById("tokensBarSection");
+    if (tokensBarSec) {
+      const showAdminBar = Boolean(app.table.isPlaytestMode && (uid === "ablon-13" || uid === "overdrive"));
+      tokensBarSec.classList.toggle("hidden", !showAdminBar);
+    }
+    const specWrap = document.getElementById("specialMechanicsWrap");
+    if (specWrap) {
+      const showSpec = Boolean(app.table.isPlaytestMode && (uid === "ablon-13" || uid === "overdrive"));
+      specWrap.classList.toggle("hidden", !showSpec);
     }
 
     // HUD fixo sobre o tabuleiro, visível para todos
@@ -4683,22 +4834,7 @@
         adrStateRight && adrStateRight.survivor.id === displayedPlayer.id && canControlPlayer(displayedPlayer)
       );
 
-      // Seletor rápido de abas caso queira espiar outro jogador na mesa
-      const tabsHtml =
-        chosenPlayers.length > 1
-          ? `<div class="showcase-player-tabs">
-               ${chosenPlayers
-                 .map((pl) => {
-                   const pch = CHARACTERS.find((c) => c.id === pl.charId) || CHARACTERS[0];
-                   const sel = pl.id === displayedPlayer.id;
-                   return `<button type="button" class="showcase-tab-btn ${sel ? "active" : ""}" data-inspect-pid="${pl.id}" style="--tab-col:${pch.color}">
-                             ${escapeHtml(pl.name)}
-                           </button>`;
-                 })
-                 .join("")}
-             </div>`
-          : "";
-
+      // Seletor rápido removido: clique nos retratos do topo para inspecionar qualquer jogador
       const habBadgeText = showAdrenalineCard
         ? adrStateRight.zombieWithin5
           ? "🔥 Adrenalina!"
@@ -4710,7 +4846,6 @@
             : "Ver";
 
       els.playersList.innerHTML = `
-        ${tabsHtml}
         <div class="mockup-right-hero left-hero-showcase" style="--hero-color:${ch.color}">
           <div class="hero-stage-side-row">
             <div class="mockup-art-stage ${hasTransparentArt ? "transparent-art" : "framed-art"} ${displayedPlayer.isZombie ? "is-zombie" : ""}" id="btnHeroArtOpenAbilities" title="Clique para ver ou usar as habilidades de ${escapeHtml(ch.name)}">
@@ -4734,7 +4869,7 @@
 
           <div class="hero-nameplate-full">
             <h2 class="mockup-player-big-name" style="--name-glow:${ch.color}" title="${escapeHtml(displayedPlayer.name)}">${escapeHtml(displayedPlayer.name).toUpperCase()}</h2>
-            <span class="mockup-agent-subtitle" style="color:${ch.color}">Agente ${escapeHtml(ch.name)} · ${escapeHtml(ch.colorName)} · ${posLabel}</span>
+            <span class="mockup-agent-subtitle">Agente ${escapeHtml(ch.name)} · ${escapeHtml(ch.colorName)} · ${posLabel}</span>
           </div>
         </div>
       `;
@@ -5003,13 +5138,22 @@
       if (playerObj.abilityUsed) {
         commonActionHtml = `<small style="color:#ff80ab;font-weight:700">✕ STATUS: JÁ UTILIZADA NESTA PARTIDA.</small>`;
       } else if (isMine) {
+        const evTbl = EVENTS_BY_UNIVERSE[app.table.activeUniverseId] || EVENTS_BY_UNIVERSE["o-alerta"] || {};
         const opts = [3, 4, 5, 6, 7, 8, 9, 10, 11]
-          .map((n) => `<option value="${n}">Evento #${n}</option>`)
+          .map((n) => {
+            const ev = evTbl[n] || { title: `Evento #${n}` };
+            return `<option value="${n}">${n} — ${escapeHtml(ev.title)}</option>`;
+          })
           .join("");
+        const initialEv = evTbl[3] || { title: "Evento #3", effect: "" };
         commonActionHtml = `
           <div style="display:flex;gap:8px;margin-top:6px">
             <select id="selParadoxEventSum" class="clean-select">${opts}</select>
             <button id="btnExecParadoxAbility" type="button" class="btn-secondary btn-sm">Usar Habilidade</button>
+          </div>
+          <div id="paradoxEventPreview" class="paradox-event-preview">
+            <strong>#${3} · ${escapeHtml(initialEv.title)}</strong>
+            <span>${escapeHtml(initialEv.effect || "")}</span>
           </div>
         `;
       } else {
@@ -5188,6 +5332,18 @@
       }
     };
 
+    const selParadox = document.getElementById("selParadoxEventSum");
+    if (selParadox) {
+      selParadox.addEventListener("change", () => {
+        const sum = Number(selParadox.value) || 3;
+        const evTbl = EVENTS_BY_UNIVERSE[app.table.activeUniverseId] || EVENTS_BY_UNIVERSE["o-alerta"] || {};
+        const ev = evTbl[sum] || { title: `Evento #${sum}`, effect: "" };
+        const prev = document.getElementById("paradoxEventPreview");
+        if (prev) {
+          prev.innerHTML = `<strong>#${sum} · ${escapeHtml(ev.title)}</strong><span>${escapeHtml(ev.effect || "")}</span>`;
+        }
+      });
+    }
     bindExec("btnExecParadoxAbility", () => {
       const sum = Number(document.getElementById("selParadoxEventSum").value);
       return sendCommand("table.useAbility", { playerId: playerObj.id, kind: "ability", sum });
@@ -5240,6 +5396,9 @@
   // Roleta / Grid Visual de Ponto de Ruptura (2 a 12) + Dados 3D + Ações Manuais
   function openRuptureModal() {
     if (!els.ruptureRouletteModal || !app.table || !app.room) return;
+    if (els.ruptureEventsGrid) els.ruptureEventsGrid.classList.add("hidden");
+    const tblBtn = document.getElementById("btnToggleRuptureTable");
+    if (tblBtn) tblBtn.textContent = "Ver Tabela (2–12)";
     renderRuptureModalContent();
     els.ruptureRouletteModal.classList.remove("hidden");
   }
@@ -6132,40 +6291,49 @@
     const canAct = canControlPlayer(triggerPlayer) || app.isHost;
 
     els.ruptureModalTitle.textContent = prompt
-      ? `⚡ Casa de Evento Nexus (Casa ${prompt.tileId}) · ${u.name}`
-      : `⚡ Eventos Nexus (2 a 12) · ${u.name}`;
+      ? `EVENTO NEXUS · CASA ${prompt.tileId}`
+      : `EVENTO NEXUS · ${u.name.toUpperCase()}`;
     els.ruptureModalSub.textContent = awaitingRoll
-      ? `${prompt.playerName} caiu em uma casa '?' — Role os 2 dados (2 Dados) para sortear o Evento Nexus!`
-      : `Trocas de Universo na partida: ${t.universeChangesCount || 0}/2 · Todos veem o evento ativo abaixo`;
+      ? `${prompt.playerName}: Role 2D6 para sortear o evento`
+      : `Trocas de Universo: ${t.universeChangesCount || 0}/2`;
 
     if (t.eventDiceRotation && !isAnimating) {
       apply3dCubeRotation(els.modalEventDie1, t.eventDiceRotation.d1);
       apply3dCubeRotation(els.modalEventDie2, t.eventDiceRotation.d2);
     }
 
-    // Controles de Rolagem no Topo do Modal (incluindo Orion ignorar e Paradox escolher 3–11)
+    const diceStageEl = document.getElementById("ruptureDiceStage");
+    if (diceStageEl) diceStageEl.classList.toggle("hidden", Boolean(!isAnimating && !awaitingRoll && evRes));
+
+    // Controles de Rolagem (Etapa 1: Foco total em ROLAR 2D6 / IGNORAR EVENTO)
     let controlsHtml = "";
     if (awaitingRoll) {
       if (canAct) {
-        controlsHtml += `<button id="btnModalRoll2 Dados" type="button" class="btn-primary">🎲 Rolar Dados (2 Dados)</button>`;
+        controlsHtml += `<button id="btnModalRoll2 Dados" type="button" class="btn-primary rupture-main-roll-btn">ROLAR 2D6</button>`;
         if (triggerPlayer && triggerPlayer.charId === "orion") {
-          controlsHtml += `<button id="btnModalOrionIgnore" type="button" class="btn-secondary">🛡️ Ignorar Evento (Orion)</button>`;
+          controlsHtml += `<button id="btnModalOrionIgnore" type="button" class="btn-secondary rupture-sec-btn">IGNORAR EVENTO</button>`;
         }
         if (triggerPlayer && triggerPlayer.charId === "paradox" && !triggerPlayer.abilityUsed) {
-          controlsHtml += `<button id="btnModalParadoxPick" type="button" class="btn-secondary">✨ Escolher 3–11 (Paradox)</button>`;
+          controlsHtml += `<button id="btnModalParadoxPick" type="button" class="btn-secondary rupture-sec-btn">ESCOLHER 3–11 (PARADOX)</button>`;
         }
       } else if (triggerPlayer) {
-        controlsHtml = `<span class="clean-sub-label" style="color:#fde047">⏳ Aguardando <strong>${escapeHtml(triggerPlayer.name)}</strong> rolar os dados (2 Dados)${
-          triggerPlayer.charId === "orion" ? " ou ignorar (Orion)" : ""
-        }...</span>`;
-      }
-    } else {
-      controlsHtml += `<button id="btnModalRoll2 Dados" type="button" class="btn-secondary btn-sm">🎲 Rolar 2 Dados Novamente</button>`;
-      if (triggerPlayer && triggerPlayer.charId === "paradox" && !triggerPlayer.abilityUsed && canAct) {
-        controlsHtml += `<button id="btnModalParadoxPick" type="button" class="btn-secondary btn-sm">✨ Escolher 3–11 (Paradox)</button>`;
+        controlsHtml = `<span class="clean-sub-label" style="color:#fde047">Aguardando <strong>${escapeHtml(triggerPlayer.name)}</strong> rolar 2D6...</span>`;
       }
     }
     els.ruptureRollControls.innerHTML = controlsHtml;
+
+    const tblBtn = document.getElementById("btnToggleRuptureTable");
+    if (tblBtn) {
+      tblBtn.classList.toggle("hidden", Boolean(!isAnimating && !awaitingRoll && evRes));
+      if (!tblBtn.dataset.bound) {
+        tblBtn.dataset.bound = "1";
+        tblBtn.addEventListener("click", () => {
+          if (!els.ruptureEventsGrid) return;
+          const hiddenNow = els.ruptureEventsGrid.classList.toggle("hidden");
+          tblBtn.textContent = hiddenNow ? "Ver Tabela (2–12)" : "Ocultar Tabela";
+        });
+      }
+    }
 
     const rollBtn = document.getElementById("btnModalRoll2 Dados");
     if (rollBtn) rollBtn.addEventListener("click", () => sendCommand("table.rollEventDice", {}));
@@ -6186,8 +6354,12 @@
       });
     }
 
-    // Grid 2 a 12
+    // Grid 2 a 12 (ícone SVG em vez de emoji)
     const winnerSum = !isAnimating && !awaitingRoll && evRes ? evRes.sum : null;
+    if (!isAnimating && !awaitingRoll && evRes) {
+      els.ruptureEventsGrid.classList.add("hidden");
+    }
+    const miniDieSvg = `<svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7"/><polyline points="3 7 12 12 21 7"/><line x1="12" y1="12" x2="12" y2="22"/></svg>`;
     els.ruptureEventsGrid.innerHTML = "";
     for (let sum = 2; sum <= 12; sum++) {
       const ev = table[sum] || { title: `Evento #${sum}`, effect: "" };
@@ -6196,7 +6368,7 @@
       cell.className = `rupture-grid-cell ${ev.isRupture ? "is-rupture-cell" : ""} ${winnerSum === sum ? "roulette-winner" : ""}`;
       cell.innerHTML = `
         <div class="rupture-cell-head">
-          <span class="rupture-cell-num">🎲 ${sum}</span>
+          <span class="rupture-cell-num">${miniDieSvg} ${sum}</span>
           <span class="rupture-cell-title">${escapeHtml(ev.title)}</span>
         </div>
         <div class="rupture-cell-desc">${escapeHtml(ev.effect)}</div>
@@ -8138,10 +8310,31 @@
     pollLoop();
   }
 
-  // Altura real visível da tela (corrige navegadores onde 100vh fica atrás da barra de endereço)
+  // Detector automático de viewport em tempo real (desconta barras de endereço mobile)
+  function syncViewportLayout() {
+    const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    if (!vw || !vh) return;
+    const rw = Math.round(vw);
+    const rh = Math.round(vh);
+    const root = document.documentElement;
+    root.style.setProperty("--app-vw", `${rw}px`);
+    root.style.setProperty("--app-vh", `${rh}px`);
+    root.style.setProperty("--app-h", `${rh}px`);
+
+    const isMobileLandscape = vh <= 500 && vw > vh;
+    const isMobilePortrait = vw <= 600 && vh >= vw;
+    const isCompactWidth = vw <= 920;
+    const isDesktop = vw > 920 && vh > 500;
+
+    document.body.classList.toggle("vp-mobile-landscape", isMobileLandscape);
+    document.body.classList.toggle("vp-mobile-portrait", isMobilePortrait);
+    document.body.classList.toggle("vp-compact-width", isCompactWidth);
+    document.body.classList.toggle("vp-desktop", isDesktop);
+  }
+
   function syncAppHeight() {
-    const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-    if (h) document.documentElement.style.setProperty("--app-h", `${Math.round(h)}px`);
+    syncViewportLayout();
   }
 
   function openMobileModePrompt() {
@@ -8206,11 +8399,14 @@
   }
 
   async function init() {
-    syncAppHeight();
+    syncViewportLayout();
     setupResponsiveTooltips();
-    window.addEventListener("resize", syncAppHeight);
-    window.addEventListener("orientationchange", () => setTimeout(syncAppHeight, 250));
-    if (window.visualViewport) window.visualViewport.addEventListener("resize", syncAppHeight);
+    window.addEventListener("resize", syncViewportLayout);
+    window.addEventListener("orientationchange", () => {
+      syncViewportLayout();
+      setTimeout(syncViewportLayout, 250);
+    });
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", syncViewportLayout);
     syncMobileDeviceClass();
     setupAudioUi();
     setupExtraUi();
