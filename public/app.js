@@ -815,7 +815,12 @@
         status.innerHTML = `<span class="cat-pending-tag">ROLE AGORA</span>`;
       } else if (ac) {
         const svg = GAIA_TECH_ICONS[ac.kind] || "";
-        status.innerHTML = `<span class="cat-active-chip">${svg}<span>${escapeHtml(ac.title)}</span></span>`;
+        status.innerHTML = `
+          <div class="cat-active-stack">
+            <span class="cat-active-chip">${svg}<span>${escapeHtml(ac.title)}</span></span>
+            ${ac.effect ? `<span class="cat-active-effect">${escapeHtml(ac.effect)}</span>` : ""}
+          </div>
+        `;
       } else {
         status.textContent = "Fim de rodada";
       }
@@ -831,6 +836,7 @@
 
   function playCataclysmCenterRoll(ac, finalRot) {
     document.getElementById("cataclysmStageOverlay")?.remove();
+    app.cataclysmOverlayActive = true;
     const overlay = document.createElement("div");
     overlay.id = "cataclysmStageOverlay";
     overlay.className = `cataclysm-stage-overlay kind-${ac.kind || "tornado"}`;
@@ -877,13 +883,36 @@
       clearTimeout(revealTimer);
       if (autoCloseTimer) clearTimeout(autoCloseTimer);
       overlay.classList.add("closing");
-      setTimeout(() => overlay.remove(), 450);
+      setTimeout(() => {
+        overlay.remove();
+        app.cataclysmOverlayActive = false;
+        if (app.view === "game" && app.table) {
+          const gk = app.table.activeUniverseId === "ira-de-gaia" ? app.table.activeCataclysm?.kind || "" : "";
+          const gSeq = app.table.activeUniverseId === "ira-de-gaia" ? app.table.activeCataclysm?.seq || 0 : 0;
+          app.settledGaiaKind = gk;
+          app.settledGaiaSeq = gSeq;
+          renderBoardSvg();
+          document.body.classList.toggle("gaia-tornado-storm", gk === "tornado");
+          if (window.NexusFxEngine) {
+            const activeP = app.room?.players?.[app.table.activePlayerIndex];
+            window.NexusFxEngine.syncState({
+              view: app.view,
+              universeId: app.table.activeUniverseId,
+              themeId: app.table.currentThemeId,
+              cataclysmKind: gk,
+              cataclysmSeq: gSeq,
+              epicenterId: activeP ? activeP.position : 30,
+              tiles: TILES,
+            });
+          }
+        }
+      }, 450);
     };
 
     const revealTimer = setTimeout(() => {
       if (resultBox) resultBox.classList.add("revealed");
       overlay.classList.add("landed");
-      autoCloseTimer = setTimeout(closeStage, 5000);
+      autoCloseTimer = setTimeout(closeStage, 3000);
     }, 1520);
 
     overlay.addEventListener("click", () => {
@@ -1100,11 +1129,13 @@
     els.gameView.classList.toggle("hidden", viewName !== "game");
 
     if (viewName === "entry") {
+      if (window.NexusFxEngine) window.NexusFxEngine.syncState({ view: "entry" });
       closeRoomEventStream();
       syncHorizonButtons();
       renderSavedRoomsList();
       pruneStaleSavedRooms();
     } else if (viewName === "lobby") {
+      if (window.NexusFxEngine) window.NexusFxEngine.syncState({ view: "lobby" });
       ensureRoomEventStream();
       syncHorizonButtons();
     } else if (viewName === "game") {
@@ -2876,6 +2907,39 @@
       app.customStyle.useSpecialTextures = th.useSpecialTextures;
       app.customStyle.showTrailLine = th.showTrailLine;
     }
+    const isElisiaTheme = t.activeUniverseId === "elisia" || t.currentThemeId === "elisia";
+    const acPending = t.activeUniverseId === "ira-de-gaia" ? t.activeCataclysm : null;
+    const willTriggerCataclysmOverlay = Boolean(
+      acPending &&
+      app.cataclysmSeqSeen !== undefined &&
+      acPending.seq > app.cataclysmSeqSeen
+    );
+    const gaiaOverlayOpen = Boolean(
+      app.cataclysmOverlayActive ||
+      document.getElementById("cataclysmStageOverlay") ||
+      willTriggerCataclysmOverlay
+    );
+    if (!gaiaOverlayOpen) {
+      app.settledGaiaKind = t.activeUniverseId === "ira-de-gaia" ? t.activeCataclysm?.kind || "" : "";
+      app.settledGaiaSeq = t.activeUniverseId === "ira-de-gaia" ? t.activeCataclysm?.seq || 0 : 0;
+    }
+    const gaiaKind = t.activeUniverseId === "ira-de-gaia" ? (app.settledGaiaKind || "") : "";
+    const gaiaSeq = t.activeUniverseId === "ira-de-gaia" ? (app.settledGaiaSeq || 0) : 0;
+    const atmMode = gaiaKind === "tornado" ? "tornado" : isElisiaTheme ? "elisia" : "";
+    document.body.classList.toggle("elisia-desert-storm", atmMode === "elisia");
+    document.body.classList.toggle("gaia-tornado-storm", atmMode === "tornado");
+    if (window.NexusFxEngine) {
+      const activeP = app.room?.players?.[t.activePlayerIndex];
+      window.NexusFxEngine.syncState({
+        view: app.view,
+        universeId: t.activeUniverseId,
+        themeId: t.currentThemeId,
+        cataclysmKind: gaiaKind,
+        cataclysmSeq: gaiaSeq,
+        epicenterId: activeP ? activeP.position : 30,
+        tiles: TILES,
+      });
+    }
 
     if (els.btnToggleDiceCount) {
       els.btnToggleDiceCount.textContent = t.diceCount === 2 ? "2D" : "1D";
@@ -3126,7 +3190,7 @@
     const ruptureOff = rupturesDisabledByMeteor();
 
     // Casa onde o jogador vai parar após rolar o dado
-    // Ira de Gaia: Tornado não exibe marcador; Erupção Vulcânica aponta para trás (recuo)
+    // Ira de Gaia: Tornado e Erupção Vulcânica apontam para trás (recuo)
     let landingTargetTileId = null;
     let landingTargetColor = "#38bdf8";
     const plh = app.table.pendingLandingHighlight;
@@ -3134,12 +3198,11 @@
       app.table.activeUniverseId === "ira-de-gaia" && app.table.activeCataclysm
         ? app.table.activeCataclysm.kind
         : null;
-    const hideLandingForTornado = gaiaCatKind === "tornado";
-    const reverseLandingForVolcano = gaiaCatKind === "vulcao";
-    if (plh && !hideLandingForTornado && plh.steps > 0) {
+    const reverseLanding = gaiaCatKind === "tornado" || gaiaCatKind === "vulcao";
+    if (plh && plh.steps > 0) {
       const rollerP = app.room.players.find((p) => p.id === plh.playerId);
       if (rollerP && !rollerP.isZombie) {
-        const delta = reverseLandingForVolcano ? -plh.steps : plh.steps;
+        const delta = reverseLanding ? -plh.steps : plh.steps;
         landingTargetTileId = Math.max(0, Math.min(80, (rollerP.position || 0) + delta));
         const rollerCh = CHARACTERS.find((c) => c.id === rollerP.charId);
         if (rollerCh && rollerCh.color) landingTargetColor = rollerCh.color;
@@ -3148,16 +3211,27 @@
 
     const chargedRuptureTileId =
       !ruptureOff && app.table.activeRuptureAlert ? app.table.activeRuptureAlert.tileId : null;
+    const gaiaOverlayOpen = Boolean(app.cataclysmOverlayActive || document.getElementById("cataclysmStageOverlay"));
+    if (!gaiaOverlayOpen) {
+      app.settledGaiaKind = app.table.activeUniverseId === "ira-de-gaia" ? app.table.activeCataclysm?.kind || "" : "";
+    }
+    const gaiaKind = app.table.activeUniverseId === "ira-de-gaia" ? (app.settledGaiaKind || "") : "";
+    const gaiaCatSeq = app.table.activeCataclysm?.seq || 1;
 
     TILES.forEach((tile) => {
       const isDestroyed = tile.id >= 1 && tile.id <= destroyedMaxTile;
       const isRuptureOff = (ruptureOff && tile.type === "rupture") || (tile.id === 30 && Boolean(app.table.convergence30Used));
       const isLandingTarget = landingTargetTileId !== null && tile.id === landingTargetTileId;
       const isRuptureCharged = chargedRuptureTileId !== null && tile.id === chargedRuptureTileId;
+      const isGaiaLava = gaiaKind === "vulcao" && tile.id >= 1 && tile.id % 2 === 1;
+      const isGaiaTsunami = gaiaKind === "tsunami";
+      const isGaiaShortCircuit =
+        isGaiaTsunami && (tile.type === "rupture" || tile.type === "convergence" || tile.type === "incursion");
+
       const g = document.createElementNS(svgNS, "g");
       g.setAttribute(
         "class",
-        `hex-tile-group ${activePlayer && activePlayer.position === tile.id ? "active-tile" : ""} ${isLandingTarget ? "landing-target" : ""} ${isRuptureCharged ? "rupture-charged" : ""} ${isDestroyed ? "destroyed-tile" : ""} ${isRuptureOff ? "rupture-disabled" : ""}`
+        `hex-tile-group ${activePlayer && activePlayer.position === tile.id ? "active-tile" : ""} ${isLandingTarget ? "landing-target" : ""} ${isRuptureCharged ? "rupture-charged" : ""} ${isDestroyed ? "destroyed-tile" : ""} ${isRuptureOff ? "rupture-disabled" : ""} ${isGaiaLava ? "gaia-lava-tile" : ""} ${isGaiaTsunami ? "gaia-tsunami-tile" : ""} ${isGaiaShortCircuit ? "gaia-shortcircuit-tile" : ""}`
       );
       if (isLandingTarget) {
         g.style.setProperty("--landing-col", landingTargetColor);
@@ -3188,6 +3262,15 @@
         poly.setAttribute("fill", "url(#pat-tile-80)");
         poly.setAttribute("stroke", "#e2e8f0");
         poly.setAttribute("stroke-width", cs.strokeWidth + 0.5);
+      } else if (isGaiaLava) {
+        poly.setAttribute("fill", "rgba(194, 48, 12, 0.90)");
+        poly.setAttribute("stroke", "#fb923c");
+        poly.setAttribute("stroke-width", cs.strokeWidth + 0.5);
+        poly.setAttribute("filter", "url(#gaia-lava-glow)");
+      } else if (isGaiaTsunami) {
+        poly.setAttribute("fill", isGaiaShortCircuit ? "rgba(14, 116, 144, 0.9)" : "rgba(12, 74, 138, 0.84)");
+        poly.setAttribute("stroke", isGaiaShortCircuit ? "#fde047" : "#38bdf8");
+        poly.setAttribute("stroke-width", cs.strokeWidth);
       } else {
         poly.setAttribute("fill", style.fill);
         poly.setAttribute("stroke", style.stroke);
@@ -5211,7 +5294,7 @@
         <h3 class="event-popup-title">${escapeHtml(ev.title)}</h3>
         <p class="event-popup-effect">${escapeHtml(ev.effect)}</p>
         ${extraActionHtml && !app.tvMode ? `<div class="event-popup-actions">${extraActionHtml}</div>` : ""}
-        <div class="event-popup-dismiss-hint">${app.tvMode ? "Esta janela fecha automaticamente em 5s..." : "Clique fora desta janela para fechar"}</div>
+        <div class="event-popup-dismiss-hint">${app.tvMode ? "Esta janela fecha automaticamente em 3s..." : "Clique fora desta janela para fechar"}</div>
       </div>
     `;
 
@@ -5225,7 +5308,7 @@
     if (app.tvMode) {
       const btnXHide = ov.querySelector("#btnCloseEventPopupX");
       if (btnXHide) btnXHide.classList.add("hidden");
-      autoCloseTimer = setTimeout(dismiss, 5000);
+      autoCloseTimer = setTimeout(dismiss, 3000);
     }
 
     ov.addEventListener("click", (e) => {

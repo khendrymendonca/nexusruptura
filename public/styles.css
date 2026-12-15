@@ -4364,11 +4364,28 @@ body {
   line-height: 1.15;
 }
 
+.cat-active-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
 .cat-active-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   color: #f3e8ff;
+}
+
+.cat-active-effect {
+  font-size: 0.63rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: #94a3b8;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .cat-active-chip .gaia-tech-svg {
@@ -4600,7 +4617,19 @@ body {
 }
 
 .cataclysm-stage-overlay.landed .scene-3d.scene-cataclysm-big {
-  filter: drop-shadow(0 16px 32px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 42px var(--cat-glow, #c084fc));
+  filter: drop-shadow(0 16px 32px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 42px var(--cat-glow, #c084fc));
+}
+
+.cataclysm-stage-overlay.landed .gaia-die .cube-face.gaia-face {
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--gaia-col, #c084fc) 32%, #1e293b) 0%, #0b1120 62%, #050811 100%) !important;
+  border-color: var(--gaia-col, #c084fc);
+  backdrop-filter: none;
+  backface-visibility: hidden;
+  box-shadow:
+    inset 0 1px 3px rgba(255, 255, 255, 0.35),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.85),
+    0 0 16px rgba(15, 23, 42, 0.9);
 }
 
 .cataclysm-stage-overlay.kind-terremoto { --cat-glow: #f59e0b; }
@@ -10062,4 +10091,148 @@ body.mobile-horizon-lobby .lobby-players-card.drawer-open #btnCloseLobbyPlayersD
     max-height: 225px !important;
     overflow-y: auto !important;
   }
+}
+
+/* Areia e rajadas de vento reais no Universo Elísia (canvas pointer-events: none) */
+.fx-layer,
+.elisia-sand-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 50;
+  pointer-events: none;
+}
+
+.fx-screen-shake {
+  animation: fxScreenShake 0.65s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes fxScreenShake {
+  10%, 90% { transform: translate(-2px, 1px); }
+  20%, 80% { transform: translate(3px, -2px); }
+  30%, 50%, 70% { transform: translate(-5px, 3px); }
+  40%, 60% { transform: translate(5px, -3px); }
+}
+
+/* Terremoto sísmico por onda radial + rachaduras vetoriais (Ira de Gaia) */
+.hex-tile-group {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, filter;
+}
+
+@keyframes hex-quake {
+  0%   { transform: translate(0, 0) rotate(0deg) scale(1); }
+  15%  { transform: translate(-4px, 3px) rotate(-2deg) scale(0.97); }
+  30%  { transform: translate(5px, -3px) rotate(2.5deg) scale(1.02); }
+  45%  { transform: translate(-5px, -2px) rotate(-1.5deg) scale(0.98); }
+  60%  { transform: translate(4px, 4px) rotate(1.5deg) scale(1.01); }
+  75%  { transform: translate(-2px, -3px) rotate(-1deg) scale(0.99); }
+  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+
+.hex-shaking {
+  animation: hex-quake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes hex-surge-flash {
+  0%, 100% { filter: brightness(1) drop-shadow(0 0 0px transparent); }
+  20%      { filter: brightness(2.6) drop-shadow(0 0 12px #38bdf8); fill: #e0f2fe; }
+  40%      { filter: brightness(0.6); }
+  60%      { filter: brightness(3) drop-shadow(0 0 16px #facc15); fill: #fef08a; }
+  80%      { filter: brightness(1.4); }
+}
+
+.hex-flashing .hex-polygon {
+  animation: hex-surge-flash 0.5s steps(2, end) 2;
+}
+
+.hex-crack-outer {
+  fill: none;
+  stroke: #ea580c;
+  stroke-width: 4.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.72;
+  pointer-events: none;
+  stroke-dasharray: 140;
+  stroke-dashoffset: 140;
+  animation: draw-crack 0.35s ease-out forwards;
+}
+
+.hex-crack {
+  fill: none;
+  stroke: #fef08a;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 6px #f97316) drop-shadow(0 0 10px #ef4444);
+  pointer-events: none;
+  stroke-dasharray: 140;
+  stroke-dashoffset: 140;
+  animation: draw-crack 0.35s ease-out forwards;
+}
+
+@keyframes draw-crack {
+  to { stroke-dashoffset: 0; }
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .hex-crack {
+    filter: none;
+  }
+}
+
+/* Efeitos visuais dos Cataclismas de Ira de Gaia */
+.gaia-lava-tile .hex-polygon {
+  filter: drop-shadow(0 0 8px rgba(249, 115, 22, 0.85));
+  animation: gaiaLavaPulse 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes gaiaLavaPulse {
+  0% { filter: drop-shadow(0 0 5px rgba(234, 88, 12, 0.7)) brightness(0.95); }
+  100% { filter: drop-shadow(0 0 12px rgba(251, 146, 60, 0.98)) brightness(1.18); }
+}
+
+.gaia-tsunami-tile .hex-polygon {
+  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.45));
+}
+
+.gaia-shortcircuit-tile .hex-polygon {
+  fill: #070b12;
+  stroke: rgba(56, 189, 248, 0.55);
+  filter: drop-shadow(0 0 4px rgba(14, 165, 233, 0.45));
+}
+
+.gaia-shortcircuit-tile text,
+.gaia-shortcircuit-tile .tile-icon {
+  opacity: 0.35;
+}
+
+/* Pane elétrica tipo lâmpada queimando (1 hexágono a cada 3s no Terremoto) */
+.gaia-lamp-fail {
+  animation: gaiaLampBurnout 2.4s ease-in-out both;
+}
+
+.gaia-lamp-fail .hex-polygon {
+  animation: gaiaLampBurnoutHex 2.4s ease-in-out both;
+}
+
+@keyframes gaiaLampBurnout {
+  0%   { opacity: 1; filter: brightness(1); }
+  18%  { opacity: 0.45; filter: brightness(0.45); }
+  36%  { opacity: 0.22; filter: brightness(0.2); }
+  46%  { opacity: 0.95; filter: brightness(1.5) drop-shadow(0 0 10px rgba(56, 189, 248, 0.85)); }
+  52%  { opacity: 0.25; filter: brightness(0.22); }
+  60%  { opacity: 1; filter: brightness(1.75) drop-shadow(0 0 12px rgba(250, 204, 21, 0.9)); }
+  66%  { opacity: 0.3; filter: brightness(0.28); }
+  76%  { opacity: 0.92; filter: brightness(1.25) drop-shadow(0 0 6px rgba(56, 189, 248, 0.6)); }
+  100% { opacity: 1; filter: brightness(1); }
+}
+
+@keyframes gaiaLampBurnoutHex {
+  0%, 100% { fill: initial; }
+  18%, 36%, 52%, 66% { fill: #070a10; stroke: #1e293b; }
+  46%, 60% { fill: rgba(186, 230, 253, 0.35); stroke: #38bdf8; }
 }
