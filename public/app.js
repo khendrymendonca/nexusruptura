@@ -2551,25 +2551,37 @@
       b = document.createElement("div");
       b.id = "spectatorBanner";
       b.className = "spectator-banner";
+      b.innerHTML = `<svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg><strong>MODO ESPECTADOR</strong> · somente assistindo <button type="button" id="btnLeaveSpectator">Sair</button>`;
       document.body.appendChild(b);
+      const btn = document.getElementById("btnLeaveSpectator");
+      if (btn) {
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const code = app.roomCode;
+          closeRoomEventStream();
+          if (code) removeRoomIdentity(code);
+          app.spectator = false;
+          app.roomCode = "";
+          app.token = "";
+          app.room = null;
+          app.table = null;
+          app.youId = null;
+          app.fullscreenBoard = false;
+          app.horizonMode = false;
+          if (els.gameView) els.gameView.classList.remove("fullscreen-board-mode", "horizon-mode");
+          document.body.classList.remove("hz-active");
+          const dock = document.getElementById("fsDock");
+          if (dock) dock.classList.add("hidden");
+          const hzPanel = document.getElementById("horizonPanel");
+          if (hzPanel) hzPanel.classList.add("hidden");
+          updateUrlWithRoom("");
+          updateSpectatorBanner();
+          switchView("entry");
+          showEntryStep(3);
+        });
+      }
     }
-    b.innerHTML = `👁 <strong>MODO ESPECTADOR</strong> · somente assistindo <button type="button" id="btnLeaveSpectator">Sair</button>`;
-    const btn = document.getElementById("btnLeaveSpectator");
-    if (btn) btn.onclick = () => {
-      const code = app.roomCode;
-      closeRoomEventStream();
-      if (code) removeRoomIdentity(code);
-      app.spectator = false;
-      app.roomCode = "";
-      app.token = "";
-      app.room = null;
-      app.table = null;
-      app.youId = null;
-      updateUrlWithRoom("");
-      updateSpectatorBanner();
-      switchView("entry");
-      showEntryStep(3);
-    };
   }
 
   async function connectToExistingRoom(rawCode, nickname, asSpectator = false, isAutoReconnect = false) {
