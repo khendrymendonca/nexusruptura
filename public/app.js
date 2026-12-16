@@ -5569,8 +5569,8 @@
         </div>
         <h3 class="event-popup-title">${escapeHtml(ev.title)}</h3>
         <p class="event-popup-effect">${escapeHtml(ev.effect)}</p>
-        ${extraActionHtml && !app.tvMode ? `<div class="event-popup-actions">${extraActionHtml}</div>` : ""}
-        <div class="event-popup-dismiss-hint">${app.tvMode ? "Esta janela fecha automaticamente em 3s..." : "Clique fora desta janela para fechar"}</div>
+        ${extraActionHtml && !app.tvMode && !app.spectator ? `<div class="event-popup-actions">${extraActionHtml}</div>` : ""}
+        <div class="event-popup-dismiss-hint">${app.tvMode || app.spectator ? "Esta janela fecha automaticamente em 3s..." : "Clique fora desta janela para fechar"}</div>
       </div>
     `;
 
@@ -5581,9 +5581,9 @@
       ov.classList.add("closing");
       setTimeout(() => ov.remove(), 180);
     };
-    if (app.tvMode) {
+    if (app.tvMode || app.spectator) {
       const btnXHide = ov.querySelector("#btnCloseEventPopupX");
-      if (btnXHide) btnXHide.classList.add("hidden");
+      if (btnXHide && app.tvMode) btnXHide.classList.add("hidden");
       autoCloseTimer = setTimeout(dismiss, 3000);
     }
 
@@ -5842,7 +5842,7 @@
       !els.universeTransitionModal.classList.contains("hidden")
     ) {
       // Atualiza em tempo real o contador de confirmações (X/Y) ou fecha se todos já confirmaram (ou na TV assim que todos confirmarem!)
-      if (uTrans.requiresConfirmation && uTrans.allConfirmed && (app.tvMode || uTrans.requiresDimensionalQuake === false)) {
+      if (uTrans.requiresConfirmation && uTrans.allConfirmed && (app.tvMode || app.spectator || uTrans.requiresDimensionalQuake === false)) {
         closeUniverseTransitionModal();
       } else if (!app.hexRouletteRunning) {
         renderUniverseConfirmTracker(uTrans);
@@ -5867,7 +5867,8 @@
   let tvChallengeAutoTimer = null;
   function renderEventRollChallenge(ch) {
     let ov = document.getElementById("eventRollChallengeOverlay");
-    if (!ch || !app.room || (app.tvMode && ch.seq && app.dismissedChallengeSeq === ch.seq)) {
+    const isPassiveViewer = Boolean(app.tvMode || app.spectator);
+    if (!ch || !app.room || (isPassiveViewer && ch.seq && app.dismissedChallengeSeq === ch.seq)) {
       if (tvChallengeAutoTimer) { clearTimeout(tvChallengeAutoTimer); tvChallengeAutoTimer = null; }
       if (ov) ov.remove();
       return;
@@ -5988,12 +5989,12 @@
         <div class="ec-players-grid">${cardsHtml}</div>
         <div class="ec-footer">
           ${
-            !app.tvMode && (allDone || app.isHost || canControlPlayer(initiator))
+            !isPassiveViewer && (allDone || app.isHost || canControlPlayer(initiator))
               ? `<button type="button" class="btn-primary ec-close-btn" id="btnCloseEventChallenge">${
                   allDone ? "Concluir · Voltar ao Tabuleiro" : "Fechar Painel"
                 }</button>`
-              : app.tvMode && allDone
-                ? `<span class="ec-wait-lbl">Fechando na TV em 5s...</span>`
+              : isPassiveViewer && allDone
+                ? `<span class="ec-wait-lbl">Fechando em 5s...</span>`
                 : ""
           }
         </div>
@@ -6030,7 +6031,7 @@
         sendCommand("table.eventChallengeClose", {});
       });
     }
-    if (app.tvMode && !ch.needsPick && Array.isArray(ch.targetIds) && ch.targetIds.length > 0 && ch.rolls && ch.targetIds.every((id) => Boolean(ch.rolls[id]))) {
+    if (isPassiveViewer && !ch.needsPick && Array.isArray(ch.targetIds) && ch.targetIds.length > 0 && ch.rolls && ch.targetIds.every((id) => Boolean(ch.rolls[id]))) {
       if (!tvChallengeAutoTimer) {
         const curSeq = ch.seq || 0;
         tvChallengeAutoTimer = setTimeout(() => {
@@ -7115,9 +7116,13 @@
     closeUseAbilityModal();
     updateUrlWithRoom("");
     app.missionIntroPlayedForRoom = null;
+    app.spectator = false;
+    app.fullscreenBoard = false;
+    app.horizonMode = false;
+    if (els.gameView) els.gameView.classList.remove("fullscreen-board-mode", "horizon-mode");
+    document.body.classList.remove("hz-active");
+    updateSpectatorBanner();
     if (app.tvMode) {
-      app.spectator = false;
-      updateSpectatorBanner();
       showTvPicker();
       return;
     }
