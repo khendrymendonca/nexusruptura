@@ -4,7 +4,7 @@
   "description": "Mesa Virtual Multiplayer 2.5D para Nexus: Ruptura (Arquitetura estilo Zombicide BG-Games)",
   "main": "server.js",
   "engines": {
-    "node": ">=18.0.0"
+    "node": "22.x"
   },
   "scripts": {
     "start": "node server.js",

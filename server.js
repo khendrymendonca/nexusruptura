@@ -224,7 +224,8 @@ function verifyAndPublishTunnelUrl(candidateUrl, procRef, label) {
 }
 
 function startOnlineTunnel() {
-  if (process.env.SKIP_TUNNEL === "1" || reusedExistingTunnel) {
+  const isHostedCloud = Boolean(process.env.RENDER || process.env.RENDER_EXTERNAL_URL || process.env.RAILWAY_ENVIRONMENT);
+  if (process.env.SKIP_TUNNEL === "1" || isHostedCloud || reusedExistingTunnel) {
     if (publicTunnelUrl) {
       console.log(`🌐 LINK ONLINE MANTIDO ATIVO: ${publicTunnelUrl}`);
     }
@@ -4292,7 +4293,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 preloadRoomsFromDisk();
-preloadStaticAssets(PUBLIC_DIR);
 
 server.on("connection", (socket) => {
   socket.setNoDelay(true);
@@ -4305,7 +4305,12 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`👉 Neste Computador:        http://localhost:${PORT}`);
   console.log(`👉 Outros PCs (Mesmo Wi-Fi): http://${detectedLanIp}:${PORT}`);
   console.log(`💾 Banco de Salas:          ${ROOMS_DIR}`);
-  console.log("⏳ Gerando Link Público Online para jogar de qualquer lugar...");
+  if (!process.env.RENDER && !process.env.RENDER_EXTERNAL_URL) {
+    console.log("⏳ Gerando Link Público Online para jogar de qualquer lugar...");
+  }
   console.log("==============================================================");
+  if (!process.env.RENDER && !process.env.RENDER_EXTERNAL_URL) {
+    setTimeout(() => preloadStaticAssets(PUBLIC_DIR), 50);
+  }
   startOnlineTunnel();
 });
