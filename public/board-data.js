@@ -285,7 +285,7 @@ window.NEXUS_THEMES = {
   "a-praga": {
     id: "a-praga",
     name: "Universo 02 · A Praga",
-    subtitle: "Zona de quarentena Escathon — estética biohazard",
+    subtitle: "Zona de quarentena — estética biohazard",
     bgImage: "assets/zone3_praga.jpg",
     bgOverlayOpacity: 0.25,
     useSpecialTextures: true,
@@ -368,7 +368,7 @@ window.NEXUS_THEMES = {
   },
   "blueprint-escathon": {
     id: "blueprint-escathon",
-    name: "Blueprint Tático · Escathon",
+    name: "Blueprint Tático · Nexus",
     subtitle: "Mapa vetorial holográfico de alto contraste (sem imagem de fundo)",
     bgImage: "",
     bgOverlayOpacity: 0.0,

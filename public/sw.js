@@ -1,4 +1,4 @@
-const CACHE_NAME = "nexus-ruptura-pwa-v20261215ah";
+const CACHE_NAME = "nexus-ruptura-pwa-v20261216a";
 
 const PRECACHE_URLS = [
   "/",
@@ -103,10 +103,19 @@ self.addEventListener("fetch", (event) => {
   // HTML / CSS / JS: Network-first com fallback instantâneo ao cache offline
   event.respondWith(
     fetch(req)
-      .then((res) => {
+      .then(async (res) => {
         if (res && res.ok) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          return res;
+        }
+        if (res && [502, 503, 504].includes(res.status)) {
+          const cached = await caches.match(req, { ignoreSearch: true });
+          if (cached) return cached;
+          if (req.mode === "navigate") {
+            const fallback = await caches.match("/index.html", { ignoreSearch: true });
+            if (fallback) return fallback;
+          }
         }
         return res;
       })

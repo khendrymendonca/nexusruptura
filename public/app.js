@@ -110,6 +110,7 @@
     lastQuakeAnimSeqSeen: 0,
     lastRuptureAlertSeqSeen: 0,
     pendingQuakeLaunch: null,
+    openStreamRooms: [],
     rouletteInterval: null,
     activePointers: new Map(),
     pinchInitialDist: null,
@@ -1222,6 +1223,8 @@
     try {
       const res = await apiRequest("/api/streams", { retries: 0, timeoutMs: 5000 });
       const rooms = (res && res.rooms) || [];
+      app.openStreamRooms = rooms;
+      renderSavedRoomsList();
       if (!rooms.length) {
         box.innerHTML = `<div class="stream-empty">Nenhuma partida ao vivo no momento.</div>`;
         return;
@@ -2470,13 +2473,105 @@
     } catch {}
   }
 
+  async function closeRoomFromEntry(code, identity, isOpenOnServer) {
+    if (!code) return;
+    const label = identity?.roomName ? `${identity.roomName} (${code})` : `Sala ${code}`;
+
+    if (identity && identity.token && isOpenOnServer !== false) {
+      if (!window.confirm(`Encerrar a sala ${label} para todos os jogadores?`)) return;
+      try {
+        const res = await apiRequest(`/api/rooms/${encodeURIComponent(code)}/command`, {
+          method: "POST",
+          token: identity.token,
+          data: { type: "room.close", password: "" },
+        });
+        if (res && res.closed) {
+          removeRoomIdentity(code);
+          app.openStreamRooms = (app.openStreamRooms || []).filter((r) => r.code !== code);
+          renderSavedRoomsList();
+          refreshStreamingRooms();
+          setFeedback(`Sala ${code} encerrada com sucesso.`, false);
+          return;
+        }
+      } catch (err) {
+        if (err && (err.status === 404 || err.status === 410 || err.data?.roomClosed || err.data?.roomMissing)) {
+          removeRoomIdentity(code);
+          app.openStreamRooms = (app.openStreamRooms || []).filter((r) => r.code !== code);
+          renderSavedRoomsList();
+          refreshStreamingRooms();
+          return;
+        }
+      }
+    }
+
+    let pwd = app.adminPassword || "";
+    if (!pwd) {
+      const typed = window.prompt(
+        `Para encerrar a sala ${label}, informe a senha de Admin:`
+      );
+      if (typed === null) return;
+      pwd = typed.trim();
+      if (!pwd) return;
+    } else if (!window.confirm(`Encerrar permanentemente a sala ${label}?`)) {
+      return;
+    }
+
+    try {
+      const res = await apiRequest("/api/admin/rooms/close", {
+        method: "POST",
+        data: { password: pwd, code },
+      });
+      app.adminPassword = pwd;
+      removeRoomIdentity(code);
+      app.openStreamRooms = res?.rooms || (app.openStreamRooms || []).filter((r) => r.code !== code);
+      renderSavedRoomsList();
+      refreshStreamingRooms();
+      setFeedback(`Sala ${code} encerrada com sucesso.`, false);
+    } catch (err) {
+      if (err && err.status === 403) {
+        app.adminPassword = "";
+      }
+      setFeedback(err?.message || "Não foi possível fechar a sala.", true);
+    }
+  }
+
   function renderSavedRoomsList() {
     if (!els.savedRoomsList || !els.savedRoomsWrap) return;
-    const all = Object.entries(readIdentities())
-      .filter(([code, id]) => /^[A-Z0-9]{4,12}$/.test(code) && id && id.token)
-      .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+    const savedMap = new Map(
+      Object.entries(readIdentities())
+        .filter(([code, id]) => /^[A-Z0-9]{4,12}$/.test(code) && id && id.token)
+    );
+    const streamRooms = Array.isArray(app.openStreamRooms) ? app.openStreamRooms : [];
+    const streamMap = new Map(streamRooms.map((r) => [r.code, r]));
 
-    if (!all.length) {
+    const combined = [];
+    const seen = new Set();
+
+    for (const r of streamRooms) {
+      if (!r || !r.code || seen.has(r.code)) continue;
+      seen.add(r.code);
+      combined.push({
+        code: r.code,
+        identity: savedMap.get(r.code) || null,
+        stream: r,
+        updatedAt: r.updatedAt || savedMap.get(r.code)?.updatedAt || 0,
+      });
+    }
+
+    for (const [savedCode, identity] of savedMap.entries()) {
+      if (seen.has(savedCode)) continue;
+      seen.add(savedCode);
+      combined.push({
+        code: savedCode,
+        identity,
+        stream: streamMap.get(savedCode) || null,
+        updatedAt: identity.updatedAt || 0,
+      });
+    }
+
+    combined.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+    if (!combined.length) {
       els.savedRoomsWrap.classList.add("hidden");
       return;
     }
@@ -2484,23 +2579,40 @@
     els.savedRoomsWrap.classList.remove("hidden");
     els.savedRoomsList.innerHTML = "";
 
-    for (const [savedCode, identity] of all.slice(0, 4)) {
+    for (const item of combined.slice(0, 6)) {
+      const { code: savedCode, identity, stream } = item;
       const row = document.createElement("div");
       row.className = "saved-room-row";
-      const roomTitle = identity.roomName ? escapeHtml(identity.roomName) : `Sala ${savedCode}`;
+      const roomTitle = escapeHtml(
+        stream?.roomName || identity?.roomName || `Sala ${savedCode}`
+      );
+      const statusTxt = stream
+        ? stream.status === "started"
+          ? `Rodada ${stream.round || 1} · ${stream.playerCount || 0}/8`
+          : stream.status === "finished"
+            ? `Finalizada · ${stream.playerCount || 0}/8`
+            : `Lobby · ${stream.playerCount || 0}/8`
+        : identity?.name
+          ? `${escapeHtml(identity.name)}${identity.spectator ? " · Espectador" : ""}`
+          : "Salva";
+
+      const actionLabel = identity ? "Entrar" : "Assistir";
       row.innerHTML = `
-        <span><strong>${roomTitle}</strong> · <span class="saved-room-code">${savedCode}</span> (${escapeHtml(identity.name || "Jogador")})${identity.spectator ? " 👁" : ""}</span>
+        <span><strong>${roomTitle}</strong> · <span class="saved-room-code">${escapeHtml(savedCode)}</span> (${statusTxt})</span>
         <div style="display:flex;gap:6px;align-items:center">
-          <button type="button" class="btn-ghost btn-xs btn-saved-enter">Entrar</button>
-          <button type="button" class="btn-ghost btn-xs btn-saved-remove" title="Remover da lista">✕</button>
+          <button type="button" class="btn-ghost btn-xs btn-saved-enter">${actionLabel}</button>
+          <button type="button" class="btn-ghost btn-xs btn-danger-outline btn-saved-remove" title="Fechar sala">✕ Fechar</button>
         </div>
       `;
       row.querySelector(".btn-saved-enter").addEventListener("click", () => {
-        connectToExistingRoom(savedCode, app.nickname || identity.name, Boolean(identity.spectator));
+        if (identity) {
+          connectToExistingRoom(savedCode, app.nickname || identity.name, Boolean(identity.spectator));
+        } else {
+          connectToExistingRoom(savedCode, app.nickname || "Espectador", true);
+        }
       });
       row.querySelector(".btn-saved-remove").addEventListener("click", () => {
-        removeRoomIdentity(savedCode);
-        renderSavedRoomsList();
+        closeRoomFromEntry(savedCode, identity, Boolean(stream));
       });
       els.savedRoomsList.appendChild(row);
     }
@@ -6849,7 +6961,9 @@
         data: { password: app.adminPassword, code },
       });
       removeRoomIdentity(code);
+      app.openStreamRooms = res.rooms || [];
       renderSavedRoomsList();
+      refreshStreamingRooms();
       renderAdminRoomsList(res.rooms || []);
       setAdminMsg(els.adminPanelFeedback, `Sala ${code} encerrada com sucesso.`, false);
     } catch (err) {
@@ -6868,7 +6982,9 @@
       try {
         localStorage.removeItem(STORAGE_KEY);
       } catch {}
+      app.openStreamRooms = [];
       renderSavedRoomsList();
+      refreshStreamingRooms();
       renderAdminRoomsList(res.rooms || []);
       setAdminMsg(els.adminPanelFeedback, `${res.closedCount || 0} sala(s) encerrada(s) com sucesso.`, false);
     } catch (err) {

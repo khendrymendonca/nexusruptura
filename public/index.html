@@ -70,9 +70,8 @@
       <!-- PASSO 3: SALAS DE TREINAMENTO (PORTAS TECNOLÓGICAS) -->
       <div id="stepActionBox" class="entry-step cine-step cine-doors-step hidden">
         <div class="welcome-bar agent-badge-bar">
-          <span class="agent-badge-kicker">PROJETO ESCATHON · CREDENCIAL DE ACESSO</span>
           <div class="agent-badge-name" style="display:inline-flex;align-items:center;gap:6px">
-            <span>Agente <strong id="lblPlayerGreeting">Agente</strong></span>
+            <span>Codinome: <strong id="lblPlayerGreeting">Agente</strong></span>
             <button id="btnChangeName" type="button" class="btn-pencil-nick" title="Alterar codinome" aria-label="Alterar codinome">
               <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 20h9"/>
@@ -87,7 +86,7 @@
           </form>
         </div>
 
-        <p class="cine-room-prompt">Selecione um setor do Projeto Escathon para iniciar sua atividade.</p>
+        <p class="cine-room-prompt">Selecione um setor para iniciar sua atividade.</p>
 
         <div class="tech-doors-grid four-doors">
           <!-- SETOR 01: NOVA PARTIDA -->
@@ -202,9 +201,9 @@
           </div>
         </div>
 
-        <!-- Se o jogador já tiver salas salvas no navegador (Anti-F5), aparece de forma discreta -->
+        <!-- Salas abertas no servidor e missões salvas no navegador -->
         <div id="savedRoomsWrap" class="saved-rooms-clean hidden">
-          <span class="clean-sub-label">Continuar missão recente:</span>
+          <span class="clean-sub-label">Salas abertas / Continuar missão:</span>
           <div id="savedRoomsList" class="saved-rooms-list"></div>
         </div>
       </div>
@@ -1406,10 +1405,10 @@
       <div class="guide-nebula-header">
         <img src="assets/avatar_nebula.jpg" alt="Nebula" class="guide-nebula-avatar" />
         <div class="guide-nebula-intro">
-          <div class="guide-nebula-kicker">PROJETO ESCATHON · ORIENTAÇÃO OFICIAL</div>
+          <div class="guide-nebula-kicker">NEXUS: RUPTURA · ORIENTAÇÃO OFICIAL</div>
           <h2>Boas-Vindas ao Projeto</h2>
           <p class="guide-nebula-speech">
-            "Olá, agente. Sou <strong>Nebula</strong>, do Projeto Escathon. Aqui está o resumo rápido para você dominar a missão."
+            "Olá, agente. Sou <strong>Nebula</strong>. Aqui está o resumo rápido para você dominar a missão."
           </p>
         </div>
         <button id="btnCloseProjectGuide" type="button" class="btn-ghost btn-xs">✕</button>
