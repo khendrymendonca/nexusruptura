@@ -111,6 +111,10 @@
     lastRuptureAlertSeqSeen: 0,
     pendingQuakeLaunch: null,
     openStreamRooms: [],
+    trainingMode: false,
+    trainingStep: "welcome_roll",
+    trainingHudCollapsed: false,
+    trainingUniverseShown: false,
     rouletteInterval: null,
     activePointers: new Map(),
     pinchInitialDist: null,
@@ -573,6 +577,9 @@
   }
 
   async function sendCommand(type, payload = {}) {
+    if (app.trainingMode) {
+      return handleTrainingCommand(type, payload);
+    }
     if (!app.roomCode || !app.token) return;
     if (app.spectator) return; // Espectadores só assistem
     const cmdId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
@@ -3471,7 +3478,16 @@
     const gaiaKind = app.table.activeUniverseId === "ira-de-gaia" ? (app.settledGaiaKind || "") : "";
     const gaiaCatSeq = app.table.activeCataclysm?.seq || 1;
 
-    TILES.forEach((tile) => {
+    const trainingTiles = app.trainingMode
+      ? TILES.slice(0, 31).map((tl) => {
+          const isTrainRupture = [4, 10, 16, 22, 27].includes(tl.id);
+          if (tl.id === 30) return { ...tl, type: "fim" };
+          if (isTrainRupture) return { ...tl, type: "rupture" };
+          return tl;
+        })
+      : TILES;
+
+    trainingTiles.forEach((tile) => {
       const isDestroyed = tile.id >= 1 && tile.id <= destroyedMaxTile;
       const isRuptureOff = (ruptureOff && tile.type === "rupture") || (tile.id === 30 && Boolean(app.table.convergence30Used));
       const isLandingTarget = landingTargetTileId !== null && tile.id === landingTargetTileId;
@@ -3503,10 +3519,14 @@
         poly.setAttribute("fill", "url(#pat-tile-0)");
         poly.setAttribute("stroke", "#0f172a");
         poly.setAttribute("stroke-width", cs.strokeWidth + 0.5);
-      } else if (cs.useSpecialTextures && tile.id === 30) {
+      } else if (cs.useSpecialTextures && tile.id === 30 && !app.trainingMode) {
         poly.setAttribute("fill", "url(#pat-tile-30)");
         poly.setAttribute("stroke", "#9333ea");
         poly.setAttribute("stroke-width", cs.strokeWidth + 0.8);
+      } else if (cs.useSpecialTextures && tile.id === 30 && app.trainingMode) {
+        poly.setAttribute("fill", "url(#pat-tile-80)");
+        poly.setAttribute("stroke", "#10b981");
+        poly.setAttribute("stroke-width", cs.strokeWidth + 1.0);
       } else if (cs.useSpecialTextures && tile.id === 79) {
         poly.setAttribute("fill", "url(#pat-tile-79)");
         poly.setAttribute("stroke", "#f8fafc");
@@ -3540,7 +3560,7 @@
       innerPoly.setAttribute("pointer-events", "none");
       g.appendChild(innerPoly);
 
-      if (!(cs.useSpecialTextures && (tile.id === 30 || tile.id === 79))) {
+      if (!(cs.useSpecialTextures && ((tile.id === 30 && !app.trainingMode) || tile.id === 79))) {
         const text = document.createElementNS(svgNS, "text");
         text.setAttribute("class", "hex-label");
         text.setAttribute("x", tile.cx);
@@ -4751,6 +4771,7 @@
       sound.musicEl.loop = true;
     }
     const el = sound.musicEl;
+    if (window.NexusHexBg) window.NexusHexBg.attachAudio(el);
     el.muted = sound.muted;
     if (!url || !sound.unlocked) {
       if (!url && !el.paused) el.pause();
@@ -4805,6 +4826,7 @@
 
   function setupAudioUi() {
     const unlock = () => {
+      if (window.NexusHexBg) window.NexusHexBg.resumeAudio();
       if (sound.unlocked) return;
       sound.unlocked = true;
       updateMusic();
@@ -7049,7 +7071,7 @@
   }
 
   function ensureRoomEventStream() {
-    if (!app.roomCode || !app.token || app.view === "entry" || typeof EventSource === "undefined") {
+    if (app.trainingMode || !app.roomCode || !app.token || app.view === "entry" || typeof EventSource === "undefined") {
       closeRoomEventStream();
       return;
     }
@@ -7132,7 +7154,7 @@
   }
 
   async function pollLoop() {
-    if (app.roomCode && app.token && app.view !== "entry") {
+    if (app.roomCode && app.token && app.view !== "entry" && !app.trainingMode) {
       ensureRoomEventStream();
       // Quando o canal SSE em tempo real está ativo, só faz um check leve de segurança ocasional; se cair, assume o polling rápido na hora!
       const shouldSkipPoll = app.sseConnected && Date.now() - (app.lastSafetyPollAt || 0) < 3800;
@@ -7444,6 +7466,10 @@
           return;
         }
         if (app.view === "game") {
+          if (app.trainingMode) {
+            exitTrainingMode();
+            return;
+          }
           app.manualLobbyVisit = true;
           switchView("lobby");
           renderLobbyView();
@@ -8674,6 +8700,436 @@
     showEntryStep(savedNick.length >= 2 && introAlreadyDone ? 3 : 1);
     pruneStaleSavedRooms();
     pollLoop();
+    bindTrainingEvents();
+  }
+
+  /* ==========================================================================
+     SALA DE TREINAMENTO INTERATIVA (SETOR 04 · 30 CASAS)
+     ========================================================================== */
+  const TRAINING_RUPTURE_TILES = new Set([4, 10, 16, 22, 27]);
+
+  function openTrainingCharModal() {
+    const modal = document.getElementById("trainingCharModal");
+    const grid = document.getElementById("trainingCharGrid");
+    if (!modal || !grid) return;
+    grid.innerHTML = CHARACTERS.map((ch) => `
+      <button type="button" class="training-char-card" data-train-char="${escapeHtml(ch.id)}" style="--tc-col:${ch.color}">
+        <img src="${escapeHtml(ch.avatar || ch.art)}" alt="${escapeHtml(ch.name)}" loading="lazy" />
+        <span class="tcc-label" style="color:${ch.color}">Treinar com ${escapeHtml(ch.name)}</span>
+      </button>
+    `).join("");
+
+    grid.querySelectorAll("[data-train-char]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cid = btn.getAttribute("data-train-char");
+        closeTrainingCharModal();
+        if (cid) startTrainingSession(cid);
+      });
+    });
+
+    modal.classList.remove("hidden");
+  }
+
+  function closeTrainingCharModal() {
+    const modal = document.getElementById("trainingCharModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  function startTrainingSession(charId) {
+    const ch = CHARACTERS.find((c) => c.id === charId) || CHARACTERS[0];
+    const nick = (app.nickname || els.inpNickname?.value || "Agente").trim() || "Agente";
+    closeRoomEventStream();
+
+    app.trainingMode = true;
+    app.trainingStep = "welcome_roll";
+    app.trainingHudCollapsed = false;
+    app.trainingUniverseShown = false;
+    app.spectator = false;
+    app.tvMode = false;
+    app.roomCode = "TREINO";
+    app.token = "local_training";
+    app.youId = "p_train";
+    app.isHost = true;
+    app.revision = 1;
+    app.pawnRenderedTile = {};
+    app.pawnSkipWalk = {};
+    app.lastAnimatedEventSeqSeen = 0;
+    app.lastRupturePromptSeqSeen = 0;
+    app.lastUniverseTransitionSeqSeen = 0;
+
+    const playerObj = {
+      id: "p_train",
+      ownerId: "p_train",
+      name: nick,
+      charId: ch.id,
+      charName: ch.name,
+      color: ch.color,
+      hasChosenChar: true,
+      wantsRandom: false,
+      ready: true,
+      position: 0,
+      offsetX: 0,
+      offsetY: 0,
+      isZombie: false,
+      pieces: 0,
+      abilityUsed: false,
+      awakeningUsed: false,
+      lastRoll: null,
+    };
+
+    app.room = {
+      code: "TREINO",
+      roomName: "Sala de Treinamento",
+      status: "started",
+      hostId: "p_train",
+      players: [playerObj],
+    };
+
+    app.table = {
+      round: 1,
+      activePlayerIndex: 0,
+      activeUniverseId: "o-alerta",
+      currentThemeId: "multiverso-original",
+      diceCount: 1,
+      diceValues: [1, 1],
+      diceRotation: { d1: 1, d2: 1 },
+      hasRolledThisTurn: false,
+      lastDiceRollerId: null,
+      lastDiceRollerName: null,
+      activeRuptureAlert: null,
+      pendingRupturePrompt: null,
+      lastEventResult: null,
+      lastEventRollSeq: 0,
+      lastUniverseTransition: null,
+      eventRollChallenge: null,
+      finalIncursionPrompt: null,
+      tokens: [],
+      history: [{ text: `Treinamento iniciado com ${ch.name} (Meta: Casa 30).` }],
+    };
+
+    switchView("game");
+    setFullscreenBoardMode(true, true);
+    applyServerPayload({
+      revision: 1,
+      youId: "p_train",
+      isHost: true,
+      spectator: false,
+      room: app.room,
+      table: app.table,
+    }, true);
+    renderTrainingGuideHud();
+  }
+
+  function exitTrainingMode() {
+    app.trainingMode = false;
+    app.roomCode = "";
+    app.token = "";
+    app.room = null;
+    app.table = null;
+    app.youId = null;
+    app.isHost = false;
+    app.revision = -1;
+    closeRuptureModal();
+    closeUniverseTransitionModal();
+    closeEventResultPopup();
+    const hud = document.getElementById("trainingGuideHud");
+    if (hud) hud.classList.add("hidden");
+    setFullscreenBoardMode(false, true);
+    switchView("entry");
+    showEntryStep(3);
+  }
+
+  function pushTrainingState() {
+    app.revision += 1;
+    applyServerPayload({
+      revision: app.revision,
+      youId: "p_train",
+      isHost: true,
+      spectator: false,
+      room: app.room,
+      table: app.table,
+    }, true);
+    renderTrainingGuideHud();
+  }
+
+  function triggerTrainingUniverseTour() {
+    const t = app.table;
+    if (!t) return;
+    const seq = (t.lastUniverseTransition?.seq || 0) + 1;
+    const nextUni = UNIVERSES.find((u) => u.id === "a-praga") || UNIVERSES[1] || UNIVERSES[0];
+    t.activeUniverseId = nextUni.id;
+    t.currentThemeId = nextUni.themeId || "a-praga";
+    t.lastUniverseTransition = {
+      seq,
+      fromUniverseId: "o-alerta",
+      toUniverseId: nextUni.id,
+      reason: "Ruptura de Treinamento",
+      requiresConfirmation: true,
+      confirmedPlayerIds: [],
+      allConfirmed: false,
+      requiresDimensionalQuake: false,
+    };
+    app.trainingUniverseShown = true;
+    app.trainingStep = "universes_tour";
+    t.history.unshift({ text: `Universo alterado para ${nextUni.name}!` });
+    pushTrainingState();
+  }
+
+  function handleTrainingCommand(type, payload = {}) {
+    if (!app.trainingMode || !app.room || !app.table) return;
+    const t = app.table;
+    const p = app.room.players[0];
+    if (!p) return;
+
+    if (type === "table.setDiceCount") {
+      t.diceCount = (payload.count ?? payload.diceCount) === 2 ? 2 : 1;
+      pushTrainingState();
+      return;
+    }
+
+    if (type === "table.rollMoveDice" || type === "table.rollMove") {
+      const d1 = Math.floor(Math.random() * 6) + 1;
+      const d2 = t.diceCount === 2 ? Math.floor(Math.random() * 6) + 1 : d1;
+      const steps = t.diceCount === 2 ? Math.max(d1, d2) : d1;
+      t.diceValues = [d1, d2];
+      t.diceRotation = { d1, d2 };
+      t.hasRolledThisTurn = true;
+      t.lastDiceRollerId = p.id;
+      t.lastDiceRollerName = p.name;
+      t.lastRollSeq = (t.lastRollSeq || 0) + 1;
+      p.lastRoll = { count: t.diceCount, d1, d2, sum: steps };
+
+      const prevPos = p.position;
+      p.position = Math.min(30, prevPos + steps);
+      t.history.unshift({ text: `${p.name} rolou ${t.diceCount === 2 ? `${d1} | ${d2}` : d1} e avançou para a casa ${p.position}.` });
+
+      if (p.position >= 30) {
+        p.position = 30;
+        t.activeRuptureAlert = null;
+        app.trainingStep = "completed";
+        pushTrainingState();
+        return;
+      }
+
+      if (TRAINING_RUPTURE_TILES.has(p.position)) {
+        const rSeq = (t.activeRuptureAlert?.seq || 0) + 1;
+        t.activeRuptureAlert = { seq: rSeq, tileId: p.position, playerId: p.id };
+        app.trainingStep = "rupture_explain";
+      } else if (!app.trainingUniverseShown && p.position >= 15) {
+        triggerTrainingUniverseTour();
+        return;
+      } else if (app.trainingStep === "welcome_roll") {
+        app.trainingStep = "moved_explain";
+      }
+      pushTrainingState();
+      return;
+    }
+
+    if (type === "table.movePlayer" || type === "table.movePawn") {
+      const nextPos =
+        payload.tileId !== undefined
+          ? Number(payload.tileId) || 0
+          : (p.position || 0) + (Number(payload.delta) || 0);
+      p.position = Math.max(0, Math.min(30, nextPos));
+      if (p.position >= 30) {
+        app.trainingStep = "completed";
+      }
+      pushTrainingState();
+      return;
+    }
+
+    if (type === "table.nextTurn" || type === "table.endTurn") {
+      t.round += 1;
+      t.hasRolledThisTurn = false;
+      pushTrainingState();
+      return;
+    }
+
+    if (type === "table.activateRupturePoint" || type === "table.openRupturePrompt") {
+      const seq = (t.pendingRupturePrompt?.seq || 0) + 1;
+      t.pendingRupturePrompt = { seq, playerId: p.id, tileId: p.position, status: "awaiting_roll" };
+      pushTrainingState();
+      return;
+    }
+
+    if (type === "table.rollEventDice" || type === "table.rollEvent") {
+      const d1 = Math.floor(Math.random() * 6) + 1;
+      const d2 = Math.floor(Math.random() * 6) + 1;
+      const sum = d1 + d2;
+      const u = UNIVERSES.find((item) => item.id === t.activeUniverseId) || UNIVERSES[0];
+      const ev = (u.events && u.events[sum]) || { title: "Evento Nexus", effect: "Energia dimensional aplicada!" };
+      const seq = (t.lastEventRollSeq || 0) + 1;
+      t.lastEventRollSeq = seq;
+      t.eventDiceValues = [d1, d2];
+      t.eventDiceRotation = { d1, d2 };
+      t.activeRuptureAlert = null;
+      t.pendingRupturePrompt = null;
+      t.lastEventResult = {
+        seq,
+        d1,
+        d2,
+        sum,
+        universeId: u.id,
+        rolledById: p.id,
+        rolledByName: p.name,
+        isRupture: sum === 2 || sum === 12,
+        title: ev.title,
+        effect: ev.effect,
+      };
+      t.history.unshift({ text: `Evento Nexus #${sum}: ${ev.title}` });
+      app.trainingStep = "events_abilities";
+      pushTrainingState();
+      return;
+    }
+
+    if (type === "table.confirmUniverseTransition") {
+      if (t.lastUniverseTransition) {
+        t.lastUniverseTransition.confirmedPlayerIds = [p.id];
+        t.lastUniverseTransition.allConfirmed = true;
+      }
+      pushTrainingState();
+      return;
+    }
+
+    if (type === "table.dismissEventPopup" || type === "table.eventChallengeClose") {
+      t.eventRollChallenge = null;
+      pushTrainingState();
+    }
+  }
+
+  function renderTrainingGuideHud() {
+    const hud = document.getElementById("trainingGuideHud");
+    if (!hud) return;
+    if (!app.trainingMode || !app.room || !app.table) {
+      hud.classList.add("hidden");
+      return;
+    }
+    hud.classList.remove("hidden");
+
+    const p = app.room.players[0];
+    const ch = CHARACTERS.find((c) => c.id === p?.charId) || CHARACTERS[0];
+    const stepEl = document.getElementById("tghStepCounter");
+    const titleEl = document.getElementById("tghTitle");
+    const textEl = document.getElementById("tghText");
+    const extraEl = document.getElementById("tghExtra");
+    const actionsEl = document.getElementById("tghActions");
+    const bodyEl = document.getElementById("tghBody");
+    if (bodyEl) bodyEl.classList.toggle("hidden", Boolean(app.trainingHudCollapsed));
+
+    const stepsMeta = {
+      welcome_roll: {
+        num: "Etapa 1/6",
+        title: "1. Controles da Versão Online",
+        text: `Você está na Casa 0 com ${ch.name}. Embaixo ficam seu avatar, o botão 1D/2D (quantidade de dados), ROLAR DADOS e os atalhos Regras e Mapa. Clique em ROLAR DADOS para começar!`,
+        extra: "",
+        actions: [],
+      },
+      moved_explain: {
+        num: "Etapa 2/6",
+        title: "2. Movimentação & Modo Celular/TV",
+        text: `Ótimo! Você avançou para a Casa ${p.position}. No jogo online, após rolar os dados você clica em PASSAR VEZ (ou já pode testar um Ponto de Ruptura). No celular, você também pode usar o Modo Horizon como controle na TV.`,
+        extra: "",
+        actions: [
+          { id: "btnTrainJumpRupture", label: "Ir para Ponto de Ruptura (?)", cls: "btn-primary btn-xs" },
+          { id: "btnTrainNextTurn", label: "Passar Vez e Rolar de Novo", cls: "btn-secondary btn-xs" },
+        ],
+      },
+      rupture_explain: {
+        num: "Etapa 3/6",
+        title: "3. O que é um Ponto de Ruptura (?)?",
+        text: `Você parou em uma casa (?)! Pontos de Ruptura disparam Eventos Nexus aleatórios (2 dados). Importante: eles só ativam quando você para neles normalmente, nunca por recuo ou avanço de efeitos. Clique em Evento (?) na barra inferior para rolar!`,
+        extra: "",
+        actions: [
+          { id: "btnTrainOpenEvent", label: "Abrir Evento (?)", cls: "btn-primary btn-xs" },
+        ],
+      },
+      events_abilities: {
+        num: "Etapa 4/6",
+        title: "4. Eventos & Habilidades da Carta",
+        text: `Cada resultado de 2 a 12 na tabela gera um efeito na partida (2 e 12 causam Troca de Universo!). Veja também as habilidades da sua carta (${ch.name}):`,
+        extra: `<strong>Comum:</strong> ${escapeHtml(ch.ability)}<br/><strong>Despertar Nexus:</strong> ${escapeHtml(ch.awakening)}`,
+        actions: [
+          { id: "btnTrainUniverse", label: "Testar Troca de Universo", cls: "btn-primary btn-xs" },
+        ],
+      },
+      universes_tour: {
+        num: "Etapa 5/6",
+        title: "5. Os 6 Universos do Jogo",
+        text: `Quando ocorre uma Ruptura ou na Casa 30 (Convergência), a partida muda de Universo e ativa o Despertar Nexus dos agentes. Agora role até a Casa 30 para concluir o treino!`,
+        extra: `<strong>O Alerta:</strong> corrida até a casa 80 · <strong>A Praga:</strong> sobreviventes vs zumbis · <strong>Ablon-13:</strong> 6 peças antes do meteoro · <strong>Overdrive:</strong> 2+ peças · <strong>Elísia:</strong> duelos · <strong>Ira de Gaia:</strong> cataclismas.`,
+        actions: [
+          { id: "btnTrainNextTurn", label: "Liberar Nova Rolagem", cls: "btn-secondary btn-xs" },
+        ],
+      },
+      completed: {
+        num: "Etapa 6/6",
+        title: "Treinamento Concluído!",
+        text: `Parabéns, ${escapeHtml(p.name)}! Você dominou a interface online, Pontos de Ruptura (?), Eventos Nexus, cartas de habilidade e os 6 Universos.`,
+        extra: "",
+        actions: [
+          { id: "btnTrainFinishGoPlay", label: "Ir para os Setores", cls: "btn-primary btn-xs" },
+          { id: "btnTrainRestart", label: "Treinar Novamente", cls: "btn-secondary btn-xs" },
+        ],
+      },
+    };
+
+    const meta = stepsMeta[app.trainingStep] || stepsMeta.welcome_roll;
+    if (stepEl) stepEl.textContent = meta.num;
+    if (titleEl) titleEl.textContent = meta.title;
+    if (textEl) textEl.textContent = meta.text;
+    if (extraEl) {
+      if (meta.extra) {
+        extraEl.innerHTML = meta.extra;
+        extraEl.classList.remove("hidden");
+      } else {
+        extraEl.innerHTML = "";
+        extraEl.classList.add("hidden");
+      }
+    }
+    if (actionsEl) {
+      actionsEl.innerHTML = meta.actions
+        .map((a) => `<button type="button" id="${a.id}" class="${a.cls}">${a.label}</button>`)
+        .join("");
+
+      const bJump = document.getElementById("btnTrainJumpRupture");
+      if (bJump) bJump.addEventListener("click", () => {
+        const nextRup = [4, 10, 16, 22, 27].find((id) => id > p.position) || 10;
+        p.position = nextRup;
+        const rSeq = (app.table.activeRuptureAlert?.seq || 0) + 1;
+        app.table.activeRuptureAlert = { seq: rSeq, tileId: nextRup, playerId: p.id };
+        app.trainingStep = "rupture_explain";
+        pushTrainingState();
+      });
+      const bNext = document.getElementById("btnTrainNextTurn");
+      if (bNext) bNext.addEventListener("click", () => handleTrainingCommand("table.endTurn"));
+      const bEv = document.getElementById("btnTrainOpenEvent");
+      if (bEv) bEv.addEventListener("click", () => openRuptureModal());
+      const bUni = document.getElementById("btnTrainUniverse");
+      if (bUni) bUni.addEventListener("click", () => triggerTrainingUniverseTour());
+      const bFinish = document.getElementById("btnTrainFinishGoPlay");
+      if (bFinish) bFinish.addEventListener("click", () => exitTrainingMode());
+      const bRestart = document.getElementById("btnTrainRestart");
+      if (bRestart) bRestart.addEventListener("click", () => startTrainingSession(ch.id));
+    }
+  }
+
+  function bindTrainingEvents() {
+    const btnEntry = document.getElementById("btnStartTrainingEntry");
+    if (btnEntry) btnEntry.addEventListener("click", openTrainingCharModal);
+    const btnClose = document.getElementById("btnCloseTrainingCharModal");
+    if (btnClose) btnClose.addEventListener("click", closeTrainingCharModal);
+    const backdrop = document.getElementById("trainingCharBackdrop");
+    if (backdrop) backdrop.addEventListener("click", closeTrainingCharModal);
+    const btnExit = document.getElementById("btnExitTraining");
+    if (btnExit) btnExit.addEventListener("click", exitTrainingMode);
+    const btnToggle = document.getElementById("btnToggleTrainingHud");
+    if (btnToggle) {
+      btnToggle.addEventListener("click", () => {
+        app.trainingHudCollapsed = !app.trainingHudCollapsed;
+        btnToggle.textContent = app.trainingHudCollapsed ? "▸" : "▾";
+        renderTrainingGuideHud();
+      });
+    }
   }
 
   document.addEventListener("DOMContentLoaded", init);

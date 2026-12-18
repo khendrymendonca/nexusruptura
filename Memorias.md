@@ -70,3 +70,14 @@ Este documento registra as regras imutáveis, decisões de design, arquitetura e
   - Calcula `vw`/`vh` via `window.visualViewport` (ou `innerWidth`/`innerHeight`) no carregamento, `resize`, `orientationchange` e `visualViewport.resize`.
   - Injeta `--app-vw` e `--app-vh` no `:root` e aplica classes no `<body>`: `vp-mobile-landscape` (`vh <= 500 && vw > vh`), `vp-mobile-portrait` (`vw <= 600 && vh >= vw`), `vp-compact-width` (`vw <= 920`) e `vp-desktop`.
   - Em `vp-mobile-landscape` / `vp-compact-width`, o dock inferior reduz para `68–74px`, oculta rótulos de texto secundários nos botões do centro (`36x36px` apenas SVG) e compacta avatares não-ativos; em `vp-mobile-portrait`, empilha o dock em 2 linhas confortáveis.
+
+## Fundo Hexagonal Neon Reativo (18/12/2026)
+- **Camada Canvas + Glassmorphism (`#hex-neon-bg` em `public/index.html` e `public/styles.css`):**
+  - Canvas fixo em tela cheia (`z-index: 0; pointer-events: none;`) com fundo radial escuro (`#0c162b` → `#050811` → `#02040a`), painel `.cine-entry-box` em glassmorphism (`rgba(9, 14, 28, 0.72)` + `backdrop-filter: blur(6px)`) e elevação `translateY(-4px)` no `:hover` dos 4 setores.
+- **Motor Hexagonal (`public/hex-bg.js`):**
+  - Malha hexagonal responsiva ao `resize`, com rastro neon no cursor/toque (`190px`), ondas circulares (*ripples*) ao clicar, transição suave (*lerp*) da cor global conforme o hover dos 4 Setores (`#38bdf8`, `#facc15`, `#a855f7`, `#10b981`) e pausa automática do `requestAnimationFrame` via `MutationObserver`/`visibilitychange` ao sair da tela inicial.
+- **Reatividade à Trilha Sonora (`Web Audio API`):**
+  - `window.NexusHexBg.attachAudio(sound.musicEl)` reutiliza o nó `createMediaElementSource` (sem duplicar áudio), conecta `AnalyserNode` (`fftSize = 256`) e lê a energia dos graves (índices `0–6`) para modular `fillAlpha`, `strokeAlpha`, `lineWidth` e pulso radial central, com fallback silencioso para ondulação matemática quando pausado ou bloqueado.
+- **Fundo Hexagonal RGB & Sala de Treinamento (18/12/2026):**
+  - `public/hex-bg.js` opera em modo **RGB contínuo** (`hslToRgb`) com transição suave para a cor do setor em hover.
+  - Adicionado botão **Sala de Treinamento** no **Setor 04** (`#btnStartTrainingEntry`) com escolha de personagem (`#trainingCharModal`), fase solo local de **30 casas** (`0–30`) e HUD tutorial dinâmico em 6 etapas (`#trainingGuideHud`) cobrindo controles online, Pontos de Ruptura (`?`), Eventos Nexus, habilidades e os 6 Universos.

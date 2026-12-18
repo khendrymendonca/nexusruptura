@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="styles.css?v=20261215ag" />
 </head>
 <body>
+  <canvas id="hex-neon-bg" aria-hidden="true"></canvas>
   <!-- ====================================================================
        TELA 1: INTRODUÇÃO CINEMATOGRÁFICA EM 3 PASSOS (CODINOME -> BRIEFING -> SALAS)
        ==================================================================== -->
@@ -189,9 +190,15 @@
               </svg>
             </div>
             <strong class="door-title">Boas-Vindas ao Projeto</strong>
-            <span class="door-desc">Resumo Rápido das Regras</span>
+            <span class="door-desc">Guia Rápido e Treinamento Prático</span>
             <div class="door-join-form">
-              <button id="btnOpenProjectGuideEntry" type="button" class="btn-sector-guide door-submit-btn btn-holo-inline">
+              <button id="btnStartTrainingEntry" type="button" class="btn-sector-guide door-submit-btn btn-holo-inline">
+                <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="6 3 20 12 6 21 6 3"/>
+                </svg>
+                <span>Sala de Treinamento</span>
+              </button>
+              <button id="btnOpenProjectGuideEntry" type="button" class="btn-ghost door-submit-btn btn-holo-inline">
                 <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
                 </svg>
@@ -1462,6 +1469,42 @@
     </div>
   </div>
 
+  <!-- Modal Sala de Treinamento: Escolha seu Agente (Cartas Oficiais) -->
+  <div id="trainingCharModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="trainingCharBackdrop"></div>
+    <div class="modal-dialog training-char-dialog">
+      <div class="modal-header-row">
+        <div>
+          <span class="training-kicker">SETOR 04 · SALA DE TREINAMENTO (30 CASAS)</span>
+          <h2>Escolha seu Agente</h2>
+        </div>
+        <button id="btnCloseTrainingCharModal" type="button" class="btn-ghost btn-xs">✕</button>
+      </div>
+      <p class="training-char-subtitle">Selecione uma carta para iniciar o treinamento interativo: controles online, Pontos de Ruptura (?), Eventos Nexus e os 6 Universos.</p>
+      <div id="trainingCharGrid" class="training-char-grid"></div>
+    </div>
+  </div>
+
+  <!-- HUD Flutuante Dinâmico da Sala de Treinamento -->
+  <aside id="trainingGuideHud" class="training-guide-hud hidden" aria-live="polite">
+    <div class="tgh-header">
+      <div class="tgh-badge-group">
+        <span class="tgh-badge">TREINAMENTO</span>
+        <span id="tghStepCounter" class="tgh-step-counter">Etapa 1/6</span>
+      </div>
+      <div class="tgh-header-actions">
+        <button id="btnToggleTrainingHud" type="button" class="btn-ghost btn-xs" title="Minimizar/Expandir">▾</button>
+        <button id="btnExitTraining" type="button" class="btn-ghost btn-xs btn-danger-outline">Sair</button>
+      </div>
+    </div>
+    <div id="tghBody" class="tgh-body">
+      <h3 id="tghTitle" class="tgh-title">Bem-vindo à Mesa Online!</h3>
+      <p id="tghText" class="tgh-text"></p>
+      <div id="tghExtra" class="tgh-extra hidden"></div>
+      <div id="tghActions" class="tgh-actions"></div>
+    </div>
+  </aside>
+
   <div class="audio-panel">
     <div id="audioSliders" class="audio-sliders hidden">
       <label>Música <input id="rngMusic" type="range" min="0" max="100" /></label>
@@ -1474,6 +1517,7 @@
   <script src="vendor/jsQR.js"></script>
   <script src="board-data.js?v=20261214i"></script>
   <script src="fx-engine.js?v=20261215k"></script>
+  <script src="hex-bg.js?v=20261218a" defer></script>
   <script src="app.js?v=20261215ah"></script>
 </body>
 </html>
