@@ -647,24 +647,47 @@
            ================================================================ -->
       <section class="mockup-center-stage">
         <canvas id="fx-layer" class="fx-layer" aria-hidden="true"></canvas>
-        <!-- Barra superior enxuta para Ablon-13 (Meteoro + Canhão) e Overdrive (6 Peças), oculta nos outros universos -->
+        <!-- Barra superior enxuta para Ablon-13 (Meteoro + Canhão em Grid) e Overdrive (6 Peças), oculta nos outros universos -->
         <div id="universeTopHudBar" class="universe-top-hud-bar">
-          <div id="bottomMeteorHud" class="top-meteor-hud hidden">
-            <div class="bottom-meteor-top">
-              <div class="bottom-meteor-title-wrap">
-                <span class="bottom-meteor-title">☄️ METEORO: <strong id="bottomMeteorVal">0/12</strong></span>
-                <span id="bottomMeteorSub" class="bottom-meteor-sub">Nenhuma casa destruída</span>
+          <div id="ablonHudGrid" class="ablon-hud-grid hidden">
+            <section id="bottomMeteorHud" class="meteor-card hidden" aria-label="Impacto do Meteoro">
+              <div class="ablon-card-header">
+                <div class="ablon-card-title-group">
+                  <span class="ablon-card-icon meteor-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M19 5L10.5 13.5"/>
+                      <path d="M14 4L9 9"/>
+                      <path d="M20 10L15 15"/>
+                      <circle cx="8" cy="16" r="5" fill="rgba(249,115,22,0.22)"/>
+                      <path d="M6.2 14.8l1.2 1.2M9.5 17.2l.8.8"/>
+                    </svg>
+                  </span>
+                  <h3 class="ablon-card-title">IMPACTO DO METEORO</h3>
+                </div>
+                <div class="meteor-header-controls">
+                  <span id="bottomMeteorVal" class="ablon-stat-badge meteor-badge">0 / 12</span>
+                  <div class="meteor-step-btns">
+                    <button id="btnBottomMeteorPrev" type="button" class="meteor-ctrl-btn" title="Recuar Meteoro">-1</button>
+                    <button id="btnBottomMeteorNext" type="button" class="meteor-ctrl-btn" title="Avançar Meteoro">+1</button>
+                  </div>
+                </div>
               </div>
-              <div class="bottom-meteor-btns">
-                <button id="btnBottomMeteorPrev" type="button" class="btn-ghost btn-xs" title="Recuar Meteoro">-1</button>
-                <button id="btnBottomMeteorNext" type="button" class="btn-ghost btn-xs" title="Avançar Meteoro">+1</button>
+              <div id="bottomMeteorSteps" class="meteor-steps-track" role="group" aria-label="Estágios do meteoro"></div>
+              <div class="meteor-status-row">
+                <span id="bottomMeteorSub" class="meteor-status-text">Nenhuma casa destruída</span>
+                <div class="meteor-rule-badges">
+                  <span id="bottomMeteorBonusBadge" class="meteor-rule-badge hidden">+1 DADO (RODADA 3+)</span>
+                  <span id="bottomMeteorRuptureBadge" class="meteor-rule-badge danger hidden">'?' OFF (30/79 ATIVAS)</span>
+                </div>
               </div>
-            </div>
-            <div class="bottom-meteor-badges">
-              <span id="bottomMeteorBonusBadge" class="meteor-rule-badge hidden">⚡ +1 DADO (RODADA 3+)</span>
-              <span id="bottomMeteorRuptureBadge" class="meteor-rule-badge danger hidden">🚫 '?' OFF (30/79 ATIVAS)</span>
-            </div>
-            <div id="bottomMeteorSteps" class="left-meteor-steps"></div>
+            </section>
+
+            <section id="piecesHud" class="cannon-card hidden" aria-label="Canhão de Antimatéria"></section>
+          </div>
+
+          <div id="overdriveHudGrid" class="overdrive-hud-grid hidden" aria-label="Painel tático Overdrive">
+            <section id="overdrivePasswordCard" class="overdrive-card password-card" aria-label="Protocolo de Senha"></section>
+            <section id="overdriveAlertsCard" class="overdrive-card alerts-card" aria-label="Alertas do Universo"></section>
           </div>
 
           <div id="specialMechanicsWrap" class="special-mechanics-wrap hidden">
@@ -692,12 +715,14 @@
             <span id="turnNoticeText">Vez do Jogador</span>
           </div>
 
-          <div id="mesa3d" class="mesa-3d">
+          <div id="mesa3d" class="mesa-3d universe-alerta" data-universe-theme="o-alerta">
             <div id="boardBgLayer" class="board-bg-layer"></div>
+            <canvas id="holo-bg-canvas" class="holo-bg-canvas" width="1440" height="810" aria-hidden="true"></canvas>
             <div class="board-grid-overlay"></div>
             <div id="boardTintOverlay" class="board-tint-overlay"></div>
+            <div id="ruptureSweepOverlay" class="rupture-sweep-overlay" aria-hidden="true"></div>
             <div id="gaiaUnderFxLayer" class="gaia-under-fx-layer" aria-hidden="true"></div>
-            <svg id="boardSvg" class="board-svg" viewBox="-8 -36 1456 856" preserveAspectRatio="none"></svg>
+            <svg id="boardSvg" class="board-svg" viewBox="0 0 1440 810" preserveAspectRatio="none"></svg>
             <div id="standeesLayer" class="standees-layer"></div>
             <div id="gaiaOverFxLayer" class="gaia-over-fx-layer" aria-hidden="true"></div>
           </div>

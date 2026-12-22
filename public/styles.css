@@ -1558,6 +1558,12 @@ body {
 }
 
 .mesa-3d {
+  --u-accent: #00f0ff;
+  --u-glow: rgba(0, 240, 255, 0.28);
+  --u-fog: rgba(8, 32, 64, 0.42);
+  --holo-accent: var(--u-accent);
+  --holo-accent-2: #38bdf8;
+  --holo-grid-line: rgba(0, 240, 255, 0.08);
   position: absolute;
   left: 50%;
   top: 50%;
@@ -1565,45 +1571,162 @@ body {
   height: 810px;
   transform-origin: center center;
   border-radius: 12px;
-  background: #050811;
+  background: radial-gradient(ellipse 85% 75% at 50% 50%, #0b162a 0%, #050b18 58%, #02050c 100%);
   box-shadow:
     0 12px 0 #02040a,
     0 24px 60px rgba(0, 0, 0, 0.92),
-    0 0 0 2px rgba(0, 240, 255, 0.32),
-    0 0 35px rgba(0, 240, 255, 0.14);
+    0 0 0 2px color-mix(in srgb, var(--u-accent) 44%, transparent),
+    0 0 38px var(--u-glow);
   will-change: transform;
+  overflow: hidden;
+  transition: box-shadow 0.6s ease;
+}
+
+.mesa-3d.universe-alerta,
+.mesa-3d[data-universe-theme="o-alerta"] {
+  --u-accent: #38bdf8;
+  --u-glow: rgba(56, 189, 248, 0.24);
+  --u-fog: rgba(12, 42, 74, 0.42);
+  --holo-accent: #38bdf8;
+  --holo-accent-2: #00f0ff;
+}
+
+.mesa-3d.universe-overdrive,
+.mesa-3d[data-universe-theme="overdrive"] {
+  --u-accent: #22d3ee;
+  --u-glow: rgba(34, 211, 238, 0.28);
+  --u-fog: rgba(88, 28, 135, 0.34);
+  --holo-accent: #22d3ee;
+  --holo-accent-2: #e879f9;
+  --holo-grid-line: rgba(34, 211, 238, 0.1);
+}
+
+.mesa-3d.universe-praga,
+.mesa-3d[data-universe-theme="a-praga"] {
+  --u-accent: #4ade80;
+  --u-glow: rgba(74, 222, 128, 0.24);
+  --u-fog: rgba(20, 83, 45, 0.48);
+  --holo-accent: #4ade80;
+  --holo-accent-2: #84cc16;
+  --holo-grid-line: rgba(74, 222, 128, 0.09);
+}
+
+.mesa-3d.universe-ablon,
+.mesa-3d[data-universe-theme="ablon-13"] {
+  --u-accent: #f97316;
+  --u-glow: rgba(249, 115, 22, 0.28);
+  --u-fog: rgba(124, 45, 18, 0.42);
+  --holo-accent: #f97316;
+  --holo-accent-2: #ef4444;
+  --holo-grid-line: rgba(249, 115, 22, 0.09);
+}
+
+.mesa-3d.universe-elisia,
+.mesa-3d[data-universe-theme="elisia"] {
+  --u-accent: #fbbf24;
+  --u-glow: rgba(251, 191, 36, 0.25);
+  --u-fog: rgba(120, 53, 15, 0.38);
+  --holo-accent: #fbbf24;
+  --holo-accent-2: #38bdf8;
+  --holo-grid-line: rgba(251, 191, 36, 0.085);
+}
+
+.mesa-3d.universe-gaia,
+.mesa-3d[data-universe-theme="ira-de-gaia"] {
+  --u-accent: #10b981;
+  --u-glow: rgba(16, 185, 129, 0.24);
+  --u-fog: rgba(120, 53, 15, 0.34);
+  --holo-accent: #10b981;
+  --holo-accent-2: #f59e0b;
+  --holo-grid-line: rgba(16, 185, 129, 0.09);
 }
 
 .board-bg-layer {
   position: absolute;
   inset: 0;
   border-radius: 12px;
+  background-color: #040914;
+  background-image: url("assets/bg_multiverso_clean.jpg");
   background-size: cover;
   background-position: center;
+  background-repeat: no-repeat;
+  opacity: 1;
+  filter: none;
+  transform: none;
   z-index: 1;
-  transition: background-image 0.6s ease, filter 0.6s ease;
 }
 
-.board-grid-overlay {
-  position: absolute;
-  inset: 0;
-  border-radius: 12px;
-  background-image:
-    linear-gradient(rgba(0, 240, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 240, 255, 0.03) 1px, transparent 1px);
-  background-size: 36px 36px;
-  pointer-events: none;
-  z-index: 2;
-}
-
+.holo-bg-canvas,
+.board-grid-overlay,
 .board-tint-overlay {
+  display: none !important;
+}
+
+/* Transição "Varredura de Ruptura" (~800ms) ao trocar de universo */
+.rupture-sweep-overlay {
   position: absolute;
   inset: 0;
   border-radius: 12px;
-  background: #030712;
-  opacity: 0.08;
   pointer-events: none;
-  z-index: 3;
+  z-index: 5;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.rupture-sweep-overlay::before {
+  content: "";
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  width: 24%;
+  left: -30%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--u-accent) 20%, transparent) 30%,
+    color-mix(in srgb, var(--u-accent) 68%, #ffffff) 50%,
+    color-mix(in srgb, var(--u-accent) 20%, transparent) 70%,
+    transparent 100%
+  );
+  transform: skewX(-16deg);
+  filter: blur(2px);
+}
+
+.rupture-sweep-overlay.active {
+  opacity: 1;
+}
+
+.rupture-sweep-overlay.active::before {
+  animation: rupture-sweep-wave 0.8s cubic-bezier(0.22, 0.82, 0.36, 1) forwards;
+}
+
+@keyframes rupture-sweep-wave {
+  0% {
+    left: -30%;
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.95;
+  }
+  85% {
+    opacity: 0.78;
+  }
+  100% {
+    left: 112%;
+    opacity: 0;
+  }
+}
+
+/* Micro-flicker sutil nas bordas das casas '?' no Overdrive */
+.mesa-3d.universe-overdrive .hex-tile-group.rupture-charged .hex-polygon {
+  animation: od-rupture-flicker 3.6s ease-in-out infinite;
+}
+
+@keyframes od-rupture-flicker {
+  0%, 92%, 100% { opacity: 1; }
+  94% { opacity: 0.84; }
+  96% { opacity: 1; }
+  98% { opacity: 0.88; }
 }
 
 .board-svg {
@@ -1717,11 +1840,19 @@ body {
 
 .hex-tile-group:hover .hex-polygon,
 .hex-tile-group.drop-target-tile .hex-polygon {
-  filter: brightness(1.28) drop-shadow(0 0 8px rgba(0, 240, 255, 0.6));
+  filter: brightness(1.24);
 }
 
-.hex-tile-group.active-tile .hex-polygon {
-  filter: drop-shadow(0 0 10px rgba(252, 238, 10, 0.9)) brightness(1.2);
+/* Quando o universo usa os hexágonos desenhados diretamente na arte de fundo */
+.mesa-3d.baked-hexes .board-bg-layer {
+  background-size: 100% 100%;
+}
+
+.mesa-3d.baked-hexes .hex-tile-group:hover .hex-polygon,
+.mesa-3d.baked-hexes .hex-tile-group.drop-target-tile .hex-polygon {
+  fill: rgba(255, 255, 255, 0.14);
+  stroke: rgba(255, 255, 255, 0.82);
+  filter: none;
 }
 
 .hex-tile-group.destroyed-tile .hex-polygon {
@@ -6602,47 +6733,880 @@ body.vp-mobile-landscape .mission-squad-card img {
 }
 
 .hero-side-zombie-btn {
-  width: 100%;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  padding: 6px 4px;
-  font-size: 0.72rem;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  height: auto;
+  padding: 6px 8px;
+  border-radius: 10px;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.14s ease, box-shadow 0.18s ease;
+}
+
+.hero-side-zombie-btn .zombie-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.hero-side-zombie-btn.is-human {
+  background: linear-gradient(135deg, rgba(14, 42, 74, 0.86), rgba(8, 22, 42, 0.94));
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #e0f2fe;
+  box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.16);
+}
+
+.hero-side-zombie-btn.is-human .zombie-status-dot {
+  background: #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.85);
+}
+
+.hero-side-zombie-btn.is-human:hover {
+  background: linear-gradient(135deg, rgba(18, 56, 98, 0.92), rgba(10, 29, 56, 0.96));
+  border-color: rgba(56, 189, 248, 0.85);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(14, 165, 233, 0.22);
+}
+
+.hero-side-zombie-btn.is-zombie {
+  background: linear-gradient(135deg, rgba(20, 83, 45, 0.9), rgba(9, 34, 20, 0.96));
+  border: 1px solid rgba(74, 222, 128, 0.7);
+  color: #bbf7d0;
+  box-shadow: inset 0 1px 0 rgba(134, 239, 172, 0.2);
+}
+
+.hero-side-zombie-btn.is-zombie .zombie-status-dot {
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.95);
+}
+
+.hero-side-zombie-btn.is-zombie:hover {
+  background: linear-gradient(135deg, rgba(22, 101, 52, 0.95), rgba(12, 46, 26, 0.98));
+  border-color: #4ade80;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(34, 197, 94, 0.3);
 }
 
 /* Barra superior horizontal enxuta para mecânicas de universo (Ablon-13 / Overdrive) acima do mapa */
 .universe-top-hud-bar {
   display: none;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
   gap: 8px;
   flex-shrink: 0;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 4px;
 }
 
 .universe-top-hud-bar:has(> :not(.hidden)) {
   display: flex;
 }
 
-.top-meteor-hud {
-  background: rgba(8, 14, 26, 0.92);
-  border: 1px solid rgba(251, 146, 60, 0.65);
-  border-left: 3px solid #ea580c;
-  border-radius: 8px;
-  padding: 5px 10px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
+/* ==========================================================================
+   ABLON-13: HUD HOLOGRÁFICO DO PROJETO ESCATHON (METEORO + CANHÃO)
+   ========================================================================== */
+.ablon-hud-grid {
+  --ablon-bg: rgba(7, 14, 28, 0.88);
+  --ablon-border-cyan: rgba(34, 211, 238, 0.34);
+  --ablon-border-amber: rgba(249, 115, 22, 0.42);
+  --ablon-cyan: #22d3ee;
+  --ablon-emerald: #10b981;
+  --ablon-amber: #f59e0b;
+  --ablon-orange: #f97316;
+  --ablon-red: #ef4444;
+  --ablon-text: #e2e8f0;
+  --ablon-muted: #94a3b8;
+  --ablon-surface: rgba(12, 22, 42, 0.9);
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+  width: 100%;
+  align-items: stretch;
 }
 
-.top-meteor-hud.hidden {
+.ablon-hud-grid.hidden {
   display: none !important;
 }
 
-.top-meteor-hud .left-meteor-steps {
+.meteor-card,
+.cannon-card {
+  position: relative;
   display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(6, 12, 24, 0.94)),
+    var(--ablon-bg);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  min-width: 0;
+  overflow: visible;
+}
+
+.meteor-card {
+  border: 1px solid var(--ablon-border-amber);
+  border-left: 3px solid var(--ablon-orange);
+}
+
+.cannon-card {
+  border: 1px solid var(--ablon-border-cyan);
+  border-left: 3px solid var(--ablon-cyan);
+}
+
+.meteor-card.hidden,
+.cannon-card.hidden {
+  display: none !important;
+}
+
+.meteor-card.shake {
+  animation: ablon-meteor-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes ablon-meteor-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-4px); }
+  36% { transform: translateX(4px); }
+  54% { transform: translateX(-3px); }
+  72% { transform: translateX(3px); }
+  88% { transform: translateX(-1px); }
+}
+
+.ablon-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ablon-card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ablon-card-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ablon-card-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ablon-card-icon.meteor-icon {
+  color: var(--ablon-orange);
+  filter: drop-shadow(0 0 6px rgba(249, 115, 22, 0.6));
+}
+
+.ablon-card-icon.cannon-icon {
+  color: var(--ablon-cyan);
+  filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.65));
+}
+
+.ablon-card-title {
+  margin: 0;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ablon-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meteor-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ablon-stat-badge {
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  padding: 3px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.ablon-stat-badge.meteor-badge {
+  color: #fed7aa;
+  background: rgba(234, 88, 12, 0.2);
+  border: 1px solid rgba(249, 115, 22, 0.55);
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.2);
+}
+
+.ablon-stat-badge.cannon-badge {
+  color: #a5f3fc;
+  background: rgba(6, 182, 212, 0.16);
+  border: 1px solid rgba(34, 211, 238, 0.45);
+}
+
+.ablon-stat-badge.cannon-badge.complete {
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(16, 185, 129, 0.7);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.3);
+}
+
+.meteor-step-btns {
+  display: inline-flex;
+  align-items: center;
   gap: 3px;
 }
 
+.meteor-ctrl-btn {
+  height: 22px;
+  min-width: 28px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(249, 115, 22, 0.4);
+  background: rgba(15, 23, 42, 0.9);
+  color: #fed7aa;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.meteor-ctrl-btn:hover {
+  background: rgba(234, 88, 12, 0.28);
+  border-color: var(--ablon-orange);
+  color: #fff;
+}
+
+.meteor-ctrl-btn:active {
+  transform: scale(0.94);
+}
+
+/* Trilha dos 12 nós do Meteoro */
+.meteor-steps-track {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+
+.meteor-step {
+  position: relative;
+  height: 24px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(10, 17, 32, 0.92);
+  color: var(--ablon-muted);
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.meteor-step:hover {
+  border-color: rgba(251, 146, 60, 0.7);
+  color: #fff;
+  transform: translateY(-1px);
+  z-index: 20;
+}
+
+.meteor-step.passed {
+  background: linear-gradient(135deg, rgba(194, 65, 12, 0.78), rgba(153, 27, 27, 0.82));
+  border-color: rgba(251, 146, 60, 0.65);
+  color: #ffedd5;
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.35);
+}
+
+.meteor-step.current {
+  background: linear-gradient(135deg, var(--ablon-orange), var(--ablon-red));
+  border-color: #fde047;
+  color: #fff;
+  animation: ablon-meteor-current-pulse 1.5s ease-in-out infinite;
+  z-index: 10;
+}
+
+@keyframes ablon-meteor-current-pulse {
+  0%, 100% {
+    box-shadow: 0 0 8px rgba(249, 115, 22, 0.7), 0 0 0 0 rgba(253, 224, 71, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 14px rgba(239, 68, 68, 0.95), 0 0 0 3px rgba(253, 224, 71, 0.22);
+  }
+}
+
+/* Tooltips em CSS puro para os nós do meteoro */
+.meteor-step[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  transform: translateX(-50%) translateY(4px);
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(5, 10, 22, 0.96);
+  border: 1px solid rgba(249, 115, 22, 0.55);
+  color: #ffedd5;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  z-index: 120;
+}
+
+.meteor-step[data-tooltip]:hover::after,
+.meteor-step[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+.meteor-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.meteor-status-text {
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fca5a5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meteor-rule-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+/* Card 2: Canhão de Antimatéria (Slots Hexagonais SVG + Chips) */
+.cannon-slots-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cannon-slot {
+  width: 30px;
+  height: 28px;
+  flex: 1 1 0;
+  max-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.25s ease, filter 0.25s ease;
+}
+
+.cannon-slot svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.cannon-slot .slot-hex {
+  fill: rgba(8, 17, 32, 0.75);
+  stroke: rgba(34, 211, 238, 0.48);
+  stroke-width: 1.8;
+  stroke-dasharray: 4 3;
+  transition: fill 0.25s ease, stroke 0.25s ease, stroke-dasharray 0.2s ease;
+}
+
+.cannon-slot .slot-core {
+  fill: rgba(245, 158, 11, 0.22);
+  stroke: rgba(245, 158, 11, 0.45);
+  stroke-width: 1.2;
+}
+
+.cannon-slot.on {
+  filter: drop-shadow(0 0 7px rgba(34, 211, 238, 0.85)) drop-shadow(0 0 12px rgba(16, 185, 129, 0.45));
+  animation: ablon-slot-lock 0.45s cubic-bezier(0.22, 1.35, 0.36, 1), ablon-slot-glow 2.2s ease-in-out 0.45s infinite;
+}
+
+.cannon-slot.on .slot-hex {
+  fill: rgba(6, 182, 212, 0.28);
+  stroke: var(--ablon-emerald);
+  stroke-width: 2.2;
+  stroke-dasharray: none;
+}
+
+.cannon-slot.on .slot-core {
+  fill: var(--ablon-cyan);
+  stroke: #a7f3d0;
+  stroke-width: 1.1;
+}
+
+@keyframes ablon-slot-lock {
+  0% { transform: scale(0.75); }
+  65% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+
+@keyframes ablon-slot-glow {
+  0%, 100% {
+    filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.72)) drop-shadow(0 0 10px rgba(16, 185, 129, 0.32));
+  }
+  50% {
+    filter: drop-shadow(0 0 10px rgba(34, 211, 238, 0.98)) drop-shadow(0 0 16px rgba(16, 185, 129, 0.6));
+  }
+}
+
+.cannon-chips-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-height: 18px;
+}
+
+.cannon-chips-label {
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ablon-muted);
+}
+
+.piece-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  background: rgba(8, 47, 73, 0.65);
+  color: #a5f3fc;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.piece-chip:hover {
+  background: rgba(6, 182, 212, 0.32);
+  border-color: var(--ablon-cyan);
+  color: #fff;
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.55);
+  transform: translateY(-1px);
+}
+
+.cannon-complete-note {
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #6ee7b7;
+}
+
+/* Marcador SVG discreto e pulsante nas casas com peças do Canhão (Ablon-13) */
+.ablon-energy-marker {
+  cursor: pointer;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ablon-energy-marker .energy-ring {
+  animation: ablon-energy-ring-pulse 2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes ablon-energy-ring-pulse {
+  0%, 100% {
+    opacity: 0.5;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+/* Destaque leve na casa ao passar o mouse em um .piece-chip */
+.hex-tile-group.chip-hover-highlight .hex-polygon {
+  stroke: #22d3ee !important;
+  stroke-width: 4.5 !important;
+  filter: drop-shadow(0 0 10px rgba(34, 211, 238, 0.92));
+}
+
+.board-black-token.chip-hover-highlight {
+  filter: drop-shadow(0 0 12px rgba(34, 211, 238, 1)) brightness(1.25);
+}
+
+/* Responsividade: empilha os 2 cards em 1 coluna no mobile */
+@media (max-width: 900px) {
+  .ablon-hud-grid,
+  .overdrive-hud-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .meteor-card,
+  .cannon-card,
+  .overdrive-card {
+    padding: 6px 10px;
+  }
+
+  .meteor-steps-track {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* ==========================================================================
+   OVERDRIVE: HUD TÁTICO EM GRID (PROTOCOLO DE SENHA + ALERTAS DO UNIVERSO)
+   ========================================================================== */
+.overdrive-hud-grid {
+  --od-cyan: #22d3ee;
+  --od-emerald: #10b981;
+  --od-amber: #f59e0b;
+  --od-purple: #a855f7;
+  --od-red: #f43f5e;
+  --od-text: #e2e8f0;
+  --od-muted: #94a3b8;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 12px;
+  width: 100%;
+  align-items: stretch;
+}
+
+.overdrive-hud-grid.hidden {
+  display: none !important;
+}
+
+.overdrive-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(11, 20, 38, 0.94), rgba(5, 11, 24, 0.94));
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  min-width: 0;
+}
+
+.overdrive-card.password-card {
+  border: 1px solid rgba(34, 211, 238, 0.38);
+  border-left: 3px solid var(--od-cyan);
+}
+
+.overdrive-card.alerts-card {
+  border: 1px solid rgba(168, 85, 247, 0.42);
+  border-left: 3px solid var(--od-purple);
+}
+
+.od-players-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  align-items: center;
+}
+
+.od-player-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.78rem;
+  color: var(--od-text);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.od-player-row.ready {
+  border-color: rgba(16, 185, 129, 0.72);
+  background: rgba(6, 78, 59, 0.34);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.24);
+}
+
+.od-player-row.collision {
+  border-color: rgba(244, 63, 94, 0.82);
+  background: rgba(136, 19, 55, 0.32);
+}
+
+.od-player-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ph-col, var(--od-cyan));
+  flex-shrink: 0;
+}
+
+.od-player-name {
+  font-weight: 700;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.od-hex-slots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.od-slot-hex {
+  width: 17px;
+  height: 16px;
+  display: inline-flex;
+}
+
+.od-slot-hex svg {
+  width: 100%;
+  height: 100%;
+}
+
+.od-slot-hex .slot-hex {
+  fill: rgba(8, 17, 32, 0.8);
+  stroke: rgba(34, 211, 238, 0.45);
+  stroke-width: 1.9;
+  stroke-dasharray: 4 3;
+}
+
+.od-slot-hex.on .slot-hex {
+  fill: rgba(34, 211, 238, 0.32);
+  stroke: var(--od-emerald);
+  stroke-dasharray: none;
+}
+
+.od-slot-hex.on {
+  filter: drop-shadow(0 0 5px rgba(34, 211, 238, 0.85));
+}
+
+.od-ready-tag {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #6ee7b7;
+  text-transform: uppercase;
+}
+
+.od-extra-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.72);
+  color: #fde68a;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.od-qualified-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 6px;
+  align-items: center;
+  min-height: 22px;
+}
+
+.od-qualified-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(6, 78, 59, 0.36);
+  border: 1px solid rgba(16, 185, 129, 0.62);
+  color: #d1fae5;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.od-qualified-count {
+  color: #6ee7b7;
+  font-weight: 800;
+}
+
+.od-alerts-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.od-overload-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(88, 28, 135, 0.24);
+  border: 1px solid rgba(192, 132, 252, 0.38);
+}
+
+.od-overload-count {
+  font-family: "Rajdhani", sans-serif;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #e9d5ff;
+  line-height: 1;
+}
+
+.od-overload-label {
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #c4b5fd;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.od-collision-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(244, 63, 94, 0.5);
+  color: #fda4af;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.od-alerts-note {
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--od-muted);
+}
+
+/* Marcador SVG pulsante para fichas do Overdrive */
+.overdrive-chip-marker {
+  cursor: pointer;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.overdrive-chip-marker .od-marker-ring {
+  animation: ablon-energy-ring-pulse 1.9s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* ==========================================================================
+   HEXÁGONOS (LEVE, SEM SOMBRAS PESADAS) & ONDINHA DE IMPACTO (LANDING RIPPLE)
+   ========================================================================== */
+.hex-tile-group .hex-polygon {
+  filter: none;
+  transition: stroke 0.16s ease, fill 0.16s ease;
+}
+
+.hex-tile-group .hex-inner-ring {
+  stroke: color-mix(in srgb, var(--holo-accent, #00f0ff) 32%, rgba(255, 255, 255, 0.25));
+  stroke-opacity: 0.55;
+}
+
+.hex-tile-group.hex-landing {
+  animation: hex-landing-press 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes hex-landing-press {
+  0% { transform: translateY(0); }
+  38% { transform: translateY(3px); }
+  100% { transform: translateY(0); }
+}
+
+.hex-tile-group.hex-trail-glow .hex-polygon {
+  animation: hex-trail-flash 0.44s ease-out;
+}
+
+@keyframes hex-trail-flash {
+  0% {
+    filter: brightness(1.32);
+  }
+  100% {
+    filter: none;
+  }
+}
+
+.hex-ripple-wave {
+  fill: none;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hex-ripple-expand 0.65s cubic-bezier(0.16, 0.84, 0.44, 1) forwards;
+}
+
+@keyframes hex-ripple-expand {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+/* Mantém compatibilidade com HUD Overdrive */
 .universe-top-hud-bar .pieces-hud {
   position: static !important;
   margin: 0 !important;

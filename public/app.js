@@ -330,7 +330,12 @@
     els.ruptureEventsGrid = document.getElementById("ruptureEventsGrid");
     els.ruptureResultPanel = document.getElementById("ruptureResultPanel");
 
-    // HUD Inferior do Meteoro Ablon-13
+    // HUD do Meteoro e Canhão Ablon-13 (Grid lado a lado acima do mapa)
+    els.ablonHudGrid = document.getElementById("ablonHudGrid");
+    els.overdriveHudGrid = document.getElementById("overdriveHudGrid");
+    els.overdrivePasswordCard = document.getElementById("overdrivePasswordCard");
+    els.overdriveAlertsCard = document.getElementById("overdriveAlertsCard");
+    els.holoBgCanvas = document.getElementById("holo-bg-canvas");
     els.bottomMeteorHud = document.getElementById("bottomMeteorHud");
     els.bottomMeteorVal = document.getElementById("bottomMeteorVal");
     els.bottomMeteorSub = document.getElementById("bottomMeteorSub");
@@ -3237,8 +3242,8 @@
       app.lastRuptureAlertSeqSeen = t.activeRuptureAlert.seq;
       const tile = TILES[t.activeRuptureAlert.tileId];
       if (tile) {
-        const xPx = ((tile.cx + 8) / 1456) * 1440;
-        const yPx = ((tile.cy + 6) / 826) * 810;
+        const xPx = tile.cx;
+        const yPx = tile.cy;
         spawnGlitchBurst(xPx, yPx, "#ec4899");
         setTimeout(() => spawnGlitchBurst(xPx, yPx, "#00f0ff"), 240);
       }
@@ -3410,11 +3415,48 @@
     };
   }
 
+  const UNIVERSE_CLASS_MAP = {
+    "o-alerta": "universe-alerta",
+    "ablon-13": "universe-ablon",
+    "overdrive": "universe-overdrive",
+    "a-praga": "universe-praga",
+    "elisia": "universe-elisia",
+    "ira-de-gaia": "universe-gaia",
+  };
+  let lastBoardUniverseId = null;
+
+  function triggerRuptureSweep() {
+    const sweep = document.getElementById("ruptureSweepOverlay");
+    if (!sweep) return;
+    sweep.classList.remove("active");
+    void sweep.offsetWidth;
+    sweep.classList.add("active");
+    clearTimeout(sweep._timer);
+    sweep._timer = setTimeout(() => sweep.classList.remove("active"), 840);
+  }
+
   function renderBoardSvg() {
     if (!els.boardSvg || !app.room || !app.table) return;
     const cs = app.customStyle;
+    const uid = app.table.activeUniverseId || "o-alerta";
+    const activeThemeObj = THEMES[app.table.currentThemeId] || THEMES["multiverso-original"];
+    const isBakedHexes = Boolean(activeThemeObj && activeThemeObj.bakedHexes && !app.trainingMode);
+    if (els.mesa3d) {
+      els.mesa3d.setAttribute("data-universe-theme", uid);
+      Object.values(UNIVERSE_CLASS_MAP).forEach((cls) => els.mesa3d.classList.remove(cls));
+      els.mesa3d.classList.add(UNIVERSE_CLASS_MAP[uid] || "universe-alerta");
+      els.mesa3d.classList.toggle("baked-hexes", isBakedHexes);
+    }
+    if (lastBoardUniverseId !== null && lastBoardUniverseId !== uid) {
+      triggerRuptureSweep();
+    }
+    lastBoardUniverseId = uid;
     els.boardBgLayer.style.backgroundImage = cs.bgImage ? `url("${cs.bgImage}")` : "none";
-    els.boardTintOverlay.style.opacity = cs.bgOverlayOpacity;
+    els.boardTintOverlay.style.opacity = "0";
+    if (els.mesa3d) {
+      els.mesa3d.style.setProperty("--bg-parallax-x", "0px");
+      els.mesa3d.style.setProperty("--bg-parallax-y", "0px");
+    }
 
     const svgNS = "http://www.w3.org/2000/svg";
     els.boardSvg.innerHTML = "";
@@ -3514,8 +3556,23 @@
       const poly = document.createElementNS(svgNS, "polygon");
       poly.setAttribute("class", "hex-polygon");
       poly.setAttribute("points", outerPts);
+      poly.setAttribute("pointer-events", "all");
 
-      if (cs.useSpecialTextures && tile.id === 0) {
+      if (isBakedHexes) {
+        if (isGaiaLava) {
+          poly.setAttribute("fill", "rgba(234, 88, 12, 0.32)");
+          poly.setAttribute("stroke", "#fb923c");
+          poly.setAttribute("stroke-width", "3");
+        } else if (isGaiaTsunami) {
+          poly.setAttribute("fill", isGaiaShortCircuit ? "rgba(14, 116, 144, 0.34)" : "rgba(12, 74, 138, 0.24)");
+          poly.setAttribute("stroke", isGaiaShortCircuit ? "#fde047" : "#38bdf8");
+          poly.setAttribute("stroke-width", "2.6");
+        } else {
+          poly.setAttribute("fill", "transparent");
+          poly.setAttribute("stroke", "transparent");
+          poly.setAttribute("stroke-width", "2.8");
+        }
+      } else if (cs.useSpecialTextures && tile.id === 0) {
         poly.setAttribute("fill", "url(#pat-tile-0)");
         poly.setAttribute("stroke", "#0f172a");
         poly.setAttribute("stroke-width", cs.strokeWidth + 0.5);
@@ -3552,39 +3609,41 @@
       poly.setAttribute("stroke-linejoin", "round");
       g.appendChild(poly);
 
-      const innerPoly = document.createElementNS(svgNS, "polygon");
-      innerPoly.setAttribute("points", innerPts);
-      innerPoly.setAttribute("fill", "none");
-      innerPoly.setAttribute("stroke", "rgba(255, 255, 255, 0.2)");
-      innerPoly.setAttribute("stroke-width", "1.2");
-      innerPoly.setAttribute("pointer-events", "none");
-      g.appendChild(innerPoly);
+      if (!isBakedHexes) {
+        const innerPoly = document.createElementNS(svgNS, "polygon");
+        innerPoly.setAttribute("points", innerPts);
+        innerPoly.setAttribute("fill", "none");
+        innerPoly.setAttribute("stroke", "rgba(255, 255, 255, 0.2)");
+        innerPoly.setAttribute("stroke-width", "1.2");
+        innerPoly.setAttribute("pointer-events", "none");
+        g.appendChild(innerPoly);
 
-      if (!(cs.useSpecialTextures && ((tile.id === 30 && !app.trainingMode) || tile.id === 79))) {
-        const text = document.createElementNS(svgNS, "text");
-        text.setAttribute("class", "hex-label");
-        text.setAttribute("x", tile.cx);
-        text.setAttribute("y", tile.cy + 1);
+        if (!(cs.useSpecialTextures && ((tile.id === 30 && !app.trainingMode) || tile.id === 79))) {
+          const text = document.createElementNS(svgNS, "text");
+          text.setAttribute("class", "hex-label");
+          text.setAttribute("x", tile.cx);
+          text.setAttribute("y", tile.cy + 1);
 
-        if (tile.id === 0) {
-          text.setAttribute("font-size", "16");
-          text.setAttribute("fill", "#ffffff");
-          text.textContent = "INÍCIO";
-        } else if (tile.id === 80) {
-          text.setAttribute("class", "hex-label hex-label-fim");
-          text.setAttribute("font-size", "18");
-          text.setAttribute("fill", "#ffffff");
-          text.textContent = "FIM";
-        } else if (tile.type === "rupture") {
-          text.setAttribute("font-size", "42");
-          text.setAttribute("fill", isRuptureOff ? "rgba(148, 163, 184, 0.35)" : style.text);
-          text.textContent = "?";
-        } else {
-          text.setAttribute("font-size", "31");
-          text.setAttribute("fill", style.text);
-          text.textContent = tile.label;
+          if (tile.id === 0) {
+            text.setAttribute("font-size", "16");
+            text.setAttribute("fill", "#ffffff");
+            text.textContent = "INÍCIO";
+          } else if (tile.id === 80) {
+            text.setAttribute("class", "hex-label hex-label-fim");
+            text.setAttribute("font-size", "18");
+            text.setAttribute("fill", "#ffffff");
+            text.textContent = "FIM";
+          } else if (tile.type === "rupture") {
+            text.setAttribute("font-size", "42");
+            text.setAttribute("fill", isRuptureOff ? "rgba(148, 163, 184, 0.35)" : style.text);
+            text.textContent = "?";
+          } else {
+            text.setAttribute("font-size", "31");
+            text.setAttribute("fill", style.text);
+            text.textContent = tile.label;
+          }
+          g.appendChild(text);
         }
-        g.appendChild(text);
       }
 
       if (isRuptureOff && !isDestroyed) {
@@ -3611,6 +3670,138 @@
 
     els.boardSvg.appendChild(tilesLayer);
 
+    // Barricadas leves em SVG nas bordas externas de alguns hexágonos em A Praga (quando não usa hexágonos da arte)
+    if (uid === "a-praga" && !isBakedHexes) {
+      const barricadesLayer = document.createElementNS(svgNS, "g");
+      barricadesLayer.setAttribute("class", "praga-barricades-layer");
+      barricadesLayer.setAttribute("pointer-events", "none");
+
+      const barricadeTileIds = [2, 7, 11, 14, 18, 22, 27, 29, 34, 38, 43, 47, 52, 57, 61, 64, 68, 73, 76];
+      const tileMap = new Map(trainingTiles.map((tl) => [tl.id, tl]));
+
+      barricadeTileIds.forEach((tid, idx) => {
+        const tile = tileMap.get(tid);
+        if (!tile) return;
+
+        const rx = (tile.w / 2) * cs.hexScale;
+        const ry = (tile.h / 2) * cs.hexScale;
+        const verts = [
+          [tile.cx - rx, tile.cy],
+          [tile.cx - rx * 0.5, tile.cy - ry],
+          [tile.cx + rx * 0.5, tile.cy - ry],
+          [tile.cx + rx, tile.cy],
+          [tile.cx + rx * 0.5, tile.cy + ry],
+          [tile.cx - rx * 0.5, tile.cy + ry],
+        ];
+
+        // Encontra arestas externas livres (sem outro hexágono encostado)
+        const freeEdges = [];
+        for (let e = 0; e < 6; e++) {
+          const p1 = verts[e];
+          const p2 = verts[(e + 1) % 6];
+          const mx = (p1[0] + p2[0]) / 2;
+          const my = (p1[1] + p2[1]) / 2;
+          const nx = mx - tile.cx;
+          const ny = my - tile.cy;
+          const nLen = Math.hypot(nx, ny) || 1;
+          const ux = nx / nLen;
+          const uy = ny / nLen;
+          const tx = mx + ux * 46;
+          const ty = my + uy * 46;
+
+          const hasNeighbor = trainingTiles.some(
+            (other) => other.id !== tile.id && Math.hypot(other.cx - tx, other.cy - ty) < 62
+          );
+          if (!hasNeighbor) {
+            freeEdges.push({ p1, p2, mx, my, ux, uy });
+          }
+        }
+        if (!freeEdges.length) return;
+
+        const chosen = freeEdges[idx % freeEdges.length];
+        const angle = (Math.atan2(chosen.p2[1] - chosen.p1[1], chosen.p2[0] - chosen.p1[0]) * 180) / Math.PI;
+        const bx = chosen.mx + chosen.ux * 2.5;
+        const by = chosen.my + chosen.uy * 2.5;
+
+        const bg = document.createElementNS(svgNS, "g");
+        bg.setAttribute("transform", `translate(${bx.toFixed(1)}, ${by.toFixed(1)}) rotate(${angle.toFixed(1)})`);
+
+        const variant = idx % 3;
+        if (variant === 0) {
+          // Barreira de concreto/trânsito com faixas de alerta amarelo e preto
+          const base = document.createElementNS(svgNS, "rect");
+          base.setAttribute("x", "-19");
+          base.setAttribute("y", "-4.5");
+          base.setAttribute("width", "38");
+          base.setAttribute("height", "9");
+          base.setAttribute("rx", "2");
+          base.setAttribute("fill", "#475569");
+          base.setAttribute("stroke", "#0f172a");
+          base.setAttribute("stroke-width", "1.4");
+          bg.appendChild(base);
+
+          [-12, -2, 8].forEach((sx) => {
+            const stripe = document.createElementNS(svgNS, "polygon");
+            stripe.setAttribute("points", `${sx},-3.5 ${sx + 5},-3.5 ${sx + 2},3.5 ${sx - 3},3.5`);
+            stripe.setAttribute("fill", "#facc15");
+            bg.appendChild(stripe);
+          });
+        } else if (variant === 1) {
+          // Tábuas de madeira improvisadas + arame farpado
+          const plank1 = document.createElementNS(svgNS, "rect");
+          plank1.setAttribute("x", "-20");
+          plank1.setAttribute("y", "-4.2");
+          plank1.setAttribute("width", "40");
+          plank1.setAttribute("height", "4.4");
+          plank1.setAttribute("rx", "1");
+          plank1.setAttribute("fill", "#92400e");
+          plank1.setAttribute("stroke", "#291509");
+          plank1.setAttribute("stroke-width", "1.2");
+          bg.appendChild(plank1);
+
+          const plank2 = document.createElementNS(svgNS, "rect");
+          plank2.setAttribute("x", "-17");
+          plank2.setAttribute("y", "0.2");
+          plank2.setAttribute("width", "34");
+          plank2.setAttribute("height", "4");
+          plank2.setAttribute("rx", "1");
+          plank2.setAttribute("fill", "#78350f");
+          plank2.setAttribute("stroke", "#291509");
+          plank2.setAttribute("stroke-width", "1.2");
+          bg.appendChild(plank2);
+
+          const wire = document.createElementNS(svgNS, "path");
+          wire.setAttribute("d", "M -18,-5 L -12,-1 L -6,-5 L 0,-1 L 6,-5 L 12,-1 L 18,-5");
+          wire.setAttribute("fill", "none");
+          wire.setAttribute("stroke", "#cbd5e1");
+          wire.setAttribute("stroke-width", "1.1");
+          bg.appendChild(wire);
+        } else {
+          // Sacos de areia empilhados na borda
+          [
+            { x: -16, y: -3.5, w: 11, h: 6.5, fill: "#78716c" },
+            { x: -5.5, y: -4.2, w: 11, h: 7, fill: "#a8a29e" },
+            { x: 5, y: -3.5, w: 11, h: 6.5, fill: "#78716c" },
+          ].forEach((s) => {
+            const bag = document.createElementNS(svgNS, "rect");
+            bag.setAttribute("x", String(s.x));
+            bag.setAttribute("y", String(s.y));
+            bag.setAttribute("width", String(s.w));
+            bag.setAttribute("height", String(s.h));
+            bag.setAttribute("rx", "3");
+            bag.setAttribute("fill", s.fill);
+            bag.setAttribute("stroke", "#1c1917");
+            bag.setAttribute("stroke-width", "1.2");
+            bg.appendChild(bag);
+          });
+        }
+
+        barricadesLayer.appendChild(bg);
+      });
+
+      els.boardSvg.appendChild(barricadesLayer);
+    }
+
     const tokensLayer = document.createElementNS(svgNS, "g");
     const activeUnivForTokens = UNIVERSES.find((item) => item.id === app.table.activeUniverseId);
     if (activeUnivForTokens && activeUnivForTokens.hasBlackTokens) {
@@ -3620,27 +3811,48 @@
       if (!tile) return;
 
       const g = document.createElementNS(svgNS, "g");
-      g.setAttribute("class", "board-black-token");
+      const isOverdriveTok = app.table.activeUniverseId === "overdrive";
+      const isAblonTok = app.table.activeUniverseId === "ablon-13";
+      g.setAttribute(
+        "class",
+        isAblonTok
+          ? "board-black-token ablon-energy-marker"
+          : isOverdriveTok
+            ? "board-black-token overdrive-chip-marker"
+            : "board-black-token"
+      );
+      g.setAttribute("data-token-tile-id", String(tok.tileId));
       const tx = tile.cx + 31;
       const ty = tile.cy - 31;
       g.setAttribute("transform", `translate(${tx.toFixed(1)}, ${ty.toFixed(1)})`);
 
-      const isOverdriveTok = app.table.activeUniverseId === "overdrive";
-      const tokColor = isOverdriveTok ? "#22d3ee" : "#fb923c";
+      if (isAblonTok || isOverdriveTok) {
+        const ring = document.createElementNS(svgNS, "circle");
+        ring.setAttribute("class", isAblonTok ? "energy-ring" : "od-marker-ring");
+        ring.setAttribute("cx", "0");
+        ring.setAttribute("cy", "0");
+        ring.setAttribute("r", "18");
+        ring.setAttribute("fill", "rgba(34, 211, 238, 0.14)");
+        ring.setAttribute("stroke", "#22d3ee");
+        ring.setAttribute("stroke-width", "1.4");
+        g.appendChild(ring);
+      }
+
+      const tokColor = "#22d3ee";
       const disc = document.createElementNS(svgNS, "circle");
       disc.setAttribute("cx", "0");
       disc.setAttribute("cy", "0");
-      disc.setAttribute("r", "15");
+      disc.setAttribute("r", isAblonTok || isOverdriveTok ? "13.5" : "15");
       disc.setAttribute("fill", "#060b14");
       disc.setAttribute("stroke", tokColor);
-      disc.setAttribute("stroke-width", "2.6");
+      disc.setAttribute("stroke-width", isAblonTok || isOverdriveTok ? "2.1" : "2.6");
       g.appendChild(disc);
 
       const iconSvg = document.createElementNS(svgNS, "svg");
-      iconSvg.setAttribute("x", "-9");
-      iconSvg.setAttribute("y", "-9");
-      iconSvg.setAttribute("width", "18");
-      iconSvg.setAttribute("height", "18");
+      iconSvg.setAttribute("x", "-8.5");
+      iconSvg.setAttribute("y", "-8.5");
+      iconSvg.setAttribute("width", "17");
+      iconSvg.setAttribute("height", "17");
       iconSvg.setAttribute("viewBox", "0 0 24 24");
       iconSvg.setAttribute("fill", "none");
       iconSvg.setAttribute("stroke", tokColor);
@@ -3648,8 +3860,8 @@
       iconSvg.setAttribute("stroke-linecap", "round");
       iconSvg.setAttribute("stroke-linejoin", "round");
       iconSvg.innerHTML = isOverdriveTok
-        ? `<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" fill="${tokColor}" stroke="none"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>`
-        : `<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/>`;
+        ? `<circle cx="8" cy="12" r="3.5" fill="rgba(34,211,238,0.2)"/><path d="M11.5 12H20"/><path d="M16.5 12v3M19.5 12v2.4"/>`
+        : `<polygon points="12 2 20 7 20 17 12 22 4 17 4 7" fill="rgba(34,211,238,0.18)"/><circle cx="12" cy="12" r="3" fill="${tokColor}" stroke="none"/><path d="M12 5v2M12 17v2M5.5 8.5l1.7 1M16.8 14.5l1.7 1M18.5 8.5l-1.7 1M7.2 14.5l-1.7 1"/>`;
       g.appendChild(iconSvg);
 
       g.addEventListener("click", (e) => {
@@ -3961,8 +4173,8 @@
       return;
     }
 
-    const oldLeft = parseFloat(el.style.left) || (((TILES[fromTile]?.cx || 0) + 8) / 1456) * 1440;
-    const oldTop = parseFloat(el.style.top) || (((TILES[fromTile]?.cy || 0) + 6) / 826) * 810;
+    const oldLeft = parseFloat(el.style.left) || (TILES[fromTile]?.cx || 0);
+    const oldTop = parseFloat(el.style.top) || (TILES[fromTile]?.cy || 0);
 
     el._walking = true;
     el._walkTarget = toTile;
@@ -4003,8 +4215,8 @@
       if (existing) existing.remove();
       return;
     }
-    const xPx = ((tile.cx + 8) / 1456) * 1440;
-    const yPx = ((tile.cy + 6) / 826) * 810;
+    const xPx = tile.cx;
+    const yPx = tile.cy;
 
     if (existing && Number(existing.dataset.tileId) === activeAlert.tileId) {
       existing.style.left = `${xPx.toFixed(1)}px`;
@@ -4074,8 +4286,8 @@
 
   function launchStandeeByQuake(el, fromTile, toTile, finalLeftPx, finalTopPx, color) {
     cancelStandeeWalk(el);
-    const startLeft = parseFloat(el.style.left) || (((TILES[fromTile]?.cx || 0) + 8) / 1456) * 1440;
-    const startTop = parseFloat(el.style.top) || (((TILES[fromTile]?.cy || 0) + 6) / 826) * 810;
+    const startLeft = parseFloat(el.style.left) || (TILES[fromTile]?.cx || 0);
+    const startTop = parseFloat(el.style.top) || (TILES[fromTile]?.cy || 0);
 
     el._walking = true;
     el._walkTarget = toTile;
@@ -4118,7 +4330,7 @@
     const dist = Math.abs(toTile - fromTile);
     const stepMs = Math.max(85, Math.min(220, Math.round(1600 / Math.max(1, dist))));
     let curTile = fromTile;
-    let curX = parseFloat(el.style.left) || (((TILES[fromTile]?.cx || 0) + 8) / 1456) * 1440;
+    let curX = parseFloat(el.style.left) || (TILES[fromTile]?.cx || 0);
 
     el._walking = true;
     el._walkTarget = toTile;
@@ -4130,8 +4342,8 @@
       curTile += dir;
       const isLast = curTile === toTile;
       const tObj = TILES[curTile] || TILES[toTile] || TILES[0];
-      const nx = isLast ? finalLeftPx : ((tObj.cx + 8) / 1456) * 1440;
-      const ny = isLast ? finalTopPx : ((tObj.cy + 6) / 826) * 810;
+      const nx = isLast ? finalLeftPx : tObj.cx;
+      const ny = isLast ? finalTopPx : tObj.cy;
 
       if (Math.abs(nx - curX) > 1.5) {
         el.classList.toggle("facing-left", nx < curX);
@@ -4229,8 +4441,8 @@
         spreadY = Math.sin(angle) * radius;
       }
 
-      const leftPx = ((tile.cx + 8) / 1456) * 1440 + spreadX;
-      const topPx = ((tile.cy + 6) / 826) * 810 + spreadY;
+      const leftPx = tile.cx + spreadX;
+      const topPx = tile.cy + spreadY;
 
       const isCurrent = idx === app.table.activePlayerIndex;
       const isMine = canControlPlayer(p);
@@ -4286,11 +4498,14 @@
       el.style.setProperty("--pawn-color", p.isZombie ? "#4ade80" : ch.color);
 
       if (!isNewEl && typeof prevTile === "number" && prevTile !== p.position && !skipWalk) {
+        const pawnColor = p.isZombie ? "#4ade80" : ch.color;
         app.pawnRenderedTile[p.id] = p.position;
+        triggerHexTrailGlow(prevTile, p.position, pawnColor);
+        triggerHexRipple(p.position, pawnColor);
         if (app.pendingQuakeLaunch) {
-          launchStandeeByQuake(el, prevTile, p.position, leftPx, topPx, p.isZombie ? "#4ade80" : ch.color);
+          launchStandeeByQuake(el, prevTile, p.position, leftPx, topPx, pawnColor);
         } else if (Math.abs(p.position - prevTile) > 10) {
-          glitchTeleportStandee(el, prevTile, p.position, leftPx, topPx, p.isZombie ? "#4ade80" : ch.color);
+          glitchTeleportStandee(el, prevTile, p.position, leftPx, topPx, pawnColor);
         } else {
           walkStandeePath(el, prevTile, p.position, leftPx, topPx);
         }
@@ -4404,19 +4619,21 @@
   }
 
   const METEOR_STEP_HINTS = {
-    1: "—",
-    2: "—",
-    3: "1-12|+1🎲",
-    4: "1-12",
-    5: "13-25",
-    6: "13-25",
-    7: "26-40|🚫?",
-    8: "26-40",
-    9: "41-55",
-    10: "41-55",
-    11: "56-70",
-    12: "71-80",
+    1: "Sem casas destruídas",
+    2: "Sem casas destruídas",
+    3: "Casas 1-12 apagadas · +1 nos dados",
+    4: "Casas 1-12 apagadas · +1 nos dados",
+    5: "Casas 1-25 apagadas · +1 nos dados",
+    6: "Casas 1-25 apagadas · +1 nos dados",
+    7: "Casas 1-40 apagadas · '?' OFF (30/79)",
+    8: "Casas 1-40 apagadas · '?' OFF (30/79)",
+    9: "Casas 1-55 apagadas · '?' OFF (30/79)",
+    10: "Casas 1-55 apagadas · '?' OFF (30/79)",
+    11: "Casas 1-70 apagadas · '?' OFF (30/79)",
+    12: "Casas 1-80 apagadas · Impacto total",
   };
+
+  let lastRenderedMeteorPos = null;
 
   function renderMeteorTrack() {
     if (!app.table) return;
@@ -4442,11 +4659,22 @@
     if (els.meteorStatusLabel) els.meteorStatusLabel.textContent = `${m}/12`;
     if (els.meteorDestructionInfo) els.meteorDestructionInfo.textContent = subText;
 
-    // Atualiza também a Trilha do Meteoro fixa no Canto Inferior do Tabuleiro
+    if (els.ablonHudGrid) {
+      els.ablonHudGrid.classList.toggle("hidden", !isAblon);
+    }
+
+    // Atualiza o Card 1 (Impacto do Meteoro) no Grid Holográfico acima do tabuleiro
     if (els.bottomMeteorHud) {
       els.bottomMeteorHud.classList.toggle("hidden", !isAblon);
       if (isAblon) {
-        if (els.bottomMeteorVal) els.bottomMeteorVal.textContent = `${m}/12`;
+        if (lastRenderedMeteorPos !== null && m > lastRenderedMeteorPos) {
+          els.bottomMeteorHud.classList.remove("shake");
+          void els.bottomMeteorHud.offsetWidth;
+          els.bottomMeteorHud.classList.add("shake");
+        }
+        lastRenderedMeteorPos = m;
+
+        if (els.bottomMeteorVal) els.bottomMeteorVal.textContent = `${m} / 12`;
         if (els.bottomMeteorSub) els.bottomMeteorSub.textContent = subText;
         if (els.bottomMeteorBonusBadge) els.bottomMeteorBonusBadge.classList.toggle("hidden", m < 3);
         if (els.bottomMeteorRuptureBadge) els.bottomMeteorRuptureBadge.classList.toggle("hidden", m < 7);
@@ -4456,23 +4684,38 @@
           for (let i = 1; i <= 12; i++) {
             const btn = document.createElement("button");
             btn.type = "button";
-            btn.className = `bottom-meteor-cell ${m === i ? "current" : m > i ? "passed" : ""}`;
-            btn.innerHTML = `<span>${i}</span><small>${METEOR_STEP_HINTS[i] || ""}</small>`;
+            const tooltip = `Estágio ${i}: ${METEOR_STEP_HINTS[i] || ""}`;
+            btn.className = `meteor-step ${m === i ? "current" : m > i ? "passed" : ""}`;
+            btn.setAttribute("data-tooltip", tooltip);
+            btn.setAttribute("aria-label", tooltip);
+            btn.textContent = String(i);
             btn.addEventListener("click", () => {
               sendCommand("table.setMeteor", { position: m === i ? i - 1 : i });
             });
             els.bottomMeteorSteps.appendChild(btn);
           }
         }
+      } else {
+        lastRenderedMeteorPos = null;
       }
     }
+  }
+
+  function setBoardTileChipHighlight(tileId, active) {
+    const svg = els.boardSvg;
+    if (!svg) return;
+    const tileEl = svg.querySelector(`.hex-tile-group[data-tile-id="${tileId}"]`);
+    if (tileEl) tileEl.classList.toggle("chip-hover-highlight", active);
+    const tokEl = svg.querySelector(`.board-black-token[data-token-tile-id="${tileId}"]`);
+    if (tokEl) tokEl.classList.toggle("chip-hover-highlight", active);
   }
 
   function updateTokensStatusUI() {
     if (!app.table || !app.room) return;
     const uid = app.table.activeUniverseId;
     const tokens = app.table.blackTokens || [];
-    const onBoard = tokens.filter((t) => !t.collected).length;
+    const activeTokens = tokens.filter((t) => !t.collected).sort((a, b) => a.tileId - b.tileId);
+    const onBoard = activeTokens.length;
     const chosen = app.room.players.filter((p) => p.hasChosenChar);
     const held = chosen.reduce((s, p) => s + (p.pieces || 0), 0);
 
@@ -4488,38 +4731,95 @@
       specWrap.classList.toggle("hidden", !showSpec);
     }
 
-    // HUD fixo sobre o tabuleiro, visível para todos
+    // HUD acima do tabuleiro, visível para todos
     let hud = document.getElementById("piecesHud");
     const vp = els.boardViewport;
+    const topHudBar = document.getElementById("universeTopHudBar");
+    const ablonGrid = els.ablonHudGrid || document.getElementById("ablonHudGrid");
+    const odGrid = els.overdriveHudGrid || document.getElementById("overdriveHudGrid");
+    const odPassCard = els.overdrivePasswordCard || document.getElementById("overdrivePasswordCard");
+    const odAlertCard = els.overdriveAlertsCard || document.getElementById("overdriveAlertsCard");
     if (!vp) return;
     if (!hud) {
-      hud = document.createElement("div");
+      hud = document.createElement("section");
       hud.id = "piecesHud";
-      hud.className = "pieces-hud hidden";
-      const topHudBar = document.getElementById("universeTopHudBar");
-      if (topHudBar) topHudBar.appendChild(hud);
+      hud.className = "cannon-card hidden";
+      if (ablonGrid) ablonGrid.appendChild(hud);
+      else if (topHudBar) topHudBar.appendChild(hud);
       else vp.appendChild(hud);
     }
     if (uid !== "ablon-13" && uid !== "overdrive") {
       hud.classList.add("hidden");
+      if (ablonGrid) ablonGrid.classList.add("hidden");
+      if (odGrid) odGrid.classList.add("hidden");
       return;
     }
-    hud.classList.remove("hidden");
 
     if (uid === "ablon-13") {
+      if (odGrid) odGrid.classList.add("hidden");
+      if (ablonGrid && hud.parentElement !== ablonGrid) {
+        ablonGrid.appendChild(hud);
+      }
+      if (ablonGrid) ablonGrid.classList.remove("hidden");
+      hud.className = "cannon-card";
+      hud.classList.remove("hidden");
       const missing = Math.max(0, 6 - held);
-      const dots = Array.from({ length: 6 }, (_, i) => `<span class="ph-dot ${i < held ? "on" : ""}">⚙️</span>`).join("");
-      hud.className = "pieces-hud ablon";
+      const clampedHeld = Math.min(6, held);
+      const slotsHtml = Array.from({ length: 6 }, (_, i) => {
+        const collected = i < clampedHeld;
+        return `<span class="cannon-slot ${collected ? "on" : ""}" title="${collected ? `Peça ${i + 1} coletada` : `Slot ${i + 1} vazio`}" aria-hidden="true">
+          <svg viewBox="0 0 36 32">
+            <polygon class="slot-hex" points="9,2 27,2 34,16 27,30 9,30 2,16"/>
+            <polygon class="slot-core" points="18,9 24,16 18,23 12,16"/>
+          </svg>
+        </span>`;
+      }).join("");
+      const chipsHtml = activeTokens.length
+        ? activeTokens
+            .map(
+              (tok) =>
+                `<button type="button" class="piece-chip" data-chip-tile="${tok.tileId}" title="Casa ${tok.tileId} no tabuleiro">${tok.tileId}</button>`
+            )
+            .join("")
+        : missing === 0
+          ? `<span class="cannon-complete-note">Todas as peças coletadas — corram para a casa 80.</span>`
+          : `<span class="cannon-chips-label">Nenhuma peça ativa no mapa</span>`;
+
       hud.innerHTML = `
-        <div class="ph-title">☄️ CANHÃO DE ANTIMATÉRIA</div>
-        <div class="ph-dots">${dots}</div>
-        <div class="ph-text">${
-          missing === 0 ? "✅ Todas as peças coletadas! Corram para a casa 80!" : `Faltam <b>${missing}</b> de 6 peças (coleta coletiva)`
-        }</div>`;
+        <div class="ablon-card-header">
+          <div class="ablon-card-title-group">
+            <span class="ablon-card-icon cannon-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 20 7 20 17 12 22 4 17 4 7" fill="rgba(34,211,238,0.16)"/>
+                <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>
+                <path d="M12 5v2M12 17v2M5.5 8.5l1.7 1M16.8 14.5l1.7 1M18.5 8.5l-1.7 1M7.2 14.5l-1.7 1"/>
+              </svg>
+            </span>
+            <h3 class="ablon-card-title">CANHÃO DE ANTIMATÉRIA</h3>
+          </div>
+          <span class="ablon-stat-badge cannon-badge ${missing === 0 ? "complete" : ""}">${clampedHeld} / 6 coletadas</span>
+        </div>
+        <div class="cannon-slots-row" role="group" aria-label="Slots do canhão">${slotsHtml}</div>
+        <div class="cannon-chips-row">
+          ${activeTokens.length ? `<span class="cannon-chips-label">No mapa:</span>` : ""}
+          ${chipsHtml}
+        </div>`;
+
+      hud.querySelectorAll(".piece-chip").forEach((chip) => {
+        const tid = Number(chip.dataset.chipTile);
+        chip.addEventListener("mouseenter", () => setBoardTileChipHighlight(tid, true));
+        chip.addEventListener("mouseleave", () => setBoardTileChipHighlight(tid, false));
+        chip.addEventListener("focus", () => setBoardTileChipHighlight(tid, true));
+        chip.addEventListener("blur", () => setBoardTileChipHighlight(tid, false));
+      });
       return;
     }
 
-    // Overdrive: cada jogador coleta as suas; colisão = re-sortear as fichas de quem as possui
+    // Overdrive: oculta grid do Ablon-13 e exibe o grid tático em 2 cards
+    if (ablonGrid) ablonGrid.classList.add("hidden");
+    hud.classList.add("hidden");
+    if (odGrid) odGrid.classList.remove("hidden");
+
     const byTile = {};
     chosen.forEach((p) => {
       if (p.position > 0) (byTile[p.position] = byTile[p.position] || []).push(p);
@@ -4528,31 +4828,407 @@
     Object.values(byTile).forEach((grp) => {
       if (grp.length > 1) grp.forEach((p) => collidingIds.add(p.id));
     });
-    const rows = chosen
-      .map((p) => {
-        const n = p.pieces || 0;
-        const ch = CHARACTERS.find((c) => c.id === p.charId);
-        const coll = collidingIds.has(p.id) && n > 0;
-        return `<div class="ph-row ${coll ? "collision" : ""}" style="--ph-col:${ch ? ch.color : "#22d3ee"}">
-          <span class="ph-name">${escapeHtml(p.name)}</span>
-          <span class="ph-count">${"💾".repeat(Math.min(n, 6))} <b>${n}</b>/2</span>
-          ${n > 0 ? `<button type="button" class="ph-resort" data-pid="${p.id}" title="Re-sortear todas as fichas de ${escapeHtml(p.name)} de volta na trilha">🎲 Re-sortear</button>` : ""}
-          ${coll ? `<span class="ph-warn">⚠️</span>` : ""}
+
+    const qualifiedPlayers = chosen.filter((p) => (p.pieces || 0) >= 2);
+
+    if (odPassCard) {
+      const playersHtml = chosen
+        .map((p) => {
+          const n = p.pieces || 0;
+          const extra = Math.max(0, n - 2);
+          const ch = CHARACTERS.find((c) => c.id === p.charId);
+          const ready = n >= 2;
+          const coll = collidingIds.has(p.id) && n > 0;
+          const slots = [0, 1]
+            .map(
+              (idx) =>
+                `<span class="od-slot-hex ${idx < n ? "on" : ""}" aria-hidden="true"><svg viewBox="0 0 24 22"><polygon class="slot-hex" points="6,2 18,2 22,11 18,20 6,20 2,11"/></svg></span>`
+            )
+            .join("");
+          return `<div class="od-player-row ${ready ? "ready" : ""} ${coll ? "collision" : ""}" style="--ph-col:${ch ? ch.color : "#22d3ee"}">
+            <span class="od-player-dot"></span>
+            <span class="od-player-name">${escapeHtml(p.name)}</span>
+            <span class="od-hex-slots">${slots}</span>
+            ${extra > 0 ? `<span class="od-extra-badge" title="${extra} ficha(s) extra(s) — total: ${n}. Ao re-sortear, todas voltam à trilha.">+${extra}</span>` : ""}
+            ${ready && extra === 0 ? `<span class="od-ready-tag">OK</span>` : ""}
+            ${n > 0 ? `<button type="button" class="ph-resort" data-pid="${p.id}" title="Re-sortear todas as ${n} ficha(s) de ${escapeHtml(p.name)}">↺</button>` : ""}
+          </div>`;
+        })
+        .join("");
+
+      const chipsHtml = activeTokens.length
+        ? activeTokens
+            .map(
+              (tok) =>
+                `<button type="button" class="piece-chip" data-chip-tile="${tok.tileId}" title="Ficha na casa ${tok.tileId}">${tok.tileId}</button>`
+            )
+            .join("")
+        : `<span class="cannon-chips-label">Nenhuma ficha ativa no mapa</span>`;
+
+      odPassCard.innerHTML = `
+        <div class="ablon-card-header">
+          <div class="ablon-card-title-group">
+            <span class="ablon-card-icon cannon-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="8" cy="12" r="3.5" fill="rgba(34,211,238,0.18)"/>
+                <path d="M11.5 12H21"/>
+                <path d="M17 12v3M20 12v2.4"/>
+              </svg>
+            </span>
+            <h3 class="ablon-card-title">PROTOCOLO DE SENHA</h3>
+          </div>
+          <span class="ablon-stat-badge cannon-badge">${onBoard} fichas na trilha</span>
+        </div>
+        <div class="od-players-list">${playersHtml || `<span class="cannon-chips-label">Aguardando jogadores</span>`}</div>
+        <div class="cannon-chips-row">
+          ${activeTokens.length ? `<span class="cannon-chips-label">Casas:</span>` : ""}
+          ${chipsHtml}
         </div>`;
-      })
-      .join("");
-    hud.className = "pieces-hud overdrive";
-    hud.innerHTML = `
-      <div class="ph-title">💾 SENHA · fichas na trilha: <b>${onBoard}</b></div>
-      ${rows}`;
-    hud.querySelectorAll(".ph-resort").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        const pl = app.room.players.find((p) => p.id === btn.dataset.pid);
-        if (pl && confirm(`Re-sortear as ${pl.pieces} ficha(s) de ${pl.name} de volta na trilha?`)) {
-          sendCommand("table.resortPieces", { playerId: pl.id });
+
+      odPassCard.querySelectorAll(".piece-chip").forEach((chip) => {
+        const tid = Number(chip.dataset.chipTile);
+        chip.addEventListener("mouseenter", () => setBoardTileChipHighlight(tid, true));
+        chip.addEventListener("mouseleave", () => setBoardTileChipHighlight(tid, false));
+        chip.addEventListener("focus", () => setBoardTileChipHighlight(tid, true));
+        chip.addEventListener("blur", () => setBoardTileChipHighlight(tid, false));
+      });
+      odPassCard.querySelectorAll(".ph-resort").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const pl = app.room.players.find((p) => p.id === btn.dataset.pid);
+          if (pl && confirm(`Re-sortear TODAS as ${pl.pieces} ficha(s) de ${pl.name} de volta na trilha?`)) {
+            sendCommand("table.resortPieces", { playerId: pl.id });
+          }
+        })
+      );
+    }
+
+    if (odAlertCard) {
+      const collisionActive = collidingIds.size > 0;
+      const qualifiedHtml = qualifiedPlayers.length
+        ? qualifiedPlayers
+            .map((p) => {
+              const n = p.pieces || 0;
+              const extra = Math.max(0, n - 2);
+              const ch = CHARACTERS.find((c) => c.id === p.charId);
+              return `<span class="od-qualified-chip" style="--ph-col:${ch ? ch.color : "#10b981"}">
+                <span class="od-player-dot"></span>
+                <span>${escapeHtml(p.name)}</span>
+                <strong class="od-qualified-count">${n}/2</strong>
+                ${extra > 0 ? `<span class="od-extra-badge" title="${extra} ficha(s) extra(s)">+${extra} extra</span>` : ""}
+              </span>`;
+            })
+            .join("")
+        : `<span class="cannon-chips-label">Nenhum jogador atingiu 2 fichas ainda</span>`;
+
+      odAlertCard.innerHTML = `
+        <div class="ablon-card-header">
+          <div class="ablon-card-title-group">
+            <span class="ablon-card-icon" style="color:#10b981" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="rgba(16,185,129,0.16)"/>
+                <path d="m9 12 2 2 4-4"/>
+              </svg>
+            </span>
+            <h3 class="ablon-card-title">ACESSO LIBERADO (2+ FICHAS)</h3>
+          </div>
+          <span class="ablon-stat-badge cannon-badge ${qualifiedPlayers.length ? "complete" : ""}">${qualifiedPlayers.length} / ${chosen.length} prontos</span>
+        </div>
+        <div class="od-qualified-list">${qualifiedHtml}</div>
+        <div class="od-alerts-body">
+          <span class="od-collision-badge">${collisionActive ? "COLISÃO ATIVA" : "Colisão: -10 casas"}</span>
+          <span class="od-alerts-note">Re-sorteio devolve todas as fichas coletadas.</span>
+        </div>`;
+    }
+  }
+
+  /* ==========================================================================
+     ONDINHA DE IMPACTO NOS HEXÁGONOS (HEX LANDING RIPPLE)
+     ========================================================================== */
+  function triggerHexTrailGlow(fromTile, toTile, color) {
+    const svg = els.boardSvg;
+    if (!svg || fromTile === toTile) return;
+    const step = toTile > fromTile ? 1 : -1;
+    const dist = Math.abs(toTile - fromTile);
+    if (dist <= 1) return;
+    const stepsToGlow = Math.min(dist - 1, 14);
+    for (let i = 1; i <= stepsToGlow; i++) {
+      const tid = fromTile + step * i;
+      setTimeout(() => {
+        const g = svg.querySelector(`.hex-tile-group[data-tile-id="${tid}"]`);
+        if (!g) return;
+        g.style.setProperty("--trail-col", color || "#00f0ff");
+        g.classList.remove("hex-trail-glow");
+        void g.getBoundingClientRect();
+        g.classList.add("hex-trail-glow");
+        setTimeout(() => g.classList.remove("hex-trail-glow"), 460);
+      }, i * 52);
+    }
+  }
+
+  function triggerHexRipple(hexId, color) {
+    const svg = els.boardSvg;
+    const tile = TILES[hexId];
+    if (!svg || !tile) return;
+
+    const tileGroup = svg.querySelector(`.hex-tile-group[data-tile-id="${hexId}"]`);
+    if (tileGroup) {
+      tileGroup.classList.remove("hex-landing");
+      void tileGroup.getBoundingClientRect();
+      tileGroup.classList.add("hex-landing");
+      setTimeout(() => tileGroup.classList.remove("hex-landing"), 360);
+    }
+
+    const svgNS = "http://www.w3.org/2000/svg";
+    const poly = document.createElementNS(svgNS, "polygon");
+    const scale = (app.customStyle && app.customStyle.hexScale) || 0.94;
+    poly.setAttribute("class", "hex-ripple-wave");
+    poly.setAttribute("points", getFlatTopHexPoints(tile.cx, tile.cy, tile.w, tile.h, scale));
+    poly.setAttribute("stroke", color || "#22d3ee");
+    poly.setAttribute("stroke-width", "3.2");
+    svg.appendChild(poly);
+    setTimeout(() => {
+      if (poly.parentNode) poly.parentNode.removeChild(poly);
+    }, 670);
+  }
+  window.triggerHexRipple = triggerHexRipple;
+
+  /* ==========================================================================
+     CAMADA ATMOSFÉRICA VIVA (CANVAS 2D TRANSPARENTE) + PARALLAX 2.5D
+     ========================================================================== */
+  const holoBgState = {
+    canvas: null,
+    ctx: null,
+    universeId: "o-alerta",
+    rafId: null,
+    running: false,
+    parallaxBound: false,
+    entities: [],
+    t: 0,
+  };
+
+  function bindBoardBgParallax() {
+    if (holoBgState.parallaxBound) return;
+    holoBgState.parallaxBound = true;
+    if (els.mesa3d) {
+      els.mesa3d.style.setProperty("--bg-parallax-x", "0px");
+      els.mesa3d.style.setProperty("--bg-parallax-y", "0px");
+    }
+  }
+
+  function getHoloAccentHex(uid) {
+    if (uid === "overdrive") return "#22d3ee";
+    if (uid === "a-praga") return "#4ade80";
+    if (uid === "ablon-13") return "#f97316";
+    if (uid === "elisia") return "#fbbf24";
+    if (uid === "ira-de-gaia") return "#10b981";
+    return "#00f0ff";
+  }
+
+  function buildHoloEntities(uid) {
+    const list = [];
+    const count = uid === "overdrive" ? 28 : uid === "a-praga" ? 22 : uid === "ablon-13" ? 26 : 18;
+    for (let i = 0; i < count; i++) {
+      list.push({
+        x: Math.random() * 1440,
+        y: Math.random() * 810,
+        vx: (Math.random() - 0.5) * (uid === "a-praga" ? 14 : 20),
+        vy: uid === "overdrive" ? -(10 + Math.random() * 22) : -(6 + Math.random() * 14),
+        r: uid === "overdrive" ? 1.2 + Math.random() * 2.2 : 1.5 + Math.random() * 3.2,
+        phase: Math.random() * Math.PI * 2,
+        dir: i % 2 === 0 ? 1 : -1,
+      });
+    }
+    holoBgState.entities = list;
+  }
+
+  function drawHoloBgFrame() {
+    if (!holoBgState.running || !holoBgState.ctx || document.hidden) {
+      holoBgState.rafId = null;
+      return;
+    }
+    const ctx = holoBgState.ctx;
+    const W = 1440;
+    const H = 810;
+    const uid = holoBgState.universeId;
+    const accent = getHoloAccentHex(uid);
+
+    holoBgState.t += 0.016;
+    const time = holoBgState.t;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = accent;
+    ctx.fillStyle = accent;
+
+    if (uid === "o-alerta") {
+      // Brilho ambiente ciano/azul calmo nas bordas + poeira cósmica mínima
+      const edgeGlow = ctx.createRadialGradient(W * 0.5, H * 0.5, 220, W * 0.5, H * 0.5, 760);
+      edgeGlow.addColorStop(0, "rgba(56, 189, 248, 0)");
+      edgeGlow.addColorStop(1, "rgba(14, 116, 144, 0.14)");
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = edgeGlow;
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = accent;
+      holoBgState.entities.forEach((e) => {
+        e.x = (e.x + e.vx * 0.015 + W) % W;
+        e.y = (e.y + e.vy * 0.012 + H) % H;
+        ctx.globalAlpha = 0.08 + 0.1 * (0.5 + 0.5 * Math.sin(time * 1.1 + e.phase));
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, Math.max(1.1, e.r * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else if (uid === "overdrive") {
+      // Pulsos rápidos de energia ciano/magenta percorrendo linhas sutis ao fundo + micro-faíscas
+      ctx.lineWidth = 1.25;
+      for (let i = 0; i < 4; i++) {
+        const y = 130 + i * 185;
+        const speed = 260 + i * 55;
+        const px = ((time * speed + i * 310) % (W + 260)) - 130;
+        const grad = ctx.createLinearGradient(px - 110, y, px + 110, y);
+        const col = i % 2 === 0 ? "34, 211, 238" : "232, 121, 249";
+        grad.addColorStop(0, `rgba(${col}, 0)`);
+        grad.addColorStop(0.5, `rgba(${col}, 0.18)`);
+        grad.addColorStop(1, `rgba(${col}, 0)`);
+        ctx.strokeStyle = grad;
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.moveTo(px - 110, y);
+        ctx.lineTo(px + 110, y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = accent;
+      holoBgState.entities.forEach((e) => {
+        e.x = (e.x + e.vx * 0.016 + W) % W;
+        e.y = (e.y + e.vy * 0.025 + H) % H;
+        ctx.globalAlpha = 0.12 + 0.16 * (0.5 + 0.5 * Math.sin(time * 2.2 + e.phase));
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else if (uid === "a-praga") {
+      // Névoa baixa esverdeada concentrada nas bordas da mesa + esporos lentos
+      const fogShift = Math.sin(time * 0.2) * 70;
+      const fog = ctx.createLinearGradient(0, H * 0.62, 0, H);
+      fog.addColorStop(0, "rgba(74, 222, 128, 0)");
+      fog.addColorStop(1, "rgba(20, 83, 45, 0.28)");
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = fog;
+      ctx.fillRect(0, H * 0.62, W, H * 0.38);
+
+      const haze = ctx.createRadialGradient(W * 0.28 + fogShift, H * 0.88, 30, W * 0.28 + fogShift, H * 0.88, 420);
+      haze.addColorStop(0, "rgba(74, 222, 128, 0.11)");
+      haze.addColorStop(1, "rgba(74, 222, 128, 0)");
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = "#84cc16";
+      holoBgState.entities.forEach((e) => {
+        e.x = (e.x + e.vx * 0.02 + W) % W;
+        e.y = (e.y + e.vy * 0.014 + Math.sin(time + e.phase) * 0.15 + H) % H;
+        ctx.globalAlpha = 0.11 + 0.18 * (0.5 + 0.5 * Math.sin(time * 1.2 + e.phase));
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else if (uid === "ablon-13") {
+      // Varredor/mira orbital geométrica sutil, fagulhas âmbar e alerta nos setores sob risco
+      const cx = W * 0.5;
+      const cy = H * 0.5;
+      const mPos = (app.table && app.table.meteorPosition) || 0;
+      const riskAlpha = mPos >= 3 ? Math.min(0.14, 0.04 + mPos * 0.008) : 0.05;
+      const glow = ctx.createRadialGradient(cx, cy, 40, cx, cy, 580);
+      glow.addColorStop(0, `rgba(249, 115, 22, ${riskAlpha.toFixed(3)})`);
+      glow.addColorStop(1, "rgba(249, 115, 22, 0)");
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.12;
+      ctx.lineWidth = 1.1;
+      [250, 410].forEach((rad) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+      const sweep = time * 0.35;
+      ctx.globalAlpha = 0.15;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(sweep) * 520, cy + Math.sin(sweep) * 520);
+      ctx.stroke();
+
+      ctx.fillStyle = "#fdba74";
+      holoBgState.entities.forEach((e) => {
+        e.x = (e.x + (e.vx + 16) * 0.018 + W) % W;
+        e.y = (e.y + e.vy * 0.02 + H) % H;
+        ctx.globalAlpha = 0.12 + 0.14 * (0.5 + 0.5 * Math.sin(time * 1.6 + e.phase));
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else if (uid === "elisia") {
+      // Luz quente dourada/arenosa atravessando diagonalmente com partículas finas
+      const sun = ctx.createLinearGradient(0, 0, W * 0.72, H * 0.85);
+      sun.addColorStop(0, "rgba(251, 191, 36, 0.14)");
+      sun.addColorStop(0.55, "rgba(251, 191, 36, 0.04)");
+      sun.addColorStop(1, "rgba(251, 191, 36, 0)");
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = sun;
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#fde68a";
+      holoBgState.entities.forEach((e) => {
+        e.x = (e.x + 14 * 0.025 + W) % W;
+        e.y = (e.y + 8 * 0.022 + H) % H;
+        ctx.globalAlpha = 0.1 + 0.14 * (0.5 + 0.5 * Math.sin(time * 1.3 + e.phase));
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, Math.max(1.1, e.r * 0.65), 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else {
+      // Ira de Gaia: partículas sutis harmonizadas com efeitos climáticos existentes
+      holoBgState.entities.forEach((e) => {
+        e.x = (e.x + e.vx * 0.02 + W) % W;
+        e.y = (e.y + e.vy * 0.016 + H) % H;
+        ctx.globalAlpha = 0.09 + 0.1 * (0.5 + 0.5 * Math.sin(time * 1.2 + e.phase));
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, Math.max(1.1, e.r * 0.65), 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    ctx.globalAlpha = 1;
+    holoBgState.rafId = requestAnimationFrame(drawHoloBgFrame);
+  }
+
+  function syncHoloBgUniverse(uid) {
+    bindBoardBgParallax();
+    const canvas = els.holoBgCanvas || document.getElementById("holo-bg-canvas");
+    if (!canvas) return;
+    if (!holoBgState.canvas) {
+      holoBgState.canvas = canvas;
+      holoBgState.ctx = canvas.getContext("2d");
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          if (holoBgState.rafId) {
+            cancelAnimationFrame(holoBgState.rafId);
+            holoBgState.rafId = null;
+          }
+        } else if (holoBgState.running && !holoBgState.rafId) {
+          holoBgState.rafId = requestAnimationFrame(drawHoloBgFrame);
         }
-      })
-    );
+      });
+    }
+    const nextUid = uid || "o-alerta";
+    if (holoBgState.universeId !== nextUid || !holoBgState.entities.length) {
+      holoBgState.universeId = nextUid;
+      buildHoloEntities(nextUid);
+    }
+    if (!holoBgState.running) {
+      holoBgState.running = true;
+    }
+    if (!document.hidden && !holoBgState.rafId) {
+      holoBgState.rafId = requestAnimationFrame(drawHoloBgFrame);
+    }
   }
 
   function renderEventEffectCard() {
@@ -5020,7 +5696,10 @@
               </button>
               ${
                 showZombieBtn
-                  ? `<button type="button" class="micro-btn hero-side-zombie-btn" id="btnHeroZombie" title="Alternar Zumbi">🧟 ${displayedPlayer.isZombie ? "Zumbi" : "Humano"}</button>`
+                  ? `<button type="button" class="hero-side-zombie-btn ${displayedPlayer.isZombie ? "is-zombie" : "is-human"}" id="btnHeroZombie" title="Clique para alternar entre Humano e Zumbi">
+                      <span class="zombie-status-dot" aria-hidden="true"></span>
+                      <span class="zombie-status-label">${displayedPlayer.isZombie ? "Zumbi" : "Humano"}</span>
+                    </button>`
                   : ""
               }
             </div>
@@ -7895,8 +8574,8 @@
           }
         }
 
-        const svgX = (left / 1440) * 1456 - 8;
-        const svgY = (top / 810) * 826 - 6;
+        const svgX = left;
+        const svgY = top;
         const nearest = findNearestHexTile(svgX, svgY);
         app.draggingPawn.targetTileId = nearest ? nearest.id : null;
 
