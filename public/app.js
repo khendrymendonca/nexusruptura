@@ -4757,6 +4757,11 @@
   }
 
   function updateMusic() {
+    if (window.NexusGalaxy && typeof window.NexusGalaxy.isOpen === "function" && window.NexusGalaxy.isOpen()) {
+      stopMusicFade();
+      if (sound.musicEl && !sound.musicEl.paused) sound.musicEl.pause();
+      return;
+    }
     let url = null;
     const inGame = app.view === "game" && Boolean(app.table);
     sound.isLobbyTrack = !inGame;
@@ -4866,7 +4871,22 @@
         localStorage.setItem("nexus_muted", sound.muted ? "1" : "0");
         refreshUi();
         updateMusic();
+        if (window.NexusGalaxy && typeof window.NexusGalaxy.syncAudio === "function") {
+          window.NexusGalaxy.syncAudio();
+        }
       });
+
+    window.NexusAudio = {
+      pauseMusic: () => {
+        stopMusicFade();
+        if (sound.musicEl && !sound.musicEl.paused) sound.musicEl.pause();
+      },
+      resumeMusic: () => {
+        updateMusic();
+      },
+      isMuted: () => Boolean(sound.muted),
+      getMusicVol: () => computeEffectiveMusicVolume(),
+    };
 
     loadMedia().then(updateMusic);
     setInterval(updateMusic, 1500);

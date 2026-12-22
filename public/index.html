@@ -227,6 +227,70 @@
       <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       <span>Instalar App</span>
     </button>
+    <button
+      id="btnGalaxyIncursionPortal"
+      type="button"
+      class="bh-wrapper bh-theme-gargantua galaxy-blackhole-fab"
+      style="width:74px;height:74px"
+      title="Nexus: Galaxy Incursion (Nexus 2)"
+      aria-label="Abrir Nexus: Galaxy Incursion"
+    >
+      <svg class="bh-svg-defs" aria-hidden="true">
+        <defs>
+          <filter id="bh-warp-galaxy" x="-25%" y="-25%" width="150%" height="150%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.035 0.06"
+              numOctaves="2"
+              seed="3"
+              result="noise"
+            >
+              <animate
+                attributeName="baseFrequency"
+                values="0.035 0.06; 0.055 0.085; 0.035 0.06"
+                dur="6s"
+                repeatCount="indefinite"
+              />
+            </feTurbulence>
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="5"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </defs>
+      </svg>
+      <div class="bh-gravity-field" aria-hidden="true"></div>
+      <div class="bh-lensing-halo" style="filter:url(#bh-warp-galaxy) blur(1.5px)" aria-hidden="true"></div>
+      <div class="bh-disk-container bh-disk-back" style="filter:url(#bh-warp-galaxy)" aria-hidden="true">
+        <div class="bh-disk-squashed"><div class="bh-disk-spinner"></div></div>
+      </div>
+      <div class="bh-event-horizon" aria-hidden="true"></div>
+      <div class="bh-disk-container bh-disk-front" style="filter:url(#bh-warp-galaxy)" aria-hidden="true">
+        <div class="bh-disk-squashed"><div class="bh-disk-spinner"></div></div>
+      </div>
+      <span class="bh-label">Nexus II · Galaxy</span>
+    </button>
+  </section>
+
+  <!-- ====================================================================
+       NEXUS II: GALAXY INCURSION (MÓDULO ISOLADO NO MESMO SERVIDOR)
+       ==================================================================== -->
+  <section id="galaxyView" class="galaxy-view hidden" aria-hidden="true">
+    <canvas id="galaxySpaceCanvas" class="galaxy-space-canvas" aria-hidden="true"></canvas>
+    <div class="galaxy-hub-card">
+      <button id="btnExitGalaxyView" type="button" class="btn-ghost btn-sm galaxy-back-btn">← Voltar ao Nexus: Ruptura</button>
+      <p class="galaxy-hub-desc">
+        O que será que nos aguarda além das rupturas? Descubra em...
+      </p>
+      <img src="galaxy/logo.png" alt="Nexus: Galaxy Incursion" class="galaxy-hub-logo" />
+      <div class="galaxy-status-pill">
+        <span class="galaxy-dot"></span>
+        <span>Em Breve...</span>
+      </div>
+    </div>
   </section>
 
   <!-- ====================================================================
@@ -1518,6 +1582,7 @@
   <script src="board-data.js?v=20261214i"></script>
   <script src="fx-engine.js?v=20261215k"></script>
   <script src="hex-bg.js?v=20261218a" defer></script>
+  <script src="galaxy/galaxy.js?v=20261221a" defer></script>
   <script src="app.js?v=20261215ah"></script>
 </body>
 </html>

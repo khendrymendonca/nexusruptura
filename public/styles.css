@@ -11816,3 +11816,317 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
     width: calc(100vw - 16px);
   }
 }
+
+/* ==========================================================================
+   BURACO NEGRO GARGANTUA (CANTO ESQUERDO) -> NEXUS II: GALAXY INCURSION
+   ========================================================================== */
+.galaxy-blackhole-fab {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: calc(clamp(22px, 5vh, 52px) + 10px);
+  z-index: 520;
+}
+
+.bh-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+
+  --bh-core-ring: #fff4d6;
+  --bh-primary: #ff9d2e;
+  --bh-secondary: #ff4d00;
+  --bh-accent: #9b4dff;
+  --bh-glow: rgba(255, 145, 40, 0.55);
+}
+
+.bh-theme-cyan {
+  --bh-core-ring: #e0fbff;
+  --bh-primary: #38bdf8;
+  --bh-secondary: #0284c7;
+  --bh-accent: #818cf8;
+  --bh-glow: rgba(56, 189, 248, 0.6);
+}
+
+.bh-theme-void {
+  --bh-core-ring: #f3e8ff;
+  --bh-primary: #c084fc;
+  --bh-secondary: #7e22ce;
+  --bh-accent: #38bdf8;
+  --bh-glow: rgba(192, 132, 252, 0.6);
+}
+
+.bh-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.bh-gravity-field {
+  position: absolute;
+  width: 115%;
+  height: 115%;
+  border-radius: 50%;
+  z-index: 1;
+  backdrop-filter: blur(1.8px) contrast(1.25) brightness(0.85);
+  -webkit-backdrop-filter: blur(1.8px) contrast(1.25) brightness(0.85);
+  background: radial-gradient(
+    circle,
+    rgba(0, 0, 0, 0.55) 28%,
+    var(--bh-glow) 44%,
+    transparent 70%
+  );
+  mask-image: radial-gradient(circle, black 45%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle, black 45%, transparent 72%);
+  animation: bh-pulse 4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.bh-lensing-halo {
+  position: absolute;
+  width: 58%;
+  height: 58%;
+  border-radius: 50%;
+  z-index: 2;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    var(--bh-primary) 55deg,
+    var(--bh-core-ring) 95deg,
+    var(--bh-accent) 160deg,
+    transparent 210deg,
+    var(--bh-secondary) 275deg,
+    var(--bh-primary) 325deg,
+    transparent 360deg
+  );
+  mask-image: radial-gradient(circle, transparent 48%, black 58%, transparent 74%);
+  -webkit-mask-image: radial-gradient(circle, transparent 48%, black 58%, transparent 74%);
+  animation: bh-spin 5.5s linear infinite reverse;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.bh-disk-container {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(-18deg);
+  pointer-events: none;
+}
+
+.bh-disk-back {
+  z-index: 3;
+}
+
+.bh-disk-front {
+  z-index: 5;
+  clip-path: inset(50% 0 0 0);
+}
+
+.bh-disk-squashed {
+  width: 100%;
+  height: 100%;
+  transform: scaleY(0.28);
+}
+
+.bh-disk-spinner {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    var(--bh-secondary) 0deg,
+    var(--bh-primary) 50deg,
+    var(--bh-core-ring) 90deg,
+    var(--bh-primary) 135deg,
+    var(--bh-accent) 195deg,
+    transparent 245deg,
+    var(--bh-secondary) 300deg,
+    var(--bh-secondary) 360deg
+  );
+  mask-image: radial-gradient(
+    circle,
+    transparent 24%,
+    black 35%,
+    black 68%,
+    transparent 100%
+  );
+  -webkit-mask-image: radial-gradient(
+    circle,
+    transparent 24%,
+    black 35%,
+    black 68%,
+    transparent 100%
+  );
+  animation: bh-spin 2.8s linear infinite;
+}
+
+.bh-event-horizon {
+  position: relative;
+  width: 36%;
+  height: 36%;
+  border-radius: 50%;
+  z-index: 4;
+  background: radial-gradient(circle at 50% 50%, #000000 72%, #09060d 100%);
+  box-shadow:
+    0 0 2px 1px var(--bh-core-ring),
+    0 0 8px 2px var(--bh-primary),
+    0 0 18px 4px var(--bh-glow),
+    inset 0 0 6px #000000;
+  pointer-events: none;
+}
+
+.bh-wrapper:hover {
+  transform: scale(1.1);
+}
+
+.bh-wrapper:hover .bh-disk-spinner {
+  animation-duration: 1.2s;
+}
+
+.bh-wrapper:hover .bh-lensing-halo {
+  animation-duration: 2.4s;
+  opacity: 1;
+}
+
+.bh-wrapper:active {
+  transform: scale(0.95);
+}
+
+.bh-wrapper .bh-label {
+  position: absolute;
+  left: 80px;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(8, 13, 25, 0.9);
+  border: 1px solid rgba(255, 157, 46, 0.45);
+  color: #fff4d6;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  opacity: 0;
+  transform: translateX(-6px);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.bh-wrapper:hover .bh-label,
+.bh-wrapper:focus-visible .bh-label {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+@keyframes bh-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes bh-pulse {
+  0%, 100% {
+    transform: scale(0.96);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+/* Tela Isolada Nexus II: Galaxy Incursion */
+.galaxy-view {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: #060713;
+  overflow-y: auto;
+}
+
+.galaxy-space-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.galaxy-hub-card {
+  position: relative;
+  z-index: 2;
+  width: min(560px, 94vw);
+  padding: 28px 26px;
+  border-radius: 16px;
+  background: rgba(11, 13, 31, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(168, 85, 247, 0.42);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 38px rgba(168, 85, 247, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.galaxy-back-btn {
+  align-self: flex-start;
+}
+
+.galaxy-hub-logo {
+  width: min(380px, 84%);
+  height: auto;
+  filter: drop-shadow(0 6px 22px rgba(168, 85, 247, 0.45));
+}
+
+.galaxy-kicker {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #fb923c;
+  text-transform: uppercase;
+}
+
+.galaxy-hub-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.galaxy-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  color: #e9d5ff;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.galaxy-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fb923c;
+  box-shadow: 0 0 8px #fb923c;
+}

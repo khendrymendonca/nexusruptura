@@ -81,3 +81,6 @@ Este documento registra as regras imutáveis, decisões de design, arquitetura e
 - **Fundo Hexagonal RGB & Sala de Treinamento (18/12/2026):**
   - `public/hex-bg.js` opera em modo **RGB contínuo** (`hslToRgb`) com transição suave para a cor do setor em hover.
   - Adicionado botão **Sala de Treinamento** no **Setor 04** (`#btnStartTrainingEntry`) com escolha de personagem (`#trainingCharModal`), fase solo local de **30 casas** (`0–30`) e HUD tutorial dinâmico em 6 etapas (`#trainingGuideHud`) cobrindo controles online, Pontos de Ruptura (`?`), Eventos Nexus, habilidades e os 6 Universos.
+- **Portal Nexus II: Galaxy Incursion (21/12/2026):**
+  - Adicionado um **Buraco Negro** discreto no canto inferior esquerdo da tela inicial (`#btnGalaxyIncursionPortal`) que abre a seção isolada `#galaxyView` (`public/galaxy/galaxy.js` + `public/galaxy/logo.png`).
+  - Roda no mesmo servidor e mesmo link sem interferir nos testes/salas do **Nexus: Ruptura**. Os arquivos-fonte de design/planilhas do Galaxy Incursion ficam em `D:\Meu Drive\Criação de Jogos\Nexus Galaxy Incursion`.

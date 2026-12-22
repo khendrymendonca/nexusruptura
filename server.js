@@ -3428,9 +3428,10 @@ const MIME_TYPES = {
   ".ogg": "audio/ogg",
   ".wav": "audio/wav",
   ".m4a": "audio/mp4",
+  ".mp4": "video/mp4",
 };
 
-const AUDIO_EXTS = new Set([".mp3", ".ogg", ".wav", ".m4a"]);
+const AUDIO_EXTS = new Set([".mp3", ".ogg", ".wav", ".m4a", ".mp4"]);
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 const CHARS_DIR = path.join(PUBLIC_DIR, "personagens");
 const EXTERNAL_CHARS_DIR = path.join(__dirname, "..", "Personagens");
