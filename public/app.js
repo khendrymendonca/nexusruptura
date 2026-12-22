@@ -1093,24 +1093,60 @@
   function requestNativeFullscreen({ lockLandscape = true } = {}) {
     const docEl = document.documentElement;
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    const applyOrientation = () => {
+      if (!screen.orientation) return;
+      if (lockLandscape && !app.horizonMode && isMobileViewport() && typeof screen.orientation.lock === "function") {
+        try {
+          screen.orientation.lock("landscape").catch(() => {});
+        } catch {}
+      } else if (app.horizonMode && typeof screen.orientation.unlock === "function") {
+        try {
+          screen.orientation.unlock();
+        } catch {}
+      }
+    };
     if (!fsEl) {
       const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
       if (req) {
         try {
           const p = req.call(docEl);
-          if (p && typeof p.catch === "function") p.catch(() => {});
+          if (p && typeof p.then === "function") {
+            p.then(applyOrientation).catch(applyOrientation);
+            return;
+          }
         } catch {}
       }
     }
-    if (lockLandscape && !app.horizonMode && isMobileViewport() && screen.orientation && typeof screen.orientation.lock === "function") {
-      try {
-        screen.orientation.lock("landscape").catch(() => {});
-      } catch {}
-    } else if (app.horizonMode && screen.orientation && typeof screen.orientation.unlock === "function") {
-      try {
-        screen.orientation.unlock();
-      } catch {}
+    applyOrientation();
+  }
+
+  function toggleHorizonOrientation() {
+    const isLandscape = window.innerWidth > window.innerHeight;
+    const target = isLandscape ? "portrait" : "landscape";
+    const doLock = () => {
+      if (screen.orientation && typeof screen.orientation.lock === "function") {
+        screen.orientation.lock(target).catch(() => {
+          try {
+            if (typeof screen.orientation.unlock === "function") screen.orientation.unlock();
+          } catch {}
+        });
+      }
+    };
+    const docEl = document.documentElement;
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (!fsEl) {
+      const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+      if (req) {
+        try {
+          const p = req.call(docEl);
+          if (p && typeof p.then === "function") {
+            p.then(doLock).catch(doLock);
+            return;
+          }
+        } catch {}
+      }
     }
+    doLock();
   }
 
   let currentEntryStep = 1;
@@ -3152,8 +3188,12 @@
       els.roundCounterText.textContent = `Rodada ${t.round || 1}`;
     }
 
-    if (t.currentThemeId && THEMES[t.currentThemeId]) {
-      const th = THEMES[t.currentThemeId];
+    const effectiveThemeId =
+      !app.trainingMode && t.currentThemeId === "multiverso-original" && t.activeUniverseId === "o-alerta"
+        ? "o-alerta"
+        : t.currentThemeId;
+    if (effectiveThemeId && THEMES[effectiveThemeId]) {
+      const th = THEMES[effectiveThemeId];
       app.customStyle.bgImage = th.bgImage;
       app.customStyle.bgOverlayOpacity = th.bgOverlayOpacity;
       app.customStyle.useSpecialTextures = th.useSpecialTextures;
@@ -3439,19 +3479,28 @@
     if (!els.boardSvg || !app.room || !app.table) return;
     const cs = app.customStyle;
     const uid = app.table.activeUniverseId || "o-alerta";
-    const activeThemeObj = THEMES[app.table.currentThemeId] || THEMES["multiverso-original"];
+    const resolvedThemeId =
+      !app.trainingMode && app.table.currentThemeId === "multiverso-original" && uid === "o-alerta"
+        ? "o-alerta"
+        : app.table.currentThemeId;
+    const activeThemeObj = THEMES[resolvedThemeId] || THEMES["multiverso-original"];
     const isBakedHexes = Boolean(activeThemeObj && activeThemeObj.bakedHexes && !app.trainingMode);
     if (els.mesa3d) {
       els.mesa3d.setAttribute("data-universe-theme", uid);
       Object.values(UNIVERSE_CLASS_MAP).forEach((cls) => els.mesa3d.classList.remove(cls));
       els.mesa3d.classList.add(UNIVERSE_CLASS_MAP[uid] || "universe-alerta");
       els.mesa3d.classList.toggle("baked-hexes", isBakedHexes);
+      els.mesa3d.classList.toggle("training-holo-mode", Boolean(app.trainingMode));
     }
     if (lastBoardUniverseId !== null && lastBoardUniverseId !== uid) {
       triggerRuptureSweep();
     }
     lastBoardUniverseId = uid;
-    els.boardBgLayer.style.backgroundImage = cs.bgImage ? `url("${cs.bgImage}")` : "none";
+    els.boardBgLayer.style.backgroundImage = app.trainingMode
+      ? "none"
+      : cs.bgImage
+        ? `url("${cs.bgImage}")`
+        : "none";
     els.boardTintOverlay.style.opacity = "0";
     if (els.mesa3d) {
       els.mesa3d.style.setProperty("--bg-parallax-x", "0px");
@@ -3529,6 +3578,24 @@
         })
       : TILES;
 
+    // Linha holográfica ligando as 30 casas no modo treino
+    if (app.trainingMode) {
+      const trailPoly = document.createElementNS(svgNS, "polyline");
+      trailPoly.setAttribute("class", "training-holo-trail");
+      trailPoly.setAttribute(
+        "points",
+        trainingTiles.map((tl) => `${tl.cx.toFixed(1)},${tl.cy.toFixed(1)}`).join(" ")
+      );
+      trailPoly.setAttribute("fill", "none");
+      trailPoly.setAttribute("stroke", "rgba(34, 211, 238, 0.32)");
+      trailPoly.setAttribute("stroke-width", "4");
+      trailPoly.setAttribute("stroke-dasharray", "8 6");
+      trailPoly.setAttribute("stroke-linecap", "round");
+      trailPoly.setAttribute("stroke-linejoin", "round");
+      trailPoly.setAttribute("pointer-events", "none");
+      tilesLayer.appendChild(trailPoly);
+    }
+
     trainingTiles.forEach((tile) => {
       const isDestroyed = tile.id >= 1 && tile.id <= destroyedMaxTile;
       const isRuptureOff = (ruptureOff && tile.type === "rupture") || (tile.id === 30 && Boolean(app.table.convergence30Used));
@@ -3558,7 +3625,25 @@
       poly.setAttribute("points", outerPts);
       poly.setAttribute("pointer-events", "all");
 
-      if (isBakedHexes) {
+      if (app.trainingMode) {
+        if (tile.id === 0) {
+          poly.setAttribute("fill", "rgba(14, 116, 144, 0.78)");
+          poly.setAttribute("stroke", "#38bdf8");
+          poly.setAttribute("stroke-width", "3.2");
+        } else if (tile.id === 30) {
+          poly.setAttribute("fill", "rgba(6, 78, 59, 0.82)");
+          poly.setAttribute("stroke", "#34d399");
+          poly.setAttribute("stroke-width", "3.6");
+        } else if (tile.type === "rupture") {
+          poly.setAttribute("fill", "rgba(88, 28, 135, 0.72)");
+          poly.setAttribute("stroke", "#e879f9");
+          poly.setAttribute("stroke-width", "3");
+        } else {
+          poly.setAttribute("fill", "rgba(6, 26, 48, 0.68)");
+          poly.setAttribute("stroke", "#22d3ee");
+          poly.setAttribute("stroke-width", "2.4");
+        }
+      } else if (isBakedHexes) {
         if (isGaiaLava) {
           poly.setAttribute("fill", "rgba(234, 88, 12, 0.32)");
           poly.setAttribute("stroke", "#fb923c");
@@ -3628,6 +3713,11 @@
             text.setAttribute("font-size", "16");
             text.setAttribute("fill", "#ffffff");
             text.textContent = "INÍCIO";
+          } else if (tile.id === 30 && app.trainingMode) {
+            text.setAttribute("class", "hex-label hex-label-fim");
+            text.setAttribute("font-size", "17");
+            text.setAttribute("fill", "#a7f3d0");
+            text.textContent = "META";
           } else if (tile.id === 80) {
             text.setAttribute("class", "hex-label hex-label-fim");
             text.setAttribute("font-size", "18");
@@ -3635,11 +3725,11 @@
             text.textContent = "FIM";
           } else if (tile.type === "rupture") {
             text.setAttribute("font-size", "42");
-            text.setAttribute("fill", isRuptureOff ? "rgba(148, 163, 184, 0.35)" : style.text);
+            text.setAttribute("fill", app.trainingMode ? "#f5d0fe" : isRuptureOff ? "rgba(148, 163, 184, 0.35)" : style.text);
             text.textContent = "?";
           } else {
             text.setAttribute("font-size", "31");
-            text.setAttribute("fill", style.text);
+            text.setAttribute("fill", app.trainingMode ? "#e0f2fe" : style.text);
             text.textContent = tile.label;
           }
           g.appendChild(text);
@@ -9403,9 +9493,35 @@
   }
 
   /* ==========================================================================
-     SALA DE TREINAMENTO INTERATIVA (SETOR 04 · 30 CASAS)
+     SALA DE TREINAMENTO INTERATIVA HOLOGRÁFICA (SETOR 04 · 30 CASAS · 8 ETAPAS)
      ========================================================================== */
   const TRAINING_RUPTURE_TILES = new Set([4, 10, 16, 22, 27]);
+  const TRAINING_STEP_ORDER = [
+    "roll_1d",
+    "switch_2d",
+    "pass_turn",
+    "rupture_move",
+    "rupture_event",
+    "abilities_check",
+    "universes_modulators",
+    "finish_run",
+    "completed",
+  ];
+
+  function clearTrainingSpotlight() {
+    document.querySelectorAll(".training-spotlight").forEach((el) => {
+      el.classList.remove("training-spotlight");
+    });
+  }
+
+  function setTrainingSpotlight(selectors = []) {
+    clearTrainingSpotlight();
+    if (!app.trainingMode) return;
+    selectors.forEach((sel) => {
+      const el = document.querySelector(sel);
+      if (el) el.classList.add("training-spotlight");
+    });
+  }
 
   function openTrainingCharModal() {
     const modal = document.getElementById("trainingCharModal");
@@ -9440,7 +9556,7 @@
     closeRoomEventStream();
 
     app.trainingMode = true;
-    app.trainingStep = "welcome_roll";
+    app.trainingStep = "roll_1d";
     app.trainingHudCollapsed = false;
     app.trainingUniverseShown = false;
     app.spectator = false;
@@ -9478,7 +9594,7 @@
 
     app.room = {
       code: "TREINO",
-      roomName: "Sala de Treinamento",
+      roomName: "Simulador Holográfico",
       status: "started",
       hostId: "p_train",
       players: [playerObj],
@@ -9488,7 +9604,7 @@
       round: 1,
       activePlayerIndex: 0,
       activeUniverseId: "o-alerta",
-      currentThemeId: "multiverso-original",
+      currentThemeId: "blueprint-escathon",
       diceCount: 1,
       diceValues: [1, 1],
       diceRotation: { d1: 1, d2: 1 },
@@ -9503,11 +9619,11 @@
       eventRollChallenge: null,
       finalIncursionPrompt: null,
       tokens: [],
-      history: [{ text: `Treinamento iniciado com ${ch.name} (Meta: Casa 30).` }],
+      history: [{ text: `Simulador Holográfico iniciado com ${ch.name} (Meta: Casa 30).` }],
     };
 
     switchView("game");
-    setFullscreenBoardMode(true, true);
+    setFullscreenBoardMode(false, true);
     applyServerPayload({
       revision: 1,
       youId: "p_train",
@@ -9520,6 +9636,7 @@
   }
 
   function exitTrainingMode() {
+    clearTrainingSpotlight();
     app.trainingMode = false;
     app.roomCode = "";
     app.token = "";
@@ -9551,26 +9668,36 @@
     renderTrainingGuideHud();
   }
 
-  function triggerTrainingUniverseTour() {
+  function advanceTrainingStep(nextStep) {
+    if (!app.trainingMode) return;
+    app.trainingStep = nextStep;
+    renderTrainingGuideHud();
+  }
+
+  function triggerTrainingUniverseTour(targetUid = "a-praga") {
     const t = app.table;
     if (!t) return;
+    const nextUni = UNIVERSES.find((u) => u.id === targetUid) || UNIVERSES[1] || UNIVERSES[0];
+    const prevUid = t.activeUniverseId || "o-alerta";
     const seq = (t.lastUniverseTransition?.seq || 0) + 1;
-    const nextUni = UNIVERSES.find((u) => u.id === "a-praga") || UNIVERSES[1] || UNIVERSES[0];
     t.activeUniverseId = nextUni.id;
-    t.currentThemeId = nextUni.themeId || "a-praga";
+    t.currentThemeId = "blueprint-escathon";
     t.lastUniverseTransition = {
       seq,
-      fromUniverseId: "o-alerta",
+      fromUniverseId: prevUid,
       toUniverseId: nextUni.id,
-      reason: "Ruptura de Treinamento",
+      reason: "Simulação de Troca de Universo",
       requiresConfirmation: true,
       confirmedPlayerIds: [],
       allConfirmed: false,
       requiresDimensionalQuake: false,
     };
     app.trainingUniverseShown = true;
-    app.trainingStep = "universes_tour";
-    t.history.unshift({ text: `Universo alterado para ${nextUni.name}!` });
+    t.history.unshift({ text: `Universo simulado alterado para ${nextUni.name}!` });
+    if (app.trainingStep === "universes_modulators") {
+      t.hasRolledThisTurn = false;
+      app.trainingStep = "finish_run";
+    }
     pushTrainingState();
   }
 
@@ -9582,17 +9709,39 @@
 
     if (type === "table.setDiceCount") {
       t.diceCount = (payload.count ?? payload.diceCount) === 2 ? 2 : 1;
+      if (app.trainingStep === "switch_2d" && t.diceCount === 2) {
+        app.trainingStep = "pass_turn";
+      }
       pushTrainingState();
       return;
     }
 
     if (type === "table.rollMoveDice" || type === "table.rollMove") {
-      const d1 = Math.floor(Math.random() * 6) + 1;
-      const d2 = t.diceCount === 2 ? Math.floor(Math.random() * 6) + 1 : d1;
-      const steps = t.diceCount === 2 ? Math.max(d1, d2) : d1;
+      let d1 = Math.floor(Math.random() * 6) + 1;
+      let d2 = t.diceCount === 2 ? Math.floor(Math.random() * 6) + 1 : d1;
+      let steps = t.diceCount === 2 ? Math.max(d1, d2) : d1;
+
+      // Na etapa de Ruptura, calibra a rolagem para cair exatamente no próximo Ponto de Ruptura (?)
+      if (app.trainingStep === "rupture_move") {
+        const nextRup = [4, 10, 16, 22, 27].find((id) => id > p.position);
+        if (nextRup !== undefined) {
+          const diff = nextRup - p.position;
+          if (diff >= 1 && diff <= 6) {
+            d1 = diff;
+            d2 = t.diceCount === 2 ? Math.max(1, diff - 1) : diff;
+            steps = diff;
+          } else {
+            p.position = Math.max(0, nextRup - 3);
+            d1 = 3;
+            d2 = 2;
+            steps = 3;
+          }
+        }
+      }
+
       t.diceValues = [d1, d2];
       t.diceRotation = { d1, d2 };
-      t.hasRolledThisTurn = true;
+      t.hasRolledThisTurn = app.trainingStep !== "finish_run";
       t.lastDiceRollerId = p.id;
       t.lastDiceRollerName = p.name;
       t.lastRollSeq = (t.lastRollSeq || 0) + 1;
@@ -9600,7 +9749,9 @@
 
       const prevPos = p.position;
       p.position = Math.min(30, prevPos + steps);
-      t.history.unshift({ text: `${p.name} rolou ${t.diceCount === 2 ? `${d1} | ${d2}` : d1} e avançou para a casa ${p.position}.` });
+      t.history.unshift({
+        text: `${p.name} rolou ${t.diceCount === 2 ? `${d1} | ${d2}` : d1} e avançou para a casa ${p.position}.`,
+      });
 
       if (p.position >= 30) {
         p.position = 30;
@@ -9610,15 +9761,12 @@
         return;
       }
 
-      if (TRAINING_RUPTURE_TILES.has(p.position)) {
+      if (app.trainingStep === "roll_1d") {
+        app.trainingStep = "switch_2d";
+      } else if (TRAINING_RUPTURE_TILES.has(p.position) || app.trainingStep === "rupture_move") {
         const rSeq = (t.activeRuptureAlert?.seq || 0) + 1;
         t.activeRuptureAlert = { seq: rSeq, tileId: p.position, playerId: p.id };
-        app.trainingStep = "rupture_explain";
-      } else if (!app.trainingUniverseShown && p.position >= 15) {
-        triggerTrainingUniverseTour();
-        return;
-      } else if (app.trainingStep === "welcome_roll") {
-        app.trainingStep = "moved_explain";
+        app.trainingStep = "rupture_event";
       }
       pushTrainingState();
       return;
@@ -9631,6 +9779,7 @@
           : (p.position || 0) + (Number(payload.delta) || 0);
       p.position = Math.max(0, Math.min(30, nextPos));
       if (p.position >= 30) {
+        t.activeRuptureAlert = null;
         app.trainingStep = "completed";
       }
       pushTrainingState();
@@ -9640,6 +9789,9 @@
     if (type === "table.nextTurn" || type === "table.endTurn") {
       t.round += 1;
       t.hasRolledThisTurn = false;
+      if (app.trainingStep === "pass_turn") {
+        app.trainingStep = "rupture_move";
+      }
       pushTrainingState();
       return;
     }
@@ -9676,7 +9828,35 @@
         effect: ev.effect,
       };
       t.history.unshift({ text: `Evento Nexus #${sum}: ${ev.title}` });
-      app.trainingStep = "events_abilities";
+      if (app.trainingStep === "rupture_event" || app.trainingStep === "rupture_move") {
+        app.trainingStep = "abilities_check";
+      }
+      pushTrainingState();
+      return;
+    }
+
+    if (type === "table.setUniverse") {
+      const uid = payload.universeId || "a-praga";
+      triggerTrainingUniverseTour(uid);
+      return;
+    }
+
+    if (type === "table.toggleAbilityUsed" || type === "table.useAbility") {
+      if (payload.kind === "awakening") {
+        p.awakeningUsed = !p.awakeningUsed;
+      } else {
+        p.abilityUsed = !p.abilityUsed;
+      }
+      t.history.unshift({ text: `${p.name} testou ${payload.kind === "awakening" ? "o Despertar Nexus" : "sua Habilidade"} no simulador.` });
+      if (app.trainingStep === "abilities_check") {
+        app.trainingStep = "universes_modulators";
+      }
+      pushTrainingState();
+      return;
+    }
+
+    if (type === "table.toggleZombie") {
+      p.isZombie = !p.isZombie;
       pushTrainingState();
       return;
     }
@@ -9701,6 +9881,7 @@
     if (!hud) return;
     if (!app.trainingMode || !app.room || !app.table) {
       hud.classList.add("hidden");
+      clearTrainingSpotlight();
       return;
     }
     hud.classList.remove("hidden");
@@ -9708,7 +9889,9 @@
     const p = app.room.players[0];
     const ch = CHARACTERS.find((c) => c.id === p?.charId) || CHARACTERS[0];
     const stepEl = document.getElementById("tghStepCounter");
+    const progressEl = document.getElementById("tghProgressFill");
     const titleEl = document.getElementById("tghTitle");
+    const objEl = document.getElementById("tghObjective");
     const textEl = document.getElementById("tghText");
     const extraEl = document.getElementById("tghExtra");
     const actionsEl = document.getElementById("tghActions");
@@ -9716,65 +9899,116 @@
     if (bodyEl) bodyEl.classList.toggle("hidden", Boolean(app.trainingHudCollapsed));
 
     const stepsMeta = {
-      welcome_roll: {
-        num: "Etapa 1/6",
-        title: "1. Controles da Versão Online",
-        text: `Você está na Casa 0 com ${ch.name}. Embaixo ficam seu avatar, o botão 1D/2D (quantidade de dados), ROLAR DADOS e os atalhos Regras e Mapa. Clique em ROLAR DADOS para começar!`,
+      roll_1d: {
+        idx: 1,
+        num: "Etapa 1/8",
+        title: "1. Rolar o Dado de Movimento",
+        objective: "Clique diretamente no dado 3D destacado na barra esquerda",
+        text: `Bem-vindo ao Simulador Holográfico com ${ch.name}! Aqui você testa todos os botões em uma trilha curta de 30 casas (na partida real são 80 casas). Clique no dado 3D à esquerda para fazer seu primeiro movimento.`,
         extra: "",
+        spotlight: ["#tableDiceClickArea"],
         actions: [],
       },
-      moved_explain: {
-        num: "Etapa 2/6",
-        title: "2. Movimentação & Modo Celular/TV",
-        text: `Ótimo! Você avançou para a Casa ${p.position}. No jogo online, após rolar os dados você clica em PASSAR VEZ (ou já pode testar um Ponto de Ruptura). No celular, você também pode usar o Modo Horizon como controle na TV.`,
+      switch_2d: {
+        idx: 2,
+        num: "Etapa 2/8",
+        title: "2. Alternar 1D / 2D",
+        objective: "Clique no botão \"2D\" destacado acima do dado",
+        text: `Você avançou para a Casa ${p.position}! Por padrão você rola 1 dado (1D), mas algumas habilidades e eventos liberam 2 dados (2D). Clique em 2D para ver o segundo dado aparecer.`,
         extra: "",
-        actions: [
-          { id: "btnTrainJumpRupture", label: "Ir para Ponto de Ruptura (?)", cls: "btn-primary btn-xs" },
-          { id: "btnTrainNextTurn", label: "Passar Vez e Rolar de Novo", cls: "btn-secondary btn-xs" },
-        ],
+        spotlight: ["#btnSetDice2"],
+        actions: [],
       },
-      rupture_explain: {
-        num: "Etapa 3/6",
-        title: "3. O que é um Ponto de Ruptura (?)?",
-        text: `Você parou em uma casa (?)! Pontos de Ruptura disparam Eventos Nexus aleatórios (2 dados). Importante: eles só ativam quando você para neles normalmente, nunca por recuo ou avanço de efeitos. Clique em Evento (?) na barra inferior para rolar!`,
+      pass_turn: {
+        idx: 3,
+        num: "Etapa 3/8",
+        title: "3. Passar a Vez",
+        objective: "Clique em \"Passar Vez\" ao lado dos dados",
+        text: `Na partida online, o turno segue 3 passos: rolar os dados, resolver o efeito da casa e clicar em Passar Vez para liberar o próximo jogador e avançar a rodada.`,
         extra: "",
-        actions: [
-          { id: "btnTrainOpenEvent", label: "Abrir Evento (?)", cls: "btn-primary btn-xs" },
-        ],
+        spotlight: ["#btnNextTurnSidebar"],
+        actions: [],
       },
-      events_abilities: {
-        num: "Etapa 4/6",
-        title: "4. Eventos & Habilidades da Carta",
-        text: `Cada resultado de 2 a 12 na tabela gera um efeito na partida (2 e 12 causam Troca de Universo!). Veja também as habilidades da sua carta (${ch.name}):`,
+      rupture_move: {
+        idx: 4,
+        num: "Etapa 4/8",
+        title: "4. Pontos de Ruptura (?)",
+        objective: "Clique nos dados 3D para parar em uma casa roxa (?)",
+        text: `As casas roxas (?) são Pontos de Ruptura! Regra de ouro: eles só ativam quando você para neles com sua rolagem normal — nunca por recuo ou avanço de efeitos. Role o dado agora para cair em um!`,
+        extra: "",
+        spotlight: ["#tableDiceClickArea"],
+        actions: [],
+      },
+      rupture_event: {
+        idx: 5,
+        num: "Etapa 5/8",
+        title: "5. Rolar Evento Nexus (?)",
+        objective: "Clique em \"Evento (?)\" abaixo dos dados e role os 2 dados",
+        text: `Você parou na Casa ${p.position} (?)! Clique no botão Evento (?) destacado à esquerda para rolar 2 dados (soma de 2 a 12) na tabela do universo atual. Atenção: resultados 2 e 12 disparam Troca de Universo!`,
+        extra: "",
+        spotlight: ["#btnRollEventTop"],
+        actions: [{ id: "btnTrainOpenEvent", label: "Abrir Evento (?)", cls: "btn-primary btn-xs" }],
+      },
+      abilities_check: {
+        idx: 6,
+        num: "Etapa 6/8",
+        title: "6. Habilidades & Despertar Nexus",
+        objective: "Clique no card \"Habilidades\" ao lado do seu agente",
+        text: `Todo agente tem uma Habilidade Comum (ativa desde o início) e um Despertar Nexus (liberado ao cruzar a Casa 30 ou trocar de universo). Clique em Habilidades para abrir sua ficha completa.`,
         extra: `<strong>Comum:</strong> ${escapeHtml(ch.ability)}<br/><strong>Despertar Nexus:</strong> ${escapeHtml(ch.awakening)}`,
+        spotlight: ["#btnOpenHeroAbilities"],
+        actions: [{ id: "btnTrainSkipStep", label: "Próxima Etapa →", cls: "btn-secondary btn-xs" }],
+      },
+      universes_modulators: {
+        idx: 7,
+        num: "Etapa 7/8",
+        title: "7. Moduladores & Os 6 Universos",
+        objective: "Clique em \"Ler Moduladores\" ou troque de universo em \"⇄\"",
+        text: `Cada universo muda as regras e a condição de vitória! Use "Ler Moduladores" para ver as regras do universo atual, "Eventos" para consultar a tabela de 2 a 12 e "⇄" para simular a troca de universo.`,
+        extra: `<strong>O Alerta:</strong> corrida até a casa 80 · <strong>A Praga:</strong> sobreviventes vs zumbis · <strong>Ablon-13:</strong> 6 peças antes do meteoro · <strong>Overdrive:</strong> 2+ peças · <strong>Elísia:</strong> duelos · <strong>Ira de Gaia:</strong> cataclismas.`,
+        spotlight: ["#btnOpenUniverseInfo", "#btnChangeUniverse"],
         actions: [
-          { id: "btnTrainUniverse", label: "Testar Troca de Universo", cls: "btn-primary btn-xs" },
+          { id: "btnTrainUniverse", label: "Simular Troca de Universo", cls: "btn-primary btn-xs" },
+          { id: "btnTrainSkipStep", label: "Ir para Etapa Final →", cls: "btn-secondary btn-xs" },
         ],
       },
-      universes_tour: {
-        num: "Etapa 5/6",
-        title: "5. Os 6 Universos do Jogo",
-        text: `Quando ocorre uma Ruptura ou na Casa 30 (Convergência), a partida muda de Universo e ativa o Despertar Nexus dos agentes. Agora role até a Casa 30 para concluir o treino!`,
-        extra: `<strong>O Alerta:</strong> corrida até a casa 80 · <strong>A Praga:</strong> sobreviventes vs zumbis · <strong>Ablon-13:</strong> 6 peças antes do meteoro · <strong>Overdrive:</strong> 2+ peças · <strong>Elísia:</strong> duelos · <strong>Ira de Gaia:</strong> cataclismas.`,
-        actions: [
-          { id: "btnTrainNextTurn", label: "Liberar Nova Rolagem", cls: "btn-secondary btn-xs" },
-        ],
+      finish_run: {
+        idx: 8,
+        num: "Etapa 8/8",
+        title: "8. Chegue à Casa 30 (META)",
+        objective: "Role o dado livremente (ou clique direto na casa verde META)",
+        text: `Excelente! Agora a rolagem está livre para você testar o tabuleiro holográfico até cruzar a Casa 30 (META). Você também pode clicar diretamente em qualquer hexágono para mover seu peão manualmente.`,
+        extra: "",
+        spotlight: ["#tableDiceClickArea"],
+        actions: [{ id: "btnTrainFinishNow", label: "Pular para a Casa 30 (META)", cls: "btn-primary btn-xs" }],
       },
       completed: {
-        num: "Etapa 6/6",
+        idx: 8,
+        num: "Concluído ✓",
         title: "Treinamento Concluído!",
-        text: `Parabéns, ${escapeHtml(p.name)}! Você dominou a interface online, Pontos de Ruptura (?), Eventos Nexus, cartas de habilidade e os 6 Universos.`,
+        objective: "Você dominou todos os botões e regras de Nexus: Ruptura!",
+        text: `Parabéns, ${escapeHtml(p.name)}! Você já sabe usar os dados 1D/2D, Passar Vez, Pontos de Ruptura (?), Eventos Nexus, Habilidades, Moduladores e os 6 Universos.`,
         extra: "",
+        spotlight: [],
         actions: [
           { id: "btnTrainFinishGoPlay", label: "Ir para os Setores", cls: "btn-primary btn-xs" },
-          { id: "btnTrainRestart", label: "Treinar Novamente", cls: "btn-secondary btn-xs" },
+          { id: "btnTrainPickAnother", label: "Treinar com Outro Agente", cls: "btn-secondary btn-xs" },
         ],
       },
     };
 
-    const meta = stepsMeta[app.trainingStep] || stepsMeta.welcome_roll;
+    const meta = stepsMeta[app.trainingStep] || stepsMeta.roll_1d;
     if (stepEl) stepEl.textContent = meta.num;
+    if (progressEl) progressEl.style.width = `${Math.min(100, (meta.idx / 8) * 100)}%`;
     if (titleEl) titleEl.textContent = meta.title;
+    if (objEl) {
+      if (meta.objective) {
+        objEl.textContent = `▶ ${meta.objective}`;
+        objEl.classList.remove("hidden");
+      } else {
+        objEl.classList.add("hidden");
+      }
+    }
     if (textEl) textEl.textContent = meta.text;
     if (extraEl) {
       if (meta.extra) {
@@ -9785,30 +10019,42 @@
         extraEl.classList.add("hidden");
       }
     }
+
+    setTrainingSpotlight(app.trainingHudCollapsed ? [] : meta.spotlight || []);
+
     if (actionsEl) {
-      actionsEl.innerHTML = meta.actions
+      const nextIdx = TRAINING_STEP_ORDER.indexOf(app.trainingStep) + 1;
+      const hasSkip =
+        meta.actions.every((a) => a.id !== "btnTrainSkipStep") &&
+        app.trainingStep !== "completed" &&
+        app.trainingStep !== "finish_run";
+      const allActions = [
+        ...meta.actions,
+        ...(hasSkip ? [{ id: "btnTrainSkipStep", label: "Pular etapa →", cls: "btn-ghost btn-xs" }] : []),
+      ];
+      actionsEl.innerHTML = allActions
         .map((a) => `<button type="button" id="${a.id}" class="${a.cls}">${a.label}</button>`)
         .join("");
 
-      const bJump = document.getElementById("btnTrainJumpRupture");
-      if (bJump) bJump.addEventListener("click", () => {
-        const nextRup = [4, 10, 16, 22, 27].find((id) => id > p.position) || 10;
-        p.position = nextRup;
-        const rSeq = (app.table.activeRuptureAlert?.seq || 0) + 1;
-        app.table.activeRuptureAlert = { seq: rSeq, tileId: nextRup, playerId: p.id };
-        app.trainingStep = "rupture_explain";
-        pushTrainingState();
-      });
-      const bNext = document.getElementById("btnTrainNextTurn");
-      if (bNext) bNext.addEventListener("click", () => handleTrainingCommand("table.endTurn"));
       const bEv = document.getElementById("btnTrainOpenEvent");
       if (bEv) bEv.addEventListener("click", () => openRuptureModal());
       const bUni = document.getElementById("btnTrainUniverse");
-      if (bUni) bUni.addEventListener("click", () => triggerTrainingUniverseTour());
+      if (bUni) bUni.addEventListener("click", () => triggerTrainingUniverseTour("a-praga"));
+      const bSkip = document.getElementById("btnTrainSkipStep");
+      if (bSkip && nextIdx < TRAINING_STEP_ORDER.length) {
+        bSkip.addEventListener("click", () => {
+          const next = TRAINING_STEP_ORDER[nextIdx];
+          if (next === "finish_run") app.table.hasRolledThisTurn = false;
+          if (next === "rupture_move") app.table.hasRolledThisTurn = false;
+          advanceTrainingStep(next);
+        });
+      }
+      const bFinishNow = document.getElementById("btnTrainFinishNow");
+      if (bFinishNow) bFinishNow.addEventListener("click", () => handleTrainingCommand("table.movePlayer", { tileId: 30 }));
       const bFinish = document.getElementById("btnTrainFinishGoPlay");
       if (bFinish) bFinish.addEventListener("click", () => exitTrainingMode());
-      const bRestart = document.getElementById("btnTrainRestart");
-      if (bRestart) bRestart.addEventListener("click", () => startTrainingSession(ch.id));
+      const bOther = document.getElementById("btnTrainPickAnother");
+      if (bOther) bOther.addEventListener("click", () => openTrainingCharModal());
     }
   }
 
@@ -9829,6 +10075,34 @@
         renderTrainingGuideHud();
       });
     }
+    const btnHzRotate = document.getElementById("hzBtnRotate");
+    if (btnHzRotate) {
+      btnHzRotate.addEventListener("click", toggleHorizonOrientation);
+    }
+
+    // Detecta cliques nos botões de Habilidades e Moduladores para avançar automaticamente o tutorial
+    document.addEventListener("click", (ev) => {
+      if (!app.trainingMode || !app.table) return;
+      const target = ev.target;
+      if (!target || typeof target.closest !== "function") return;
+      if (app.trainingStep === "abilities_check" && target.closest("#btnOpenHeroAbilities")) {
+        setTimeout(() => {
+          if (app.trainingMode && app.trainingStep === "abilities_check") {
+            advanceTrainingStep("universes_modulators");
+          }
+        }, 350);
+      } else if (
+        app.trainingStep === "universes_modulators" &&
+        (target.closest("#btnOpenUniverseInfo") || target.closest("#btnOpenEventsTable"))
+      ) {
+        setTimeout(() => {
+          if (app.trainingMode && app.trainingStep === "universes_modulators") {
+            app.table.hasRolledThisTurn = false;
+            advanceTrainingStep("finish_run");
+          }
+        }, 350);
+      }
+    });
   }
 
   document.addEventListener("DOMContentLoaded", init);

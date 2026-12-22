@@ -1218,7 +1218,7 @@ function resetBoardForNewMatch(room, { keepCharacters = true, startImmediately =
   t.round = 1;
   t.activePlayerIndex = 0;
   t.activeUniverseId = "o-alerta";
-  t.currentThemeId = "multiverso-original";
+  t.currentThemeId = "o-alerta";
   t.universeChangesCount = 0;
   t.universeDeck = buildShuffledUniverseDeck(room.players.length);
   t.convergence30Used = false;
@@ -1764,7 +1764,7 @@ function createInitialRoom({ nickname, roomName, visibility, characterMode, asTv
       activePlayerIndex: 0,
       isPlaytestMode: false,
       activeUniverseId: "o-alerta",
-      currentThemeId: "multiverso-original",
+      currentThemeId: "o-alerta",
       universeChangesCount: 0,
       universeDeck: [],
       convergence30Used: false,
