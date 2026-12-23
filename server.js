@@ -2700,8 +2700,11 @@ const EVENT_ROLL_CHALLENGES = {
   },
   "elisia": {
     4: { title: "Passo Dobrado", effect: "Role 1 dado e avance o dobro do valor tirado.", diceCount: 1, scope: "self", summaryRule: "double_val" },
+    5: { title: "Ventos Compartilhados", effect: "Role 2 dados: você avança o maior valor e o próximo jogador avança o outro.", diceCount: 2, scope: "self", summaryRule: "shared_winds" },
+    6: { title: "Desafio ao Último", effect: "Desafie o último jogador da trilha (1d6). Se vencer, avance 2 casas.", diceCount: 1, scope: "last", summaryRule: "duel_win_plus2" },
+    8: { title: "Desafio de Honra", effect: "Escolha um jogador para desafiar (1d6). Se você perder, volte 2 casas.", diceCount: 1, scope: "pick", summaryRule: "duel_lose_minus2" },
     9: { title: "Disputa Direta", effect: "Escolha qualquer jogador da partida; vocês rolam 1 dado e quem tirar o menor número volta 3 casas.", diceCount: 1, scope: "pick", summaryRule: "lowest", retreatDelta: -3 },
-    11: { title: "Balança de Shar'eem", effect: "Role 2 dados e indique um jogador para avançar a quantidade de um dado e outro para recuar a quantidade do outro.", diceCount: 2, scope: "self", summaryRule: "balance" },
+    11: { title: "Balança de Shar'eem", effect: "Role 2 dados: você avança o 1º valor e o líder adversário recua o 2º valor.", diceCount: 2, scope: "self", summaryRule: "balance" },
   },
   "ira-de-gaia": {
     7: { title: "Seleção Natural", effect: "Todos rolam 1 dado: quem tirar o menor número volta 3 casas e quem tirar o maior avança 2.", diceCount: 1, scope: "all", summaryRule: "lowest_highest", retreatDelta: -3, bonusDelta: 2 },
@@ -2757,8 +2760,14 @@ const EVENT_AUTO_SPECS = {
     12: { kind: "self_move", delta: 4 },
   },
   "elisia": {
+    3: { kind: "pick_target_nearest_rupture_back", title: "Retorno à Fenda", prompt: "Escolha um jogador para recuar até o Ponto de Ruptura (?) mais próximo atrás:" },
     4: { kind: "roll_challenge" },
+    5: { kind: "roll_challenge" },
+    6: { kind: "roll_challenge" },
+    7: { kind: "jump_occupied_forward", steps: 2 },
+    8: { kind: "roll_challenge" },
     9: { kind: "roll_challenge" },
+    10: { kind: "next_player_to_next_rupture" },
     11: { kind: "roll_challenge" },
   },
   "ira-de-gaia": {
@@ -2771,6 +2780,7 @@ const EVENT_AUTO_SPECS = {
     9: { kind: "even_tiles_retreat", delta: -2 },
     10: { kind: "self_move", delta: 3, climateShield: true },
     11: { kind: "self_and_last_move", selfDelta: 4, lastDelta: 3 },
+    12: { kind: "gaia_double_convergence" },
   },
 };
 
@@ -2864,6 +2874,42 @@ function applyResolvedRollChallengeEffects(room, ch) {
     entries
       .filter((x) => x.r.sum % 2 === 1)
       .forEach((x) => applyEventPositionDelta(room, x.p, delta, `${ch.title} (ímpar: ${x.r.sum})`));
+  } else if (ch.summaryRule === "shared_winds") {
+    const actor = entries[0].p;
+    const vals = [...(entries[0].r.values || [1, 1])].sort((a, b) => b - a);
+    applyEventPositionDelta(room, actor, vals[0], `${ch.title} (maior dado)`);
+    const activeList = (room.players || []).filter((p) => p.charId && !p.eliminated);
+    const aIdx = activeList.findIndex((p) => p.id === actor.id);
+    const nextP = activeList.length > 1 ? activeList[(aIdx + 1) % activeList.length] : null;
+    if (nextP) {
+      applyEventPositionDelta(room, nextP, vals[1] || vals[0], `${ch.title} (próximo jogador)`);
+    }
+  } else if (ch.summaryRule === "duel_win_plus2") {
+    const initEntry = entries.find((e) => e.id === ch.initiatorId) || entries[0];
+    const oppEntry = entries.find((e) => e.id !== initEntry.id);
+    if (initEntry && oppEntry && initEntry.r.sum > oppEntry.r.sum) {
+      applyEventPositionDelta(room, initEntry.p, 2, `${ch.title} (Vitória!)`);
+    } else if (initEntry) {
+      addHistory(room, `⚔️ ${ch.title}: ${initEntry.p.name} não venceu o duelo (sem avanço).`, "info");
+    }
+  } else if (ch.summaryRule === "duel_lose_minus2") {
+    const initEntry = entries.find((e) => e.id === ch.initiatorId) || entries[0];
+    const oppEntry = entries.find((e) => e.id !== initEntry.id);
+    if (initEntry && oppEntry && initEntry.r.sum <= oppEntry.r.sum) {
+      applyEventPositionDelta(room, initEntry.p, -2, `${ch.title} (Derrota)`);
+    } else if (initEntry) {
+      addHistory(room, `⚔️ ${ch.title}: ${initEntry.p.name} venceu o duelo e escapou do recuo!`, "info");
+    }
+  } else if (ch.summaryRule === "balance") {
+    const actor = entries[0].p;
+    const vals = entries[0].r.values || [1, 1];
+    applyEventPositionDelta(room, actor, vals[0], `${ch.title} (avanço)`);
+    const others = (room.players || [])
+      .filter((p) => p.id !== actor.id && p.charId && !p.eliminated)
+      .sort((a, b) => (b.position || 0) - (a.position || 0));
+    if (others.length > 0) {
+      applyEventPositionDelta(room, others[0], -(vals[1] || vals[0]), `${ch.title} (recuo)`);
+    }
   } else if (ch.summaryRule === "six_bonus") {
     const actor = entries[0].p;
     if (entries[0].r.sum === 6) {
@@ -2992,6 +3038,89 @@ function resolvePendingEventAfterPopup(room, fallbackPlayer) {
       } else {
         applyEventPositionDelta(room, actor, spec.fallbackDelta || -2, `Evento #${evRes.sum} (Avanço da Horda)`);
       }
+    });
+    return;
+  } else if (spec.kind === "pick_target_nearest_rupture_back") {
+    const candidates = activePlayers.filter((p) => p.id !== actor.id);
+    if (!candidates.length) {
+      if (!hasPendingTurnBlockingState(room)) scheduleAutoPassTurn(room, 550);
+      return;
+    }
+    t.eventTargetPickSeq = (t.eventTargetPickSeq || 0) + 1;
+    t.pendingEventTargetPick = {
+      seq: t.eventTargetPickSeq,
+      universeId: evRes.universeId,
+      sum: evRes.sum,
+      title: spec.title || "Retorno à Fenda",
+      prompt: spec.prompt || "Escolha um jogador:",
+      actorId: actor.id,
+      actorName: actor.name,
+      selfDelta: 0,
+      targetDelta: 0,
+      retreatToNearestRupture: true,
+      candidateIds: candidates.map((p) => p.id),
+    };
+    return;
+  } else if (spec.kind === "jump_occupied_forward") {
+    schedulePostPopupAction(room, () => {
+      const occupied = new Set(activePlayers.filter((p) => p.id !== actor.id).map((p) => p.position || 0));
+      let cur = actor.position || 0;
+      let stepsLeft = spec.steps || 2;
+      while (stepsLeft > 0 && cur < 80) {
+        cur += 1;
+        if (!occupied.has(cur) || cur === 80) stepsLeft -= 1;
+      }
+      const delta = cur - (actor.position || 0);
+      if (delta !== 0) applyEventPositionDelta(room, actor, delta, `Evento #${evRes.sum} (Salto nas Dunas)`);
+    });
+    return;
+  } else if (spec.kind === "next_player_to_next_rupture") {
+    schedulePostPopupAction(room, () => {
+      const aIdx = activePlayers.findIndex((p) => p.id === actor.id);
+      const nextP = activePlayers.length > 1 ? activePlayers[(aIdx + 1) % activePlayers.length] : actor;
+      const ruptList = Array.from(RUPTURE_TILES).sort((a, b) => a - b);
+      const nextRupt = ruptList.find((r) => r > (nextP.position || 0));
+      if (typeof nextRupt === "number") {
+        applyEventPositionDelta(room, nextP, nextRupt - (nextP.position || 0), `Evento #${evRes.sum} (Impulso ao Próximo)`);
+      }
+    });
+    return;
+  } else if (spec.kind === "gaia_double_convergence") {
+    schedulePostPopupAction(room, () => {
+      // Sorteia e aplica automaticamente 2 efeitos de movimento distintos de Ira de Gaia (entre #3, #4, #5, #6, #8, #9, #10, #11)
+      const pool = [3, 4, 5, 6, 8, 9, 10, 11];
+      shuffleArrayInPlace(pool);
+      const chosenTwo = pool.slice(0, 2);
+      addHistory(room, `⚡ Dupla Convergência: ativando automaticamente os Eventos #${chosenTwo[0]} e #${chosenTwo[1]}!`, "highlight");
+      chosenTwo.forEach((evNum) => {
+        if (evNum === 3) {
+          const originPos = actor.position || 0;
+          activePlayers.filter((p) => Math.abs((p.position || 0) - originPos) <= 3).forEach((p) => applyEventPositionDelta(room, p, -2, "Dupla Convergência (#3)"));
+        } else if (evNum === 4) {
+          const maxPos = Math.max(...activePlayers.map((p) => p.position || 0));
+          const leaders = activePlayers.filter((p) => (p.position || 0) === maxPos);
+          if (leaders.some((l) => l.id === actor.id)) applyEventPositionDelta(room, actor, -2, "Dupla Convergência (#4)");
+          else leaders.forEach((l) => applyEventPositionDelta(room, l, -4, "Dupla Convergência (#4)"));
+        } else if (evNum === 5) {
+          const maxPos = Math.max(...activePlayers.map((p) => p.position || 0));
+          activePlayers.forEach((p) => applyEventPositionDelta(room, p, (p.position || 0) === maxPos ? 1 : 2, "Dupla Convergência (#5)"));
+        } else if (evNum === 6) {
+          activePlayers.filter((p) => p.id !== actor.id).forEach((p) => applyEventPositionDelta(room, p, -1, "Dupla Convergência (#6)"));
+        } else if (evNum === 8) {
+          applyEventPositionDelta(room, actor, 2, "Dupla Convergência (#8)");
+          const behind = activePlayers.filter((p) => p.id !== actor.id && (p.position || 0) < (actor.position || 0)).sort((a, b) => (b.position || 0) - (a.position || 0));
+          if (behind[0]) applyEventPositionDelta(room, behind[0], 2, "Dupla Convergência (#8)");
+        } else if (evNum === 9) {
+          activePlayers.filter((p) => (p.position || 0) >= 2 && (p.position || 0) % 2 === 0).forEach((p) => applyEventPositionDelta(room, p, -2, "Dupla Convergência (#9)"));
+        } else if (evNum === 10) {
+          applyEventPositionDelta(room, actor, 3, "Dupla Convergência (#10)");
+          actor.gaiaClimateShield = true;
+        } else if (evNum === 11) {
+          applyEventPositionDelta(room, actor, 4, "Dupla Convergência (#11)");
+          const minPos = Math.min(...activePlayers.map((p) => p.position || 0));
+          activePlayers.filter((p) => (p.position || 0) === minPos && p.id !== actor.id).forEach((l) => applyEventPositionDelta(room, l, 3, "Dupla Convergência (#11)"));
+        }
+      });
     });
     return;
   } else if (spec.kind === "self_and_last_move") {
@@ -3161,6 +3290,11 @@ function buildEventRollChallenge(room, actor, universeId, sum) {
   } else if (spec.scope === "survivors") {
     targetIds = list.filter((p) => !p.isZombie).map((p) => p.id);
     if (!targetIds.length) return null;
+  } else if (spec.scope === "last") {
+    const others = list.filter((p) => p.id !== actor.id && !p.eliminated);
+    if (!others.length) return null;
+    others.sort((a, b) => (a.position || 0) - (b.position || 0));
+    targetIds = [actor.id, others[0].id];
   } else if (spec.scope === "pick") {
     const others = list.filter((p) => p.id !== actor.id);
     if (!others.length) return null;
@@ -3752,6 +3886,13 @@ function handleCommand(room, player, cmd) {
       t.pendingRupturePrompt = null;
       addHistory(room, `🎯 ${actor ? actor.name : player.name} escolheu ${targetP ? targetP.name : "alvo"} em ${pick.title}.`, "event");
       schedulePostPopupAction(room, () => {
+        if (pick.retreatToNearestRupture && targetP) {
+          const ruptBack = Array.from(RUPTURE_TILES)
+            .filter((r) => r < (targetP.position || 0))
+            .sort((a, b) => b - a);
+          const dest = ruptBack.length ? ruptBack[0] : 0;
+          applyEventPositionDelta(room, targetP, dest - (targetP.position || 0), pick.title);
+        }
         if (pick.throttlePenalty && targetP) {
           targetP.throttledPenalty = pick.throttlePenalty;
           addHistory(room, `🐌 ${pick.title}: próxima rolagem de ${targetP.name} será reduzida em ${Math.abs(pick.throttlePenalty)}!`, "highlight");
