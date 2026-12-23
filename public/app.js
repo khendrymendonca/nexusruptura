@@ -691,13 +691,15 @@
   function resetCameraHome() {
     if (!els.boardViewport) return;
     const isFs = Boolean(els.gameView && els.gameView.classList.contains("fullscreen-board-mode"));
-    const vw = els.boardViewport.clientWidth || window.innerWidth;
-    const vh = els.boardViewport.clientHeight || (isFs ? window.innerHeight : window.innerHeight - 48);
+    const rect = els.boardViewport.getBoundingClientRect();
+    const vw = rect.width || els.boardViewport.clientWidth || window.innerWidth;
+    const vh = rect.height || els.boardViewport.clientHeight || (isFs ? window.innerHeight : window.innerHeight - 48);
+    if (vw < 20 || vh < 20) return;
     const padX = isFs ? 8 : 10;
     const padY = isFs ? 8 : 10;
     const maxScale = isFs ? 1.65 : 1.55;
     const fitScale = Math.max(0.24, Math.min(maxScale, Math.min((vw - padX) / 1440, (vh - padY) / 810)));
-    app.cam.scale = Number(fitScale.toFixed(3));
+    app.cam.scale = Number(fitScale.toFixed(4));
     app.cam.x = 0;
     app.cam.y = app.cam.tilt > 0 ? 8 : 0;
     app.cam.rotation = 0;
@@ -917,6 +919,18 @@
               epicenterId: activeP ? activeP.position : 30,
               tiles: TILES,
             });
+          }
+          if (
+            !app.tvMode &&
+            !app.spectator &&
+            !app.spectatorMode &&
+            app.table.activeUniverseId === "ira-de-gaia" &&
+            app.table.activeCataclysm &&
+            app.table.activeCataclysm.volcanoPending
+          ) {
+            setTimeout(() => {
+              sendCommand("table.applyCataclysmAfterStage", { seq: gSeq });
+            }, 350);
           }
         }
       }, 450);
@@ -2386,6 +2400,10 @@
   }
 
   function rollPayload() {
+    const active = app.room && app.table ? app.room.players[app.table.activePlayerIndex] : null;
+    if (active && canControlPlayer(active)) {
+      return { asPlayerId: active.id };
+    }
     const a = actingPlayer();
     return a ? { asPlayerId: a.id } : {};
   }
@@ -3188,10 +3206,17 @@
       els.roundCounterText.textContent = `Rodada ${t.round || 1}`;
     }
 
-    const effectiveThemeId =
-      !app.trainingMode && t.currentThemeId === "multiverso-original" && t.activeUniverseId === "o-alerta"
-        ? "o-alerta"
-        : t.currentThemeId;
+    const OFFICIAL_UNIVERSE_THEME_MAP = {
+      "o-alerta": "o-alerta",
+      "a-praga": "a-praga",
+      "ablon-13": "ablon-13",
+      "overdrive": "code-404",
+      "elisia": "elisia",
+      "ira-de-gaia": "ruptura-dimensional",
+    };
+    const effectiveThemeId = !app.trainingMode
+      ? OFFICIAL_UNIVERSE_THEME_MAP[t.activeUniverseId] || t.currentThemeId
+      : t.currentThemeId;
     if (effectiveThemeId && THEMES[effectiveThemeId]) {
       const th = THEMES[effectiveThemeId];
       app.customStyle.bgImage = th.bgImage;
@@ -3202,9 +3227,7 @@
     const isElisiaTheme = t.activeUniverseId === "elisia" || t.currentThemeId === "elisia";
     const acPending = t.activeUniverseId === "ira-de-gaia" ? t.activeCataclysm : null;
     const willTriggerCataclysmOverlay = Boolean(
-      acPending &&
-      app.cataclysmSeqSeen !== undefined &&
-      acPending.seq > app.cataclysmSeqSeen
+      acPending && acPending.seq > (app.cataclysmSeqSeen || 0)
     );
     const gaiaOverlayOpen = Boolean(
       app.cataclysmOverlayActive ||
@@ -3389,9 +3412,10 @@
     return 80;
   }
 
-  // Jogador numa casa já destruída pelo meteoro Ablon-13: removido do tabuleiro (avatar cinza)
+  // Jogador eliminado ou numa casa já destruída pelo meteoro Ablon-13: removido do tabuleiro (avatar cinza)
   function isPlayerLostToMeteor(p) {
     if (!p) return false;
+    if (p.eliminated) return true;
     const max = getMeteorDestroyedMaxTile();
     return max > 0 && (p.position || 0) >= 1 && p.position <= max;
   }
@@ -3479,11 +3503,21 @@
     if (!els.boardSvg || !app.room || !app.table) return;
     const cs = app.customStyle;
     const uid = app.table.activeUniverseId || "o-alerta";
-    const resolvedThemeId =
-      !app.trainingMode && app.table.currentThemeId === "multiverso-original" && uid === "o-alerta"
-        ? "o-alerta"
-        : app.table.currentThemeId;
-    const activeThemeObj = THEMES[resolvedThemeId] || THEMES["multiverso-original"];
+    const OFFICIAL_UNIVERSE_THEME_MAP = {
+      "o-alerta": "o-alerta",
+      "a-praga": "a-praga",
+      "ablon-13": "ablon-13",
+      "overdrive": "code-404",
+      "elisia": "elisia",
+      "ira-de-gaia": "ruptura-dimensional",
+    };
+    const resolvedThemeId = !app.trainingMode
+      ? OFFICIAL_UNIVERSE_THEME_MAP[uid] || app.table.currentThemeId
+      : app.table.currentThemeId;
+    const activeThemeObj = THEMES[resolvedThemeId] || THEMES["o-alerta"] || THEMES["multiverso-original"];
+    if (!app.trainingMode && activeThemeObj && activeThemeObj.bgImage) {
+      cs.bgImage = activeThemeObj.bgImage;
+    }
     const isBakedHexes = Boolean(activeThemeObj && activeThemeObj.bakedHexes && !app.trainingMode);
     if (els.mesa3d) {
       els.mesa3d.setAttribute("data-universe-theme", uid);
@@ -3496,11 +3530,9 @@
       triggerRuptureSweep();
     }
     lastBoardUniverseId = uid;
-    els.boardBgLayer.style.backgroundImage = app.trainingMode
-      ? "none"
-      : cs.bgImage
-        ? `url("${cs.bgImage}")`
-        : "none";
+    // A arte de fundo é renderizada dentro do próprio #boardSvg (mesmo viewBox 1440x810 dos hexágonos)
+    // para garantir alinhamento 1:1 absoluto em qualquer resolução, proporção ou zoom de tela.
+    els.boardBgLayer.style.backgroundImage = "none";
     els.boardTintOverlay.style.opacity = "0";
     if (els.mesa3d) {
       els.mesa3d.style.setProperty("--bg-parallax-x", "0px");
@@ -3511,6 +3543,18 @@
     els.boardSvg.innerHTML = "";
 
     const defs = document.createElementNS(svgNS, "defs");
+    const bgClip = document.createElementNS(svgNS, "clipPath");
+    bgClip.setAttribute("id", "boardBgClip");
+    const bgClipRect = document.createElementNS(svgNS, "rect");
+    bgClipRect.setAttribute("x", "0");
+    bgClipRect.setAttribute("y", "0");
+    bgClipRect.setAttribute("width", "1440");
+    bgClipRect.setAttribute("height", "810");
+    bgClipRect.setAttribute("rx", "12");
+    bgClipRect.setAttribute("ry", "12");
+    bgClip.appendChild(bgClipRect);
+    defs.appendChild(bgClip);
+
     [
       { id: "pat-tile-0", href: "assets/tile0_inicio.png" },
       { id: "pat-tile-30", href: "assets/tile30_convergencia.png" },
@@ -3535,7 +3579,22 @@
     });
     els.boardSvg.appendChild(defs);
 
+    if (!app.trainingMode && cs.bgImage) {
+      const bgImg = document.createElementNS(svgNS, "image");
+      bgImg.setAttribute("id", "boardBgSvgImage");
+      bgImg.setAttribute("href", cs.bgImage);
+      bgImg.setAttribute("x", "0");
+      bgImg.setAttribute("y", "0");
+      bgImg.setAttribute("width", "1440");
+      bgImg.setAttribute("height", "810");
+      bgImg.setAttribute("preserveAspectRatio", "none");
+      bgImg.setAttribute("clip-path", "url(#boardBgClip)");
+      bgImg.setAttribute("pointer-events", "none");
+      els.boardSvg.appendChild(bgImg);
+    }
+
     const tilesLayer = document.createElementNS(svgNS, "g");
+    tilesLayer.setAttribute("id", "tilesLayer");
     const activePlayer = app.room.players[app.table.activePlayerIndex];
     const destroyedMaxTile = getMeteorDestroyedMaxTile();
     const ruptureOff = rupturesDisabledByMeteor();
@@ -3896,17 +3955,18 @@
     const activeUnivForTokens = UNIVERSES.find((item) => item.id === app.table.activeUniverseId);
     if (activeUnivForTokens && activeUnivForTokens.hasBlackTokens) {
       (app.table.blackTokens || []).forEach((tok) => {
-      if (tok.collected) return;
+      if (tok.collected || (app.table.activeUniverseId === "ablon-13" && tok.destroyed)) return;
       const tile = TILES[tok.tileId];
       if (!tile) return;
 
       const g = document.createElementNS(svgNS, "g");
       const isOverdriveTok = app.table.activeUniverseId === "overdrive";
       const isAblonTok = app.table.activeUniverseId === "ablon-13";
+      const isDestroyedAblon = isAblonTok && Boolean(tok.destroyed);
       g.setAttribute(
         "class",
         isAblonTok
-          ? "board-black-token ablon-energy-marker"
+          ? `board-black-token ablon-energy-marker ${isDestroyedAblon ? "is-destroyed-token" : ""}`
           : isOverdriveTok
             ? "board-black-token overdrive-chip-marker"
             : "board-black-token"
@@ -3922,13 +3982,14 @@
         ring.setAttribute("cx", "0");
         ring.setAttribute("cy", "0");
         ring.setAttribute("r", "18");
-        ring.setAttribute("fill", "rgba(34, 211, 238, 0.14)");
-        ring.setAttribute("stroke", "#22d3ee");
+        ring.setAttribute("fill", isDestroyedAblon ? "rgba(239, 68, 68, 0.14)" : "rgba(34, 211, 238, 0.14)");
+        ring.setAttribute("stroke", isDestroyedAblon ? "#ef4444" : "#22d3ee");
         ring.setAttribute("stroke-width", "1.4");
+        if (isDestroyedAblon) ring.setAttribute("stroke-dasharray", "3 3");
         g.appendChild(ring);
       }
 
-      const tokColor = "#22d3ee";
+      const tokColor = isDestroyedAblon ? "#ef4444" : "#22d3ee";
       const disc = document.createElementNS(svgNS, "circle");
       disc.setAttribute("cx", "0");
       disc.setAttribute("cy", "0");
@@ -4853,27 +4914,63 @@
       if (ablonGrid) ablonGrid.classList.remove("hidden");
       hud.className = "cannon-card";
       hud.classList.remove("hidden");
-      const missing = Math.max(0, 6 - held);
-      const clampedHeld = Math.min(6, held);
-      const slotsHtml = Array.from({ length: 6 }, (_, i) => {
-        const collected = i < clampedHeld;
-        return `<span class="cannon-slot ${collected ? "on" : ""}" title="${collected ? `Peça ${i + 1} coletada` : `Slot ${i + 1} vazio`}" aria-hidden="true">
-          <svg viewBox="0 0 36 32">
-            <polygon class="slot-hex" points="9,2 27,2 34,16 27,30 9,30 2,16"/>
-            <polygon class="slot-core" points="18,9 24,16 18,23 12,16"/>
-          </svg>
-        </span>`;
-      }).join("");
-      const chipsHtml = activeTokens.length
-        ? activeTokens
+      const cannonSlots =
+        Array.isArray(app.table.cannonSlots) && app.table.cannonSlots.length === 6
+          ? app.table.cannonSlots
+          : [1, 2, 3, 4, 5, 6].map((num, idx) => ({
+              num,
+              status: idx < held ? "collected" : "missing",
+              collectedBy: null,
+            }));
+      const collectedCount = cannonSlots.filter((s) => s.status === "collected").length;
+      const missing = Math.max(0, 6 - collectedCount);
+      const intactTokens = activeTokens.filter((tk) => !tk.destroyed);
+
+      const slotsHtml = cannonSlots
+        .map((slot) => {
+          const st = slot.status || "missing";
+          const stClass =
+            st === "collected"
+              ? "on"
+              : st === "destroyed"
+                ? "is-destroyed"
+                : st === "repaired"
+                  ? "is-repaired"
+                  : "";
+          const tip =
+            st === "collected"
+              ? `Peça #${slot.num} coletada${slot.collectedBy ? ` por ${slot.collectedBy}` : ""}`
+              : st === "destroyed"
+                ? `Peça #${slot.num} DANIFICADA pelo meteoro (tire ${slot.num} duas vezes: 1× conserta, 1× coleta)`
+                : st === "repaired"
+                  ? `Peça #${slot.num} CONSERTADA (tire ${slot.num} mais 1× para coletar)`
+                  : `Peça #${slot.num} faltando (tire ${slot.num} nos dados do Canhão)`;
+          const miniTag =
+            st === "destroyed"
+              ? `<em class="cannon-slot-tag danger">2×</em>`
+              : st === "repaired"
+                ? `<em class="cannon-slot-tag warn">1×</em>`
+                : "";
+          return `<span class="cannon-slot cannon-slot-numbered ${stClass}" title="${escapeHtml(tip)}">
+            <svg viewBox="0 0 36 32" aria-hidden="true">
+              <polygon class="slot-hex" points="9,2 27,2 34,16 27,30 9,30 2,16"/>
+              <polygon class="slot-core" points="18,9 24,16 18,23 12,16"/>
+            </svg>
+            <b class="cannon-slot-num">${slot.num}</b>
+            ${miniTag}
+          </span>`;
+        })
+        .join("");
+      const chipsHtml = intactTokens.length
+        ? intactTokens
             .map(
               (tok) =>
-                `<button type="button" class="piece-chip" data-chip-tile="${tok.tileId}" title="Casa ${tok.tileId} no tabuleiro">${tok.tileId}</button>`
+                `<button type="button" class="piece-chip" data-chip-tile="${tok.tileId}" title="Ficha do CA na Casa ${tok.tileId}">${tok.tileId}</button>`
             )
             .join("")
         : missing === 0
-          ? `<span class="cannon-complete-note">Todas as peças coletadas — corram para a casa 80.</span>`
-          : `<span class="cannon-chips-label">Nenhuma peça ativa no mapa</span>`;
+          ? `<span class="cannon-complete-note">Canhão completo (1–6) — corram para a casa 80!</span>`
+          : `<span class="cannon-chips-label">Sem fichas intactas no mapa</span>`;
 
       hud.innerHTML = `
         <div class="ablon-card-header">
@@ -4887,11 +4984,11 @@
             </span>
             <h3 class="ablon-card-title">CANHÃO DE ANTIMATÉRIA</h3>
           </div>
-          <span class="ablon-stat-badge cannon-badge ${missing === 0 ? "complete" : ""}">${clampedHeld} / 6 coletadas</span>
+          <span class="ablon-stat-badge cannon-badge ${missing === 0 ? "complete" : ""}">${collectedCount} / 6 coletadas</span>
         </div>
-        <div class="cannon-slots-row" role="group" aria-label="Slots do canhão">${slotsHtml}</div>
+        <div class="cannon-slots-row" role="group" aria-label="Slots do canhão 1 a 6">${slotsHtml}</div>
         <div class="cannon-chips-row">
-          ${activeTokens.length ? `<span class="cannon-chips-label">No mapa:</span>` : ""}
+          ${intactTokens.length ? `<span class="cannon-chips-label">Fichas no mapa:</span>` : ""}
           ${chipsHtml}
         </div>`;
 
@@ -5375,6 +5472,51 @@
     nyx: "assets/nyx_semfundo.png",
   };
 
+  const CHAR_CARD_BACK_IMG = "assets/cards/back_personagens.png?v=20261223b";
+  const CHAR_FRONT_CARDS = {
+    orion: "assets/cards/front_orion.png?v=20261223b",
+  };
+
+  function showHeroCardZoom(cardEl, imgSrc, heroColor) {
+    if (!cardEl || !imgSrc) return;
+    let preview = document.getElementById("heroCardZoomPreview");
+    if (!preview) {
+      preview = document.createElement("div");
+      preview.id = "heroCardZoomPreview";
+      preview.className = "hero-card-zoom-preview hidden";
+      preview.setAttribute("aria-hidden", "true");
+      preview.innerHTML = `<img class="hero-card-zoom-img" alt="" />`;
+      document.body.appendChild(preview);
+    }
+    const img = preview.querySelector(".hero-card-zoom-img");
+    if (img) img.src = imgSrc;
+    preview.style.setProperty("--hero-color", heroColor || "#38bdf8");
+
+    const rect = cardEl.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const zoomW = Math.min(340, Math.round(vw * 0.28));
+    const zoomH = Math.round(zoomW * (339 / 227));
+    let left = rect.right + 16;
+    if (left + zoomW > vw - 12) {
+      left = Math.max(12, rect.left - zoomW - 16);
+    }
+    let top = rect.top + rect.height / 2 - zoomH / 2;
+    top = Math.max(14, Math.min(vh - zoomH - 14, top));
+    preview.style.width = `${zoomW}px`;
+    preview.style.left = `${Math.round(left)}px`;
+    preview.style.top = `${Math.round(top)}px`;
+    preview.classList.remove("hidden");
+    requestAnimationFrame(() => preview.classList.add("visible"));
+  }
+
+  function hideHeroCardZoom() {
+    const preview = document.getElementById("heroCardZoomPreview");
+    if (!preview) return;
+    preview.classList.remove("visible");
+    preview.classList.add("hidden");
+  }
+
   /* ==========================================================================
      ARTES PERSONALIZADAS (pasta public/personagens) E ÁUDIO (pasta public/audio)
      Nomes fixos:  personagens/orion_arte_lobby.png | orion_arte_mesa.png
@@ -5760,44 +5902,90 @@
       );
 
       // Seletor rápido removido: clique nos retratos do topo para inspecionar qualquer jogador
+      const hasActionableSkill =
+        showAdrenalineCard ||
+        (!habConstant && !displayedPlayer.abilityUsed) ||
+        (!isNexusLocked && !awkConstant && !displayedPlayer.awakeningUsed);
       const habBadgeText = showAdrenalineCard
         ? adrStateRight.zombieWithin5
-          ? "🔥 Adrenalina!"
-          : "⚡ Adrenalina"
+          ? "Adrenalina Ativa"
+          : "Adrenalina"
         : !habConstant && !displayedPlayer.abilityUsed
-          ? "● Disponível"
+          ? "Habilidade Pronta"
           : !isNexusLocked && !awkConstant && !displayedPlayer.awakeningUsed
-            ? "⚡ Despertar"
-            : "Ver";
+            ? "Despertar Pronto"
+            : "Ver Habilidades";
+
+      const frontCardSrc = CHAR_FRONT_CARDS[ch.id] || null;
+      if (app.heroCardLastCharId !== `${displayedPlayer.id}:${ch.id}`) {
+        app.heroCardLastCharId = `${displayedPlayer.id}:${ch.id}`;
+        app.heroCardFlipped = false;
+      }
+      const isCardFlipped = Boolean(app.heroCardFlipped);
+
+      const boltIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+      const bioIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M12 9.5A4.5 4.5 0 1 0 7.7 4.2M14.2 13.3A4.5 4.5 0 1 0 19.5 17.5M9.8 13.3A4.5 4.5 0 1 0 4.5 17.5"/></svg>`;
+
+      // Só exibe botão de ativar habilidade quando houver poder ativo acionável (habilidade única ou Adrenalina).
+      // Para personagens com carta oficial e habilidades constantes (como Orion), as habilidades já estão na própria carta.
+      const showActionPill = Boolean(hasActionableSkill || !frontCardSrc);
+      const showFooterBar = Boolean(showActionPill || showZombieBtn);
 
       els.playersList.innerHTML = `
-        <div class="mockup-right-hero left-hero-showcase" style="--hero-color:${ch.color}">
-          <div class="hero-stage-side-row">
-            <div class="mockup-art-stage ${hasTransparentArt ? "transparent-art" : "framed-art"} ${displayedPlayer.isZombie ? "is-zombie" : ""}" id="btnHeroArtOpenAbilities" title="Clique para ver ou usar as habilidades de ${escapeHtml(ch.name)}">
-              <img src="${fullArtSrc}" alt="${ch.name}" class="mockup-character-standing-img" />
-              ${displayedPlayer.isZombie ? `<div class="zombie-ribbon">🧟 ZUMBI</div>` : ""}
-            </div>
-
-            <div class="hero-side-actions-col">
-              <button type="button" id="btnOpenHeroAbilities" class="btn-hero-abilities btn-hero-abilities-side ${showAdrenalineCard && adrStateRight.zombieWithin5 ? "adrenaline-pulse" : ""}" title="Ver Habilidade e Despertar Nexus">
-                <span class="hab-side-ico">⚡</span>
-                <span class="hab-side-title">Habilidades</span>
-                <small class="hero-hab-pill">${habBadgeText}</small>
-              </button>
-              ${
-                showZombieBtn
-                  ? `<button type="button" class="hero-side-zombie-btn ${displayedPlayer.isZombie ? "is-zombie" : "is-human"}" id="btnHeroZombie" title="Clique para alternar entre Humano e Zumbi">
-                      <span class="zombie-status-dot" aria-hidden="true"></span>
-                      <span class="zombie-status-label">${displayedPlayer.isZombie ? "Zumbi" : "Humano"}</span>
-                    </button>`
-                  : ""
-              }
+        <div class="mockup-right-hero left-hero-showcase hero-card-mode" style="--hero-color:${ch.color}">
+          <div class="hero-card-stage">
+            <div class="hero-card-3d ${isCardFlipped ? "is-flipped" : ""} ${displayedPlayer.isZombie ? "is-zombie" : ""} ${showAdrenalineCard && adrStateRight.zombieWithin5 ? "adrenaline-pulse" : ""}" id="btnHeroCardFlip" role="button" tabindex="0" title="Passe o mouse para ampliar · Clique para virar a carta">
+              <div class="hero-card-inner">
+                <div class="hero-card-face hero-card-front ${frontCardSrc ? "has-official-card" : "is-fallback-card"}">
+                  ${
+                    frontCardSrc
+                      ? `<img src="${frontCardSrc}" alt="Carta ${escapeHtml(ch.name)}" class="hero-card-img" />`
+                      : `<img src="${CHAR_CARD_BACK_IMG}" alt="" class="hero-card-img hero-card-fallback-bg" aria-hidden="true" />
+                         <div class="hero-card-fallback-overlay">
+                           <img src="${fullArtSrc}" alt="${escapeHtml(ch.name)}" class="hero-card-fallback-art" />
+                           <span class="hero-card-fallback-name">${escapeHtml(ch.name).toUpperCase()}</span>
+                         </div>`
+                  }
+                  <div class="hero-card-sheen" aria-hidden="true"></div>
+                  ${
+                    displayedPlayer.isZombie
+                      ? `<div class="hero-card-zombie-badge">${bioIconSvg}<span>ZUMBI</span></div>`
+                      : ""
+                  }
+                </div>
+                <div class="hero-card-face hero-card-back">
+                  <img src="${CHAR_CARD_BACK_IMG}" alt="Verso da carta Nexus: Ruptura" class="hero-card-img" />
+                </div>
+              </div>
             </div>
           </div>
 
+          ${
+            showFooterBar
+              ? `<div class="hero-card-footer-actions">
+                  ${
+                    showActionPill
+                      ? `<button type="button" id="btnOpenHeroAbilities" class="hero-card-action-pill ${hasActionableSkill ? "is-ready" : ""} ${showAdrenalineCard && adrStateRight.zombieWithin5 ? "adrenaline-pulse" : ""}" title="Ativar habilidade do personagem">
+                          <span class="hero-card-pill-ico">${boltIconSvg}</span>
+                          <span>${habBadgeText}</span>
+                        </button>`
+                      : ""
+                  }
+                  ${
+                    showZombieBtn
+                      ? `<button type="button" class="hero-side-zombie-btn hero-card-zombie-toggle ${displayedPlayer.isZombie ? "is-zombie" : "is-human"}" id="btnHeroZombie" title="Clique para alternar entre Humano e Zumbi">
+                          <span class="zombie-status-dot" aria-hidden="true"></span>
+                          <span class="zombie-status-label">${displayedPlayer.isZombie ? "Zumbi" : "Humano"}</span>
+                        </button>`
+                      : ""
+                  }
+                </div>`
+              : ""
+          }
+
           <div class="hero-nameplate-full">
             <h2 class="mockup-player-big-name" style="--name-glow:${ch.color}" title="${escapeHtml(displayedPlayer.name)}">${escapeHtml(displayedPlayer.name).toUpperCase()}</h2>
-            <span class="mockup-agent-subtitle">Agente ${escapeHtml(ch.name)} · ${escapeHtml(ch.colorName)} · ${posLabel}</span>
+            <span class="mockup-agent-subtitle">Agente ${escapeHtml(ch.name)} · ${posLabel}</span>
           </div>
         </div>
       `;
@@ -5814,7 +6002,31 @@
         if (el) el.addEventListener("click", fn);
       };
       bindHero("btnOpenHeroAbilities", () => openHeroAbilitiesModal(displayedPlayer.id));
-      bindHero("btnHeroArtOpenAbilities", () => openHeroAbilitiesModal(displayedPlayer.id));
+
+      const cardEl = document.getElementById("btnHeroCardFlip");
+      if (cardEl) {
+        const currentZoomSrc = () => (app.heroCardFlipped ? CHAR_CARD_BACK_IMG : frontCardSrc || CHAR_CARD_BACK_IMG);
+        const toggleFlip = () => {
+          app.heroCardFlipped = !app.heroCardFlipped;
+          cardEl.classList.toggle("is-flipped", app.heroCardFlipped);
+          if (cardEl.matches(":hover")) {
+            showHeroCardZoom(cardEl, currentZoomSrc(), ch.color);
+          }
+        };
+        cardEl.addEventListener("click", toggleFlip);
+        cardEl.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            toggleFlip();
+          }
+        });
+        cardEl.addEventListener("mouseenter", () => {
+          if (frontCardSrc || app.heroCardFlipped) {
+            showHeroCardZoom(cardEl, currentZoomSrc(), ch.color);
+          }
+        });
+        cardEl.addEventListener("mouseleave", hideHeroCardZoom);
+      }
       bindHero("btnHeroZombie", () => sendCommand("table.toggleZombie", { playerId: displayedPlayer.id }));
 
       // Se o modal local de habilidades estiver aberto, atualiza em tempo real
@@ -6340,62 +6552,141 @@
     if (ov) ov.remove();
   }
 
-  function showEventResultPopup(evRes) {
+  function showEventResultPopup(evRes, opts = {}) {
     if (!evRes || !app.table || !app.room) return;
     if (app.dismissedEventPopupSeq === evRes.seq) return;
     closeEventResultPopup();
+
+    const animateDice = opts.animateDice !== false;
+    const onAfterReveal = typeof opts.onAfterReveal === "function" ? opts.onAfterReveal : null;
 
     const u = UNIVERSES.find((item) => item.id === (evRes.universeId || app.table.activeUniverseId)) || UNIVERSES[0];
     const table = EVENTS_BY_UNIVERSE[u.id] || EVENTS_BY_UNIVERSE["o-alerta"] || {};
     const ev = table[evRes.sum] || { title: `Evento #${evRes.sum}`, effect: "" };
     const rollerPlayer = evRes.rolledById ? app.room.players.find((p) => p.id === evRes.rolledById) : null;
     const isMyRoll = Boolean(rollerPlayer && canControlPlayer(rollerPlayer));
+    const isSpectatorView = Boolean(app.tvMode || app.spectator || app.spectatorMode);
 
     let extraActionHtml = "";
     if (isMyRoll && ev.infectSelf) {
-      extraActionHtml = `<button type="button" id="btnPopupInfectSelf" class="btn-secondary btn-sm">🧟 Marcar como Zumbi</button>`;
+      extraActionHtml = `<button type="button" id="btnPopupInfectSelf" class="btn-secondary btn-sm">Marcar como Zumbi</button>`;
     } else if (isMyRoll && ev.meteorDelta) {
-      extraActionHtml = `<button type="button" id="btnPopupMeteorDelta" class="btn-secondary btn-sm">☄️ Ajustar Marcador Ablon-13 (${ev.meteorDelta})</button>`;
+      extraActionHtml = `<button type="button" id="btnPopupMeteorDelta" class="btn-secondary btn-sm">Ajustar Marcador Ablon-13 (${ev.meteorDelta})</button>`;
     }
 
     const ov = document.createElement("div");
     ov.id = "eventResultPopupOverlay";
-    ov.className = "event-result-popup-overlay";
+    ov.className = `event-result-popup-overlay ${animateDice ? "is-rolling" : ""}`;
     ov.style.setProperty("--ev-accent", u.color || "#00f0ff");
     ov.innerHTML = `
       <div class="event-result-popup-card" role="dialog" aria-modal="true">
         <button type="button" class="event-popup-close-x" id="btnCloseEventPopupX" title="Fechar">✕</button>
         <div class="event-popup-kicker">
-          ⚡ RESULTADO DO EVENTO NEXUS${typeof evRes.tileId === "number" ? ` · CASA ${evRes.tileId}` : ""}
+          EVENTO NEXUS${typeof evRes.tileId === "number" ? ` · CASA ${evRes.tileId}` : ""}
         </div>
         <div class="event-popup-roller">
-          Rolado por <strong>${escapeHtml(evRes.rolledByName || "Agente")}</strong> em <span>${escapeHtml(u.name)}</span>
+          Ativado por <strong>${escapeHtml(evRes.rolledByName || "Agente")}</strong> em <span>${escapeHtml(u.name)}</span>
         </div>
-        <div class="event-popup-dice-row">
-          <span class="event-popup-die">🎲 ${evRes.d1}</span>
+        <div class="event-popup-dice-row ${animateDice ? "rolling" : ""}">
+          <span class="event-popup-die" id="evPopupDie1">${animateDice ? "?" : evRes.d1}</span>
           <span class="event-popup-plus">+</span>
-          <span class="event-popup-die">🎲 ${evRes.d2}</span>
+          <span class="event-popup-die" id="evPopupDie2">${animateDice ? "?" : evRes.d2}</span>
           <span class="event-popup-plus">=</span>
-          <span class="event-popup-sum">${evRes.sum}</span>
+          <span class="event-popup-sum" id="evPopupSum">${animateDice ? "…" : evRes.sum}</span>
         </div>
-        <h3 class="event-popup-title">${escapeHtml(ev.title)}</h3>
-        <p class="event-popup-effect">${escapeHtml(ev.effect)}</p>
-        ${extraActionHtml && !app.tvMode && !app.spectator ? `<div class="event-popup-actions">${extraActionHtml}</div>` : ""}
-        <div class="event-popup-dismiss-hint">${app.tvMode || app.spectator ? "Esta janela fecha automaticamente em 3s..." : "Clique fora desta janela para fechar"}</div>
+        <div id="evPopupRevealBody" class="event-popup-reveal-body ${animateDice ? "is-hidden" : ""}">
+          <h3 class="event-popup-title">${escapeHtml(evRes.isRupture ? "RUPTURA DETECTADA!" : ev.title)}</h3>
+          <p class="event-popup-effect">${escapeHtml(evRes.isRupture ? "Preparando salto dimensional para um novo Universo..." : ev.effect)}</p>
+          ${extraActionHtml && !isSpectatorView ? `<div class="event-popup-actions">${extraActionHtml}</div>` : ""}
+          ${
+            !isSpectatorView && !onAfterReveal
+              ? `<div class="event-popup-actions"><button type="button" id="btnEventPopupContinue" class="btn-primary btn-sm">Continuar</button></div>`
+              : ""
+          }
+          <div class="event-popup-dismiss-hint">${
+            onAfterReveal
+              ? "Iniciando transição de universo..."
+              : isSpectatorView
+                ? "Fechando automaticamente..."
+                : "Clique em Continuar ou fora da janela para encerrar o turno"
+          }</div>
+        </div>
       </div>
     `;
 
     let autoCloseTimer = null;
-    const dismiss = () => {
+    let rollInterval = null;
+    let rollTimeout = null;
+    let revealDone = !animateDice;
+
+    const cleanupTimers = () => {
       if (autoCloseTimer) { clearTimeout(autoCloseTimer); autoCloseTimer = null; }
+      if (rollInterval) { clearInterval(rollInterval); rollInterval = null; }
+      if (rollTimeout) { clearTimeout(rollTimeout); rollTimeout = null; }
+    };
+
+    const dismiss = () => {
+      if (!revealDone) return;
+      cleanupTimers();
       app.dismissedEventPopupSeq = evRes.seq;
       ov.classList.add("closing");
       setTimeout(() => ov.remove(), 180);
+      if (
+        !isSpectatorView &&
+        !onAfterReveal &&
+        app.table &&
+        ((app.table.pendingRupturePrompt && app.table.pendingRupturePrompt.status === "rolled") ||
+          (app.table.lastEventResult && !app.table.lastEventResult.applied && !app.table.lastEventResult.isRupture))
+      ) {
+        const promptPid = app.table.pendingRupturePrompt?.playerId || app.table.lastEventResult?.rolledById;
+        const promptP = promptPid ? app.room.players.find((p) => p.id === promptPid) : null;
+        if (isMyRoll || (promptP && canControlPlayer(promptP)) || app.room.hostId === app.youId) {
+          sendCommand("table.dismissRupturePrompt", {});
+        }
+      }
     };
-    if (app.tvMode || app.spectator) {
-      const btnXHide = ov.querySelector("#btnCloseEventPopupX");
-      if (btnXHide && app.tvMode) btnXHide.classList.add("hidden");
-      autoCloseTimer = setTimeout(dismiss, 3000);
+
+    const startPostRevealTimers = () => {
+      if (onAfterReveal) {
+        autoCloseTimer = setTimeout(() => {
+          cleanupTimers();
+          ov.remove();
+          onAfterReveal();
+        }, 1250);
+      } else if (isSpectatorView) {
+        const btnXHide = ov.querySelector("#btnCloseEventPopupX");
+        if (btnXHide && app.tvMode) btnXHide.classList.add("hidden");
+        autoCloseTimer = setTimeout(dismiss, 4500);
+      }
+    };
+
+    if (animateDice) {
+      try { sound.playDice(); } catch {}
+      const d1El = ov.querySelector("#evPopupDie1");
+      const d2El = ov.querySelector("#evPopupDie2");
+      const sumEl = ov.querySelector("#evPopupSum");
+      const diceRow = ov.querySelector(".event-popup-dice-row");
+      const revealBody = ov.querySelector("#evPopupRevealBody");
+      rollInterval = setInterval(() => {
+        const r1 = Math.floor(Math.random() * 6) + 1;
+        const r2 = Math.floor(Math.random() * 6) + 1;
+        if (d1El) d1El.textContent = String(r1);
+        if (d2El) d2El.textContent = String(r2);
+        if (sumEl) sumEl.textContent = String(r1 + r2);
+      }, 65);
+      rollTimeout = setTimeout(() => {
+        if (rollInterval) { clearInterval(rollInterval); rollInterval = null; }
+        if (d1El) d1El.textContent = String(evRes.d1);
+        if (d2El) d2El.textContent = String(evRes.d2);
+        if (sumEl) sumEl.textContent = String(evRes.sum);
+        if (diceRow) diceRow.classList.remove("rolling");
+        ov.classList.remove("is-rolling");
+        if (revealBody) revealBody.classList.remove("is-hidden");
+        revealDone = true;
+        startPostRevealTimers();
+      }, 900);
+    } else {
+      startPostRevealTimers();
     }
 
     ov.addEventListener("click", (e) => {
@@ -6403,6 +6694,8 @@
     });
     const btnX = ov.querySelector("#btnCloseEventPopupX");
     if (btnX) btnX.addEventListener("click", dismiss);
+    const btnCont = ov.querySelector("#btnEventPopupContinue");
+    if (btnCont) btnCont.addEventListener("click", dismiss);
 
     const btnInf = ov.querySelector("#btnPopupInfectSelf");
     if (btnInf) {
@@ -6576,8 +6869,305 @@
     closeFinalIncursionOverlay();
   }
 
+  let orionChoiceListenersBound = false;
+  function syncOrionEventChoiceModal() {
+    const modal = document.getElementById("orionEventChoiceModal");
+    if (!modal || !app.table || !app.room) return;
+
+    if (!orionChoiceListenersBound) {
+      orionChoiceListenersBound = true;
+      const btnYes = document.getElementById("btnOrionChoiceYes");
+      const btnNo = document.getElementById("btnOrionChoiceNo");
+      if (btnYes) {
+        btnYes.addEventListener("click", async () => {
+          btnYes.disabled = true;
+          if (btnNo) btnNo.disabled = true;
+          try {
+            await sendCommand("table.orionEventDecision", { activate: true });
+          } finally {
+            btnYes.disabled = false;
+            if (btnNo) btnNo.disabled = false;
+          }
+        });
+      }
+      if (btnNo) {
+        btnNo.addEventListener("click", async () => {
+          btnNo.disabled = true;
+          if (btnYes) btnYes.disabled = true;
+          try {
+            await sendCommand("table.orionEventDecision", { activate: false });
+          } finally {
+            btnNo.disabled = false;
+            if (btnYes) btnYes.disabled = false;
+          }
+        });
+      }
+    }
+
+    const choice = app.table.pendingOrionEventChoice;
+    if (!choice || app.tvMode || app.spectatorMode) {
+      modal.classList.add("hidden");
+      return;
+    }
+
+    const targetP = app.room.players.find((p) => p.id === choice.playerId);
+    const isMyOrion = Boolean(targetP && canControlPlayer(targetP));
+    if (!isMyOrion) {
+      modal.classList.add("hidden");
+      return;
+    }
+
+    const titleEl = document.getElementById("orionChoiceTitle");
+    const subEl = document.getElementById("orionChoiceSub");
+    if (titleEl) titleEl.textContent = `Casa ${choice.tileId} · Evento Nexus`;
+    if (subEl) subEl.textContent = "Deseja ativar o evento?";
+    modal.classList.remove("hidden");
+  }
+
+  let zombieChoiceListenersBound = false;
+  function syncZombieDiceChoiceModal() {
+    const modal = document.getElementById("zombieDiceChoiceModal");
+    if (!modal || !app.table || !app.room) return;
+
+    if (!zombieChoiceListenersBound) {
+      zombieChoiceListenersBound = true;
+      const btn1 = document.getElementById("btnZombieDie1");
+      const btn2 = document.getElementById("btnZombieDie2");
+      const pick = async (idx) => {
+        const ch = app.table && app.table.pendingZombieDiceChoice;
+        if (!ch) return;
+        const val = idx === 1 ? ch.d1 : ch.d2;
+        if (btn1) btn1.disabled = true;
+        if (btn2) btn2.disabled = true;
+        try {
+          await sendCommand("table.chooseZombieDie", { dieValue: val });
+        } finally {
+          if (btn1) btn1.disabled = false;
+          if (btn2) btn2.disabled = false;
+        }
+      };
+      if (btn1) btn1.addEventListener("click", () => pick(1));
+      if (btn2) btn2.addEventListener("click", () => pick(2));
+    }
+
+    const choice = app.table.pendingZombieDiceChoice;
+    if (!choice || app.tvMode || app.spectatorMode) {
+      modal.classList.add("hidden");
+      return;
+    }
+
+    const targetP = app.room.players.find((p) => p.id === choice.playerId);
+    if (!targetP || !canControlPlayer(targetP)) {
+      modal.classList.add("hidden");
+      return;
+    }
+
+    const v1 = document.getElementById("zombieDieVal1");
+    const v2 = document.getElementById("zombieDieVal2");
+    if (v1) v1.textContent = String(choice.d1);
+    if (v2) v2.textContent = String(choice.d2);
+    modal.classList.remove("hidden");
+  }
+
+  function syncEventTargetPickModal() {
+    const modal = document.getElementById("eventTargetPickModal");
+    if (!modal || !app.table || !app.room) return;
+    const pick = app.table.pendingEventTargetPick;
+    if (!pick || app.tvMode || app.spectator || app.spectatorMode) {
+      modal.classList.add("hidden");
+      return;
+    }
+
+    const actor = app.room.players.find((p) => p.id === pick.actorId);
+    const canChoose = Boolean((actor && canControlPlayer(actor)) || app.isHost);
+    if (!canChoose) {
+      modal.classList.add("hidden");
+      return;
+    }
+
+    const badgeEl = document.getElementById("eventTargetPickBadge");
+    const titleEl = document.getElementById("eventTargetPickTitle");
+    const promptEl = document.getElementById("eventTargetPickPrompt");
+    const listEl = document.getElementById("eventTargetPickList");
+
+    if (badgeEl) badgeEl.textContent = `EVENTO #${pick.sum} · ESCOLHER ALVO`;
+    if (titleEl) titleEl.textContent = pick.title || "Escolha um jogador";
+    if (promptEl) promptEl.textContent = pick.prompt || "Selecione o jogador afetado:";
+
+    const deltaLabel =
+      pick.targetDelta > 0
+        ? `+${pick.targetDelta} casas`
+        : pick.targetDelta < 0
+          ? `${pick.targetDelta} casas`
+          : "";
+
+    if (listEl) {
+      const candidates = (pick.candidateIds || [])
+        .map((id) => app.room.players.find((p) => p.id === id))
+        .filter(Boolean);
+      listEl.innerHTML = candidates
+        .map((p) => {
+          const ch = CHARACTERS.find((c) => c.id === p.charId);
+          const col = ch ? ch.color : "#38bdf8";
+          const avatarSrc = ch && ch.avatar ? ch.avatar : "assets/avatar_orion.jpg";
+          return `
+            <button type="button" class="event-target-row" data-event-target-id="${p.id}" style="--et-col:${col}">
+              <img src="${avatarSrc}" alt="${escapeHtml(p.name)}" class="event-target-avatar" />
+              <div class="event-target-meta">
+                <strong>${escapeHtml(p.name)}</strong>
+                <small>${escapeHtml(ch ? ch.name : "Agente")} · Casa ${p.position || 0}</small>
+              </div>
+              ${deltaLabel ? `<span class="event-target-delta ${pick.targetDelta < 0 ? "is-neg" : "is-pos"}">${deltaLabel}</span>` : ""}
+            </button>
+          `;
+        })
+        .join("");
+
+      listEl.querySelectorAll("[data-event-target-id]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          listEl.querySelectorAll("button").forEach((b) => (b.disabled = true));
+          try {
+            await sendCommand("table.eventPickTarget", {
+              targetPlayerId: btn.getAttribute("data-event-target-id"),
+            });
+            modal.classList.add("hidden");
+          } catch {
+            listEl.querySelectorAll("button").forEach((b) => (b.disabled = false));
+          }
+        });
+      });
+    }
+
+    modal.classList.remove("hidden");
+  }
+
+  function syncCannonRollModal() {
+    const modal = document.getElementById("cannonRollModal");
+    if (!modal || !app.table || !app.room) return;
+    const cr = app.table.pendingCannonRoll;
+    if (!cr) {
+      modal.classList.add("hidden");
+      return;
+    }
+
+    const actor = app.room.players.find((p) => p.id === cr.playerId);
+    const isPassive = Boolean(app.tvMode || app.spectator || app.spectatorMode);
+    const canAct = !isPassive && Boolean((actor && canControlPlayer(actor)) || app.isHost);
+
+    const titleEl = document.getElementById("cannonRollTitle");
+    const subEl = document.getElementById("cannonRollSub");
+    const slotsBarEl = document.getElementById("cannonRollSlotsBar");
+    const diceStageEl = document.getElementById("cannonRollDiceStage");
+    const outcomesEl = document.getElementById("cannonRollOutcomes");
+    const actionsEl = document.getElementById("cannonRollActions");
+
+    const crossedStr = Array.isArray(cr.crossedTileIds) && cr.crossedTileIds.length ? cr.crossedTileIds.join(", ") : "?";
+    if (titleEl) {
+      titleEl.textContent =
+        cr.status === "rolled"
+          ? `Resultado da Coleta · ${cr.playerName}`
+          : `${cr.playerName} passou pela Casa ${crossedStr}`;
+    }
+    if (subEl) {
+      subEl.textContent =
+        cr.status === "rolled"
+          ? "Peças compatíveis são encaixadas automaticamente de trás pra frente no tabuleiro."
+          : "Role 2 dados: cada número compatível com uma peça faltante (1–6) coleta ou conserta no Canhão!";
+    }
+
+    const slots =
+      Array.isArray(app.table.cannonSlots) && app.table.cannonSlots.length === 6
+        ? app.table.cannonSlots
+        : [1, 2, 3, 4, 5, 6].map((num) => ({ num, status: "missing" }));
+
+    if (slotsBarEl) {
+      slotsBarEl.innerHTML = slots
+        .map((s) => {
+          const st = s.status || "missing";
+          const stLbl =
+            st === "collected" ? "OK" : st === "destroyed" ? "2×" : st === "repaired" ? "1×" : "Falta";
+          return `<div class="cr-slot-pill is-${st}">
+            <strong>${s.num}</strong>
+            <small>${stLbl}</small>
+          </div>`;
+        })
+        .join("");
+    }
+
+    if (diceStageEl) {
+      if (cr.status === "rolled") {
+        diceStageEl.innerHTML = `
+          <div class="cr-dice-pair">
+            <span class="cr-die rolled">${cr.d1}</span>
+            <span class="cr-die-sep">e</span>
+            <span class="cr-die rolled">${cr.d2}</span>
+          </div>
+        `;
+      } else {
+        diceStageEl.innerHTML = `
+          <div class="cr-dice-pair">
+            <span class="cr-die">?</span>
+            <span class="cr-die-sep">e</span>
+            <span class="cr-die">?</span>
+          </div>
+        `;
+      }
+    }
+
+    if (outcomesEl) {
+      if (cr.status === "rolled" && Array.isArray(cr.outcomes) && cr.outcomes.length) {
+        outcomesEl.innerHTML = cr.outcomes
+          .map((o) => `<div class="cr-outcome-item is-${o.kind || "already"}">${escapeHtml(o.label)}</div>`)
+          .join("");
+      } else {
+        outcomesEl.innerHTML = "";
+      }
+    }
+
+    if (actionsEl) {
+      if (cr.status === "awaiting_roll") {
+        actionsEl.innerHTML = canAct
+          ? `<button type="button" id="btnDoCannonRoll" class="btn-primary cannon-roll-btn">Rolar 2D6 (Canhão)</button>`
+          : `<span class="cr-wait-note">Aguardando ${escapeHtml(cr.playerName)} rolar os dados do Canhão...</span>`;
+        const btnRoll = document.getElementById("btnDoCannonRoll");
+        if (btnRoll) {
+          btnRoll.addEventListener("click", async () => {
+            btnRoll.disabled = true;
+            try {
+              try { sound.playDice(); } catch {}
+              await sendCommand("table.rollCannonDice", {});
+            } catch {
+              btnRoll.disabled = false;
+            }
+          });
+        }
+      } else {
+        actionsEl.innerHTML = canAct
+          ? `<button type="button" id="btnDismissCannonRoll" class="btn-primary cannon-roll-btn">Continuar</button>`
+          : `<span class="cr-wait-note">Aguardando ${escapeHtml(cr.playerName)} continuar...</span>`;
+        const btnDone = document.getElementById("btnDismissCannonRoll");
+        if (btnDone) {
+          btnDone.addEventListener("click", async () => {
+            btnDone.disabled = true;
+            try {
+              await sendCommand("table.dismissCannonRoll", {});
+            } catch {
+              btnDone.disabled = false;
+            }
+          });
+        }
+      }
+    }
+
+    modal.classList.remove("hidden");
+  }
+
   function syncRuptureModalWithState() {
     if (!app.table || !app.room) return;
+    syncOrionEventChoiceModal();
+    syncZombieDiceChoiceModal();
+    syncEventTargetPickModal();
+    syncCannonRollModal();
     const prompt = app.table.pendingRupturePrompt;
     const evRes = app.table.lastEventResult;
     const uTrans = app.table.lastUniverseTransition;
@@ -6613,19 +7203,25 @@
       closeRuptureModal();
 
       if (pendingTransition) {
-        // RUPTURA DETECTADA: fecha popups e inicia o Hexágono roletando os Universos -> Regras + Confirmação de todos!
+        // RUPTURA DETECTADA: exibe primeiro a rolagem dos 2D6 para todos (jogadores + espectadores) e em seguida abre o Hexágono de Troca de Universo!
         app.lastUniverseTransitionSeqSeen = pendingTransition.seq;
         closeEventResultPopup();
-        openUniverseTransitionModal(pendingTransition, { triggerEventResult: evRes });
+        showEventResultPopup(evRes, {
+          animateDice: true,
+          onAfterReveal: () => openUniverseTransitionModal(pendingTransition, { triggerEventResult: evRes }),
+        });
         return;
       }
 
-      // Evento comum: se não há desafio interativo de dados, exibe o Pop-up de Resultado (clicável fora) para todos!
+      // Evento comum: exibe a animação de rolagem 2D6 + revelação do evento para TODOS (jogadores, TV e espectadores)!
       if (app.table.eventRollChallenge) {
         closeEventResultPopup();
-        renderEventRollChallenge(app.table.eventRollChallenge);
+        showEventResultPopup(evRes, {
+          animateDice: true,
+          onAfterReveal: () => renderEventRollChallenge(app.table.eventRollChallenge),
+        });
       } else {
-        showEventResultPopup(evRes);
+        showEventResultPopup(evRes, { animateDice: true });
       }
       return;
     }
@@ -8730,7 +9326,7 @@
     window.addEventListener("pointerup", handlePointerUpOrCancel);
     window.addEventListener("pointercancel", handlePointerUpOrCancel);
 
-    window.addEventListener("resize", () => {
+    const handleViewportBoardRefit = () => {
       const mobileNow = syncMobileDeviceClass();
       if (app.view === "game") {
         if (mobileNow && !app.horizonMode && !app.fullscreenBoard) {
@@ -8739,7 +9335,22 @@
         resetCameraHome();
         updateDepth();
       }
+    };
+
+    window.addEventListener("resize", handleViewportBoardRefit);
+    window.addEventListener("orientationchange", () => {
+      handleViewportBoardRefit();
+      setTimeout(handleViewportBoardRefit, 220);
     });
+    document.addEventListener("fullscreenchange", () => {
+      setTimeout(handleViewportBoardRefit, 80);
+    });
+    document.addEventListener("webkitfullscreenchange", () => {
+      setTimeout(handleViewportBoardRefit, 80);
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", handleViewportBoardRefit);
+    }
 
     if (typeof ResizeObserver !== "undefined" && els.boardViewport) {
       const ro = new ResizeObserver(() => {

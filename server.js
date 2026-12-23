@@ -835,8 +835,167 @@ function assignRandomCharactersToAll(room) {
   });
 }
 
+function createDefaultCannonSlots() {
+  return [1, 2, 3, 4, 5, 6].map((num) => ({
+    num,
+    status: "missing", // missing | destroyed | repaired | collected
+    collectedBy: null,
+  }));
+}
+
+function ensureCannonSlots(room) {
+  if (!room || !room.table) return [];
+  if (!Array.isArray(room.table.cannonSlots) || room.table.cannonSlots.length !== 6) {
+    room.table.cannonSlots = createDefaultCannonSlots();
+  }
+  return room.table.cannonSlots;
+}
+
+function removeBackmostAblonToken(room, preferDestroyed = false) {
+  const tokens = (room && room.table && room.table.blackTokens) || [];
+  const intact = tokens.filter((tk) => !tk.collected && !tk.destroyed).sort((a, b) => a.tileId - b.tileId);
+  const destroyed = tokens.filter((tk) => !tk.collected && tk.destroyed).sort((a, b) => a.tileId - b.tileId);
+  const pick = preferDestroyed ? destroyed[0] || intact[0] : intact[0] || destroyed[0];
+  if (pick) {
+    pick.collected = true;
+    return pick;
+  }
+  return null;
+}
+
+function rerollOneOverdriveToken(room) {
+  if (!room || !room.table) return null;
+  const t = room.table;
+  t.blackTokens = Array.isArray(t.blackTokens) ? t.blackTokens : [];
+  const used = new Set(t.blackTokens.filter((tk) => !tk.collected).map((tk) => tk.tileId));
+  const tileId = rollTokenTile(used);
+  t.blackTokens.push({ tileId, collected: false, destroyed: false });
+  t.blackTokens.sort((a, b) => a.tileId - b.tileId);
+  return tileId;
+}
+
+function collectOverdriveTokensOnPath(room, p, oldPos, newPos) {
+  if (!room || !room.table || !p || room.table.activeUniverseId !== "overdrive") return;
+  const tokens = (room.table.blackTokens || [])
+    .filter((tk) => !tk.collected && tk.tileId > oldPos && tk.tileId <= newPos)
+    .sort((a, b) => a.tileId - b.tileId);
+  for (const tok of tokens) {
+    if ((p.pieces || 0) >= 2) break; // Limite máximo de 2 peças por jogador no Overdrive
+    tok.collected = true;
+    p.pieces = (p.pieces || 0) + 1;
+    addHistory(room, `⚙️ ${p.name} coletou uma peça na Casa ${tok.tileId} (${p.pieces}/2)!`, "highlight");
+  }
+}
+
+function resolvePragaZombieContact(room, mover, rawDieValue = 0) {
+  if (!room || !room.table || room.table.activeUniverseId !== "a-praga" || !mover || mover.eliminated) return;
+  const pos = mover.position || 0;
+  const sameTileOthers = (room.players || []).filter(
+    (other) => other.id !== mover.id && other.charId && !other.eliminated && (other.position || 0) === pos
+  );
+  if (!sameTileOthers.length) return;
+
+  if (mover.isZombie) {
+    // Toque do Zumbi acontece ANTES da passiva da Venus: qualquer sobrevivente na casa (incluindo Venus) é infectado!
+    const victims = sameTileOthers.filter((other) => !other.isZombie);
+    victims.forEach((v) => {
+      v.isZombie = true;
+      v.zombieReverse = false;
+      addHistory(room, `🧟 INFECÇÃO! ${mover.name} (Zumbi) alcançou ${v.name} na Casa ${pos} — ${v.name} agora é um Zumbi!`, "highlight");
+    });
+  } else {
+    // Sobrevivente caiu na casa de um Zumbi: sobrevivente avança +1 casa; Zumbi recua 3 (ou volta ao Início se tirou 6!)
+    const zombiesHere = sameTileOthers.filter((other) => Boolean(other.isZombie));
+    if (zombiesHere.length > 0) {
+      const oldMover = mover.position || 0;
+      mover.position = Math.min(80, oldMover + 1);
+      mover.offsetX = 0;
+      mover.offsetY = 0;
+      const rolledSix = Number(rawDieValue) === 6;
+      zombiesHere.forEach((z) => {
+        const oldZ = z.position || 0;
+        if (rolledSix) {
+          z.position = 0;
+          z.zombieReverse = false;
+        } else {
+          z.position = Math.max(0, oldZ - 3);
+        }
+        z.offsetX = 0;
+        z.offsetY = 0;
+      });
+      const zNames = zombiesHere.map((z) => z.name).join(", ");
+      addHistory(
+        room,
+        rolledSix
+          ? `💥 FUGA CRÍTICA (6 no dado)! ${mover.name} avançou +1 (→ Casa ${mover.position}) e mandou ${zNames} de volta ao Início (Casa 0)!`
+          : `🏃 FUGA! ${mover.name} escapou de ${zNames}: ${mover.name} avançou +1 (→ Casa ${mover.position}) e ${zNames} recuou 3 casas!`,
+        "highlight"
+      );
+    }
+  }
+}
+
+function resolveOverdriveCollisionAndVenus(room, mover) {
+  if (!room || !room.table || !mover || mover.eliminated) return;
+  const t = room.table;
+  const pos = mover.position || 0;
+  if (pos <= 0 || pos >= 80) return;
+
+  const isOverdrive = t.activeUniverseId === "overdrive";
+  const isPanicActive = t.activeUniverseId === "ablon-13";
+  const sameTileOthers = (room.players || []).filter(
+    (other) => other.id !== mover.id && other.charId && !other.eliminated && (other.position || 0) === pos
+  );
+  if (!sameTileOthers.length) return;
+
+  // 1. Overdrive: Colisão contra quem TEM peças (volta 5 casas, perde 1 peça rerolada no mapa).
+  //    Acontece ANTES da passiva da Venus; se a Venus tiver peças, ela sofre o impacto e sai da casa.
+  if (isOverdrive) {
+    for (const target of sameTileOthers) {
+      if ((target.pieces || 0) > 0) {
+        const oldT = target.position || 0;
+        target.position = Math.max(0, oldT - 5);
+        target.offsetX = 0;
+        target.offsetY = 0;
+        target.pieces = Math.max(0, (target.pieces || 0) - 1);
+        const respawnTile = rerollOneOverdriveToken(room);
+        addHistory(
+          room,
+          `💥 COLISÃO (Overdrive)! ${mover.name} atingiu ${target.name} na Casa ${pos}: ${target.name} voltou 5 casas (→ Casa ${target.position}) e perdeu 1 peça (rerolada na Casa ${respawnTile})!`,
+          "highlight"
+        );
+      }
+    }
+  }
+
+  // 2. Passiva base da Venus (fora do Pânico de Ablon-13): se ainda houver outro jogador na mesma casa, empurra 1 casa para trás.
+  if (!isPanicActive) {
+    const remainingSameTile = (room.players || []).filter(
+      (other) => other.id !== mover.id && other.charId && !other.eliminated && (other.position || 0) === (mover.position || 0)
+    );
+    for (const other of remainingSameTile) {
+      if (mover.charId === "venus") {
+        other.position = Math.max(0, (other.position || 0) - 1);
+        other.offsetX = 0;
+        other.offsetY = 0;
+        addHistory(room, `💗 Passiva Venus: ${other.name} voltou 1 casa (→ Casa ${other.position}).`, "info");
+      } else if (other.charId === "venus") {
+        mover.position = Math.max(0, (mover.position || 0) - 1);
+        mover.offsetX = 0;
+        mover.offsetY = 0;
+        addHistory(room, `💗 Passiva de ${other.name} (Venus): ${mover.name} voltou 1 casa (→ Casa ${mover.position}).`, "info");
+        break;
+      }
+    }
+  }
+}
+
 function checkTokenPickup(room, p) {
-  const tok = room.table.blackTokens.find((tk) => !tk.collected && tk.tileId === p.position);
+  if (!room || !room.table || !p) return;
+  // Em Ablon-13, a coleta do Canhão de Antimatéria ocorre via rolagem 2D6 ao passar/parar por uma ficha (não coleta direta)
+  if (room.table.activeUniverseId === "ablon-13") return;
+  if (room.table.activeUniverseId === "overdrive" && (p.pieces || 0) >= 2) return;
+  const tok = room.table.blackTokens.find((tk) => !tk.collected && !tk.destroyed && tk.tileId === p.position);
   if (tok) {
     tok.collected = true;
     p.pieces = (p.pieces || 0) + 1;
@@ -844,15 +1003,434 @@ function checkTokenPickup(room, p) {
   }
 }
 
+const POSITION_ACTIONS = {
+  MOVIMENTO: "MOVIMENTO",
+  AVANCO: "AVANCO",
+  RECUO: "RECUO",
+  TROCA: "TROCA",
+};
+
+const roomAutoPassTimers = new Map(); // code -> Timeout (mantido fora do objeto room para evitar JSON circular)
+
+function commitAsyncRoomUpdate(room) {
+  if (!room || !room.code) return;
+  room.revision = (room.revision || 0) + 1;
+  saveRoom(room);
+}
+
+function clearAutoPassTimer(room) {
+  if (!room) return;
+  const key = room.code || "";
+  const existing = key ? roomAutoPassTimers.get(key) : null;
+  if (existing) {
+    clearTimeout(existing);
+    roomAutoPassTimers.delete(key);
+  }
+  if (room.table) {
+    room.table.autoPassPending = false;
+  }
+}
+
+function applyPendingVolcanoCataclysm(room, expectedSeq = null) {
+  if (!room || !room.table || room.status !== "started" || room.table.activeUniverseId !== "ira-de-gaia") return false;
+  const ac = room.table.activeCataclysm;
+  if (!ac || ac.kind !== "vulcao" || !ac.volcanoPending) return false;
+  if (expectedSeq && ac.seq !== expectedSeq) return false;
+  ac.volcanoPending = false;
+
+  const activePs = (room.players || []).filter((p) => Boolean(p.charId) && !p.eliminated);
+  activePs.forEach((p) => {
+    const pos = p.position || 0;
+    if (pos <= 0 || pos >= 80) return;
+    if (pos % 2 === 0) {
+      p.position = Math.min(80, pos + 2);
+      p.offsetX = 0;
+      p.offsetY = 0;
+      addHistory(room, `🌋 Erupção (Casa par): ${p.name} avançou +2 casas (${pos} → ${p.position})!`, "event");
+    } else {
+      if (p.gaiaClimateShield) {
+        p.gaiaClimateShield = false;
+        addHistory(room, `🛡️ ${p.name} bloqueou o recuo da Erupção com o Escudo Climático!`, "highlight");
+      } else {
+        p.position = Math.max(0, pos - 1);
+        p.offsetX = 0;
+        p.offsetY = 0;
+        addHistory(room, `🌋 Erupção (Casa ímpar): ${p.name} recuou -1 casa (${pos} → ${p.position})!`, "event");
+      }
+    }
+  });
+  evaluateMatchOutcome(room);
+  return true;
+}
+
+function triggerGaiaCataclysm(room, rollerName = "Gaia") {
+  if (!room || !room.table || room.table.activeUniverseId !== "ira-de-gaia") return null;
+  const t = room.table;
+  // Sem repetição de Cataclisma: se cair no mesmo da rodada anterior, rerola automaticamente até sair diferente!
+  const prevKind = t.activeCataclysm ? t.activeCataclysm.kind : "";
+  let value = 1;
+  let cat = GAIA_CATACLYSMS[1];
+  for (let attempt = 0; attempt < 40; attempt++) {
+    value = Math.floor(Math.random() * 6) + 1;
+    cat = GAIA_CATACLYSMS[value];
+    if (!prevKind || cat.kind !== prevKind) break;
+  }
+  t.lastCataclysmSeq = (t.lastCataclysmSeq || 0) + 1;
+  t.cataclysmDie = { value, rotation: randomSpinAngles(value) };
+  t.cataclysmPending = false;
+  t.activeCataclysm = {
+    seq: t.lastCataclysmSeq,
+    value,
+    kind: cat.kind,
+    icon: cat.icon,
+    title: cat.title,
+    effect: cat.effect,
+    rollerName: rollerName || "Gaia",
+    round: t.round,
+    volcanoPending: cat.kind === "vulcao",
+  };
+  addHistory(
+    room,
+    `${cat.icon} CATACLISMA (Rodada ${t.round})! Dado de Gaia (${value}): ${cat.title}. ${cat.effect}`,
+    "highlight"
+  );
+
+  // Fallback de segurança caso nenhum cliente feche o overlay antes: aplica após ~5.4s (depois que o dado sair da tela)
+  if (cat.kind === "vulcao") {
+    const curSeq = t.lastCataclysmSeq;
+    setTimeout(() => {
+      if (applyPendingVolcanoCataclysm(room, curSeq)) {
+        commitAsyncRoomUpdate(room);
+      }
+    }, 5400);
+  }
+  return t.activeCataclysm;
+}
+
+function advanceTurnInternal(room) {
+  if (!room || !room.table || !room.players || room.players.length === 0) return;
+  const t = room.table;
+  clearAutoPassTimer(room);
+  const activeP = room.players[t.activePlayerIndex];
+  if (activeP) {
+    activeP.canAdjustEvenRoll = false;
+    activeP.evenAdjustedThisRoll = false;
+  }
+  t.pendingLandingHighlight = null;
+  t.activeRuptureAlert = null;
+  t.pendingOrionEventChoice = null;
+  t.pendingZombieDiceChoice = null;
+  t.pendingEventTargetPick = null;
+  t.pendingCannonRoll = null;
+  const total = room.players.length;
+  let nextIdx = t.activePlayerIndex;
+  let wrappedRound = false;
+  for (let step = 0; step < total; step++) {
+    nextIdx = (nextIdx + 1) % total;
+    if (nextIdx === 0) wrappedRound = true;
+    const cand = room.players[nextIdx];
+    if (cand && !cand.eliminated) break;
+  }
+  if (wrappedRound) {
+    t.round += 1;
+    if (t.activeUniverseId === "ablon-13" && t.meteorPosition < 12) {
+      t.meteorPosition += 1;
+      addHistory(room, `☄️ Fim da rodada! O Meteoro Ablon-13 avançou para ${t.meteorPosition}/12!`, "highlight");
+      applyAblonMeteorElimination(room);
+    }
+    if (t.activeUniverseId === "ira-de-gaia") {
+      triggerGaiaCataclysm(room, "Gaia");
+    }
+    // Se o avanço do meteoro acabou de eliminar o jogador que iria jogar agora, pula para o próximo vivo
+    if (room.players[nextIdx] && room.players[nextIdx].eliminated) {
+      for (let step = 0; step < total; step++) {
+        const tryIdx = (nextIdx + 1 + step) % total;
+        if (room.players[tryIdx] && !room.players[tryIdx].eliminated) {
+          nextIdx = tryIdx;
+          break;
+        }
+      }
+    }
+  }
+  t.activePlayerIndex = nextIdx;
+  const nextP = room.players[nextIdx];
+  if (nextP && !nextP.eliminated) {
+    if (nextP.nexusDisabledUntilTurn) {
+      nextP.nexusDisabledUntilTurn = false;
+      addHistory(room, `🔓 Habilidade Nexus de ${nextP.name} reativada no início do turno.`, "info");
+    }
+    addHistory(room, `⏭ Vez de ${nextP.name} (Rodada ${t.round}).`);
+  }
+}
+
+function hasPendingTurnBlockingState(room) {
+  const t = room && room.table;
+  if (!t) return true;
+  if (t.matchEndedAt || room.status !== "started") return true;
+  if (t.pendingOrionEventChoice) return true;
+  if (t.pendingZombieDiceChoice) return true;
+  if (t.pendingEventTargetPick) return true;
+  if (t.pendingCannonRoll) return true;
+  if (t.eventRollChallenge) return true;
+  if (t.pendingRupturePrompt) return true;
+  if (t.finalIncursionPrompt) return true;
+  if (
+    t.lastUniverseTransition &&
+    !t.lastUniverseTransition.allConfirmed &&
+    (t.lastUniverseTransition.requiresDimensionalQuake !== false ||
+      (Array.isArray(t.lastUniverseTransition.requiredPlayerIds) && t.lastUniverseTransition.requiredPlayerIds.length > 0))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function scheduleAutoPassTurn(room, delayMs = 1100) {
+  if (!room || !room.table || !room.players || room.players.length === 0) return;
+  clearAutoPassTimer(room);
+  if (hasPendingTurnBlockingState(room)) return;
+  room.table.autoPassPending = true;
+  const key = room.code || "";
+  const timer = setTimeout(() => {
+    if (key) roomAutoPassTimers.delete(key);
+    if (!room || !room.table) return;
+    room.table.autoPassPending = false;
+    if (hasPendingTurnBlockingState(room)) {
+      commitAsyncRoomUpdate(room);
+      return;
+    }
+    advanceTurnInternal(room);
+    evaluateMatchOutcome(room);
+    commitAsyncRoomUpdate(room);
+  }, delayMs);
+  if (key) roomAutoPassTimers.set(key, timer);
+}
+
+function computeAutoMoveForTurn(room, roller, d1, d2, diceCount) {
+  const t = room.table;
+  const base = diceCount === 2 ? d1 + d2 : d1;
+  if (roller.isZombie) {
+    return {
+      steps: base,
+      direction: roller.zombieReverse ? -1 : 1,
+      note: "",
+    };
+  }
+  if (t.activeUniverseId === "ablon-13") {
+    const afterThirdRound = (Number(t.meteorPosition) || 0) >= 3 || (Number(t.round) || 1) > 3;
+    if (afterThirdRound) {
+      return {
+        steps: base + 1,
+        direction: 1,
+        note: "Ablon-13 (+1 no movimento após 3ª rodada)",
+      };
+    }
+  }
+  if (roller.throttledPenalty && roller.throttledPenalty < 0) {
+    const pen = roller.throttledPenalty;
+    roller.throttledPenalty = 0;
+    const adjusted = Math.max(1, base + pen);
+    return {
+      steps: adjusted,
+      direction: 1,
+      note: `Throttling (${pen} no dado, mín. 1)`,
+    };
+  }
+  const gaiaKind = t.activeUniverseId === "ira-de-gaia" && t.activeCataclysm ? t.activeCataclysm.kind : "";
+  if (gaiaKind === "terremoto") {
+    if (roller.gaiaClimateShield) {
+      roller.gaiaClimateShield = false;
+      return {
+        steps: base,
+        direction: 1,
+        note: "Escudo Climático (imune ao Terremoto)",
+      };
+    }
+    const isNaturalSix = diceCount === 1 && d1 === 6;
+    const steps = isNaturalSix ? 6 : Math.max(1, base - 1);
+    return {
+      steps,
+      direction: 1,
+      note: isNaturalSix ? "Terremoto (6 natural: movimento normal)" : "Terremoto (-1 no dado, mín. 1)",
+    };
+  }
+  if (gaiaKind === "tornado") {
+    if (roller.gaiaClimateShield) {
+      roller.gaiaClimateShield = false;
+      return {
+        steps: base,
+        direction: 1,
+        note: "Escudo Climático (imune ao Tornado)",
+      };
+    }
+    // Tornado com escudo único: se houver um jogador na casa seguinte à frente (oldPos + 1),
+    // quem rolou usa esse jogador como escudo — avança normalmente e o jogador da frente recua!
+    const shieldCandidate = (room.players || []).find(
+      (other) =>
+        other.id !== roller.id &&
+        other.charId &&
+        !other.eliminated &&
+        (other.position || 0) === (roller.position || 0) + 1
+    );
+    if (shieldCandidate) {
+      return {
+        steps: base,
+        direction: 1,
+        tornadoShieldTargetId: shieldCandidate.id,
+        note: `Tornado (Escudo: ${shieldCandidate.name})`,
+      };
+    }
+    return {
+      steps: base,
+      direction: -1,
+      note: "Tornado (sentido invertido)",
+    };
+  }
+  return { steps: base, direction: 1, note: "" };
+}
+
+function executeAutomaticTurnMovement(room, roller, d1, d2, diceCount) {
+  const t = room.table;
+  const { steps, direction, note, tornadoShieldTargetId } = computeAutoMoveForTurn(room, roller, d1, d2, diceCount);
+  const oldPos = roller.position || 0;
+  let targetPos = Math.max(0, Math.min(80, oldPos + steps * direction));
+
+  // Se usou escudo único no Tornado: o jogador imediatamente à frente (oldPos + 1) recebe o recuo!
+  if (tornadoShieldTargetId) {
+    const shieldP = (room.players || []).find((p) => p.id === tornadoShieldTargetId);
+    if (shieldP) {
+      const oldS = shieldP.position || 0;
+      shieldP.position = Math.max(0, oldS - steps);
+      shieldP.offsetX = 0;
+      shieldP.offsetY = 0;
+      addHistory(
+        room,
+        `🌪️ ESCUDO NO TORNADO! ${roller.name} usou ${shieldP.name} (Casa ${oldS}) como escudo — ${shieldP.name} recuou ${steps} casa(s) (→ Casa ${shieldP.position})!`,
+        "highlight"
+      );
+    }
+  }
+
+  // Verifica se ultrapassou pelo menos 1 jogador durante o MOVIMENTO
+  let surpassedAny = false;
+  if (direction > 0 && targetPos > oldPos) {
+    room.players.forEach((other) => {
+      if (other.id !== roller.id && other.charId && !other.eliminated && other.position > oldPos && other.position < targetPos) {
+        surpassedAny = true;
+      }
+    });
+  }
+
+  const notes = [];
+  if (note) notes.push(note);
+
+  // Habilidade Nexus (Despertar) do Orion — Constante após a 1ª troca de Universo:
+  // Ao ultrapassar pelo menos 1 jogador durante o MOVIMENTO, avança +1 casa extra (ainda parte do MOVIMENTO!).
+  const hasNexusAwakened = t.activeUniverseId !== "o-alerta";
+  const nexusBlocked = Boolean(t.globalNexusSuppressed || roller.nexusDisabledUntilTurn);
+  const effectiveAwakeningChar =
+    roller.charId === "paradox" && roller.copiedAwakeningFrom ? roller.copiedAwakeningFrom : roller.charId;
+  if (hasNexusAwakened && !nexusBlocked && effectiveAwakeningChar === "orion" && surpassedAny && direction > 0 && targetPos < 80) {
+    targetPos = Math.min(80, targetPos + 1);
+    notes.push("Despertar Orion (+1 casa extra por ultrapassar)");
+  }
+
+  roller.position = targetPos;
+  roller.offsetX = 0;
+  roller.offsetY = 0;
+  t.pendingLandingHighlight = null;
+
+  // Coleta de ficha na casa (Overdrive coleta por passagem ou parada até o limite de 2 peças!)
+  if (t.activeUniverseId === "overdrive" && direction > 0 && roller.position > oldPos) {
+    collectOverdriveTokensOnPath(room, roller, oldPos, roller.position);
+  } else {
+    checkTokenPickup(room, roller);
+  }
+
+  // A Praga: Contato Zumbi × Sobrevivente acontece ANTES da passiva da Venus (Zumbi infecta Venus no toque!)
+  if (t.activeUniverseId === "a-praga") {
+    resolvePragaZombieContact(room, roller, diceCount === 1 ? d1 : steps);
+  }
+
+  // Colisão do Overdrive (contra quem tem peças) e Passiva base da Venus
+  resolveOverdriveCollisionAndVenus(room, roller);
+
+  // Zumbi inverte sentido nas extremidades
+  if (roller.isZombie) {
+    if (!roller.zombieReverse && roller.position >= 80) {
+      roller.zombieReverse = true;
+      addHistory(room, `🔄 ${roller.name} (Zumbi) bateu na casa Fim (80) e agora faz o caminho reverso!`, "highlight");
+    } else if (roller.zombieReverse && roller.position <= 0) {
+      roller.zombieReverse = false;
+      addHistory(room, `🔄 ${roller.name} (Zumbi) voltou ao Início (0) e retoma o sentido normal.`, "highlight");
+    }
+  } else {
+    roller.zombieReverse = false;
+  }
+
+  const noteSuffix = notes.length ? ` (${notes.join(" · ")})` : "";
+  addHistory(
+    room,
+    `📍 ${roller.name} realizou MOVIMENTO: Casa ${oldPos} → ${roller.position}${noteSuffix}.`
+  );
+
+  // Ablon-13: Ao passar ou parar em uma casa com ficha do Canhão de Antimatéria intacta,
+  // abre a rolagem de 2D6 do Canhão antes de encerrar o turno / disparar casa especial.
+  if (t.activeUniverseId === "ablon-13" && direction > 0 && roller.position > oldPos && !roller.isZombie) {
+    const slots = ensureCannonSlots(room);
+    const hasMissingSlots = slots.some((s) => s.status !== "collected");
+    const crossedTokens = (t.blackTokens || []).filter(
+      (tk) => !tk.collected && !tk.destroyed && tk.tileId > oldPos && tk.tileId <= roller.position
+    );
+    if (hasMissingSlots && crossedTokens.length > 0) {
+      t.cannonRollSeq = (t.cannonRollSeq || 0) + 1;
+      t.pendingCannonRoll = {
+        seq: t.cannonRollSeq,
+        playerId: roller.id,
+        playerName: roller.name,
+        crossedTileIds: crossedTokens.map((tk) => tk.tileId),
+        status: "awaiting_roll",
+        d1: null,
+        d2: null,
+        outcomes: [],
+        pendingLandingCheck: true,
+      };
+      addHistory(
+        room,
+        `⚙️ ${roller.name} passou pela peça do Canhão (Casa ${crossedTokens.map((tk) => tk.tileId).join(", ")})! Role 2D6 para tentar coletar.`,
+        "highlight"
+      );
+      applyAblonMeteorElimination(room);
+      evaluateMatchOutcome(room);
+      return;
+    }
+  }
+
+  // Apenas MOVIMENTO ativa casas especiais!
+  const triggeredSpecial =
+    oldPos !== roller.position
+      ? triggerRuptureOnLanding(room, roller, true, POSITION_ACTIONS.MOVIMENTO)
+      : false;
+  applyAblonMeteorElimination(room);
+  evaluateMatchOutcome(room);
+
+  if (!triggeredSpecial && !hasPendingTurnBlockingState(room)) {
+    scheduleAutoPassTurn(room, 1150);
+  }
+}
+
 function applyMovementPassives(room, mover, oldPos, newPos, notesArr) {
-  // 1. Altair (Constante): Sempre que ultrapassar um jogador durante o seu movimento, faça-o recuar 1 casa.
-  // 2. Orion Despertar (Constante, quando não está no universo inicial): Se ultrapassar pelo menos 1 jogador, +1 casa extra.
+  // Efeito Pânico (Ablon-13): Habilidades comuns (base) ficam desativadas; apenas Despertares Nexus funcionam.
+  const isPanicActive = Boolean(room && room.table && room.table.activeUniverseId === "ablon-13");
+
+  // 1. Altair (Constante - Comum): Sempre que ultrapassar um jogador durante o seu movimento, faça-o recuar 1 casa.
+  // 2. Orion Despertar (Constante - Nexus, quando não está no universo inicial): Se ultrapassar pelo menos 1 jogador, +1 casa extra.
   let surpassedAny = false;
   if (newPos > oldPos) {
     room.players.forEach((other) => {
       if (other.id !== mover.id && other.charId && other.position > oldPos && other.position < newPos) {
         surpassedAny = true;
-        if (mover.charId === "altair") {
+        if (!isPanicActive && mover.charId === "altair") {
           other.position = Math.max(0, other.position - 1);
           notesArr.push(`Altair fez ${other.name} recuar 1 casa`);
         }
@@ -871,18 +1449,20 @@ function applyMovementPassives(room, mover, oldPos, newPos, notesArr) {
   mover.offsetX = 0;
   mover.offsetY = 0;
 
-  // 3. Venus (Constante): Se houver outro jogador na mesma casa que você (ou cair na casa de Venus), o outro volta 1 casa.
-  room.players.forEach((other) => {
-    if (other.id !== mover.id && other.charId && other.position === mover.position && mover.position > 0 && mover.position < 80) {
-      if (mover.charId === "venus") {
-        other.position = Math.max(0, other.position - 1);
-        notesArr.push(`Passiva Venus: ${other.name} voltou 1 casa`);
-      } else if (other.charId === "venus") {
-        mover.position = Math.max(0, mover.position - 1);
-        notesArr.push(`Passiva de ${other.name} (Venus): ${mover.name} voltou 1 casa`);
+  // 3. Venus (Constante - Comum): Se houver outro jogador na mesma casa que você (ou cair na casa de Venus), o outro volta 1 casa.
+  if (!isPanicActive) {
+    room.players.forEach((other) => {
+      if (other.id !== mover.id && other.charId && other.position === mover.position && mover.position > 0 && mover.position < 80) {
+        if (mover.charId === "venus") {
+          other.position = Math.max(0, other.position - 1);
+          notesArr.push(`Passiva Venus: ${other.name} voltou 1 casa`);
+        } else if (other.charId === "venus") {
+          mover.position = Math.max(0, mover.position - 1);
+          notesArr.push(`Passiva de ${other.name} (Venus): ${mover.name} voltou 1 casa`);
+        }
       }
-    }
-  });
+    });
+  }
 
   checkTokenPickup(room, mover);
 }
@@ -956,7 +1536,9 @@ function rollTokenTile(usedTiles) {
     if (!usedTiles.has(tileId) && tileId >= 11 && tileId <= 66) return tileId;
   }
   for (let tileId = 11; tileId <= 66; tileId++) {
-    if (!usedTiles.has(tileId) && tileId % 10 >= 1 && tileId % 10 <= 6) return tileId;
+    const ten = Math.floor(tileId / 10);
+    const unit = tileId % 10;
+    if (!usedTiles.has(tileId) && ten <= unit && ten >= 1 && unit <= 6) return tileId;
   }
   return 11;
 }
@@ -1004,6 +1586,24 @@ function applyAblonMeteorElimination(room) {
       );
     }
   }
+
+  // Peças do Canhão atingidas pelo meteoro ficam DANIFICADAS (precisam tirar o número 2×: 1× para consertar, 1× para coletar)
+  const slots = ensureCannonSlots(room);
+  const tokens = room.table.blackTokens || [];
+  for (const tk of tokens) {
+    if (!tk.collected && !tk.destroyed && tk.tileId <= maxDestroyed) {
+      tk.destroyed = true;
+      const victimSlot = slots.find((s) => s.status === "missing");
+      if (victimSlot) {
+        victimSlot.status = "destroyed";
+        addHistory(
+          room,
+          `☄️ Ficha da Casa ${tk.tileId} destruída pelo meteoro! Peça #${victimSlot.num} do Canhão foi DANIFICADA (tire ${victimSlot.num} duas vezes: 1× conserta, 1× coleta).`,
+          "highlight"
+        );
+      }
+    }
+  }
 }
 
 function finishMatch(room, result) {
@@ -1011,7 +1611,11 @@ function finishMatch(room, result) {
   const uId = room.table?.activeUniverseId || "o-alerta";
   const uName = UNIVERSE_DISPLAY_NAMES[uId] || uId;
   room.status = "finished";
+  clearAutoPassTimer(room);
   room.table.pendingRupturePrompt = null;
+  room.table.pendingOrionEventChoice = null;
+  room.table.pendingZombieDiceChoice = null;
+  room.table.pendingEventTargetPick = null;
   room.table.activeRuptureAlert = null;
   room.table.finalIncursionPrompt = null;
   room.table.eventRollChallenge = null;
@@ -1085,14 +1689,39 @@ function evaluateMatchOutcome(room) {
           });
           return;
         }
-        p.position = 0;
-        addHistory(
-          room,
-          `🔄 ${p.name} cruzou a casa 80 sem 2 peças e retornou ao Início (Loop do Sistema)!`,
-          "highlight",
-          { playerId: p.id },
-          p.name
-        );
+        // Chegada na Casa 80 sem 2 peças: volta para a peça mais distante (mais atrás) no mapa;
+        // se não houver nenhuma peça solta no mapa, recua até ficar atrás do jogador com peças mais próximo.
+        const looseTokens = (t.blackTokens || []).filter((tk) => !tk.collected).sort((a, b) => a.tileId - b.tileId);
+        if (looseTokens.length > 0) {
+          const backmostTile = looseTokens[0].tileId;
+          p.position = backmostTile;
+          p.offsetX = 0;
+          p.offsetY = 0;
+          addHistory(
+            room,
+            `🔄 ${p.name} chegou à Casa 80 sem 2 peças e voltou para a peça mais atrás no mapa (Casa ${backmostTile})!`,
+            "highlight",
+            { playerId: p.id },
+            p.name
+          );
+        } else {
+          const holders = activePlayers
+            .filter((other) => other.id !== p.id && !other.eliminated && (other.pieces || 0) > 0)
+            .sort((a, b) => (b.position || 0) - (a.position || 0));
+          const targetTile = holders.length > 0 ? Math.max(0, (holders[0].position || 1) - 1) : 0;
+          p.position = targetTile;
+          p.offsetX = 0;
+          p.offsetY = 0;
+          addHistory(
+            room,
+            holders.length > 0
+              ? `🔄 ${p.name} chegou à Casa 80 sem 2 peças (sem peças soltas) e recuou para trás de ${holders[0].name} (Casa ${targetTile})!`
+              : `🔄 ${p.name} chegou à Casa 80 sem 2 peças e voltou ao Início!`,
+            "highlight",
+            { playerId: p.id },
+            p.name
+          );
+        }
       }
     }
     return;
@@ -1156,7 +1785,10 @@ function evaluateMatchOutcome(room) {
     }
     const totalPieces = activePlayers.reduce((s, p) => s + (p.pieces || 0), 0);
     const collectedTokens = (t.blackTokens || []).filter((tk) => tk.collected).length;
-    const cannonBuilt = Math.max(totalPieces, collectedTokens) >= 6;
+    const cannonBuilt =
+      Array.isArray(t.cannonSlots) && t.cannonSlots.length === 6
+        ? t.cannonSlots.every((s) => s.status === "collected")
+        : Math.max(totalPieces, collectedTokens) >= 6;
     const reached = alive.find((p) => p.position >= 80);
     if (cannonBuilt && reached) {
       finishMatch(room, {
@@ -1234,6 +1866,12 @@ function resetBoardForNewMatch(room, { keepCharacters = true, startImmediately =
   t.lastEventResult = null;
   t.recentRolls = [];
   t.meteorPosition = 0;
+  t.globalNexusSuppressed = false;
+  room.players.forEach((p) => {
+    p.nexusDisabledUntilTurn = false;
+    p.throttledPenalty = 0;
+    p.gaiaClimateShield = false;
+  });
   t.blackTokens = [];
   t.matchResult = null;
   t.rematchVote = null;
@@ -1314,10 +1952,13 @@ function spawnBlackTokens(room) {
   while (tokens.length < 6) {
     const tileId = rollTokenTile(usedTiles);
     usedTiles.add(tileId);
-    tokens.push({ tileId, collected: false });
+    tokens.push({ tileId, collected: false, destroyed: false });
   }
   tokens.sort((a, b) => a.tileId - b.tileId);
   room.table.blackTokens = tokens;
+  if (room.table.activeUniverseId === "ablon-13") {
+    room.table.cannonSlots = createDefaultCannonSlots();
+  }
   return tokens;
 }
 
@@ -1325,7 +1966,10 @@ function spawnBlackTokens(room) {
 function resetUniverseState(room, nextU) {
   const t = room.table;
   t.round = 1;
+  t.diceCount = nextU === "ablon-13" ? 2 : 1;
   t.blackTokens = [];
+  t.cannonSlots = nextU === "ablon-13" ? createDefaultCannonSlots() : [];
+  t.pendingCannonRoll = null;
   room.players.forEach((p) => {
     p.pieces = 0;
     p.isZombie = false;
@@ -1338,6 +1982,12 @@ function resetUniverseState(room, nextU) {
     if (p.charId === "paradox") p.copiedAwakeningFrom = null;
   });
   t.meteorPosition = 0;
+  t.globalNexusSuppressed = false;
+  room.players.forEach((p) => {
+    p.nexusDisabledUntilTurn = false;
+    p.throttledPenalty = 0;
+    p.gaiaClimateShield = false;
+  });
   t.lastEventResult = null;
   t.pendingRupturePrompt = null;
   t.finalIncursionPrompt = null;
@@ -1355,12 +2005,47 @@ function resetUniverseState(room, nextU) {
     const tokens = spawnBlackTokens(room);
     addHistory(room, `⚙️ 6 peças sorteadas nas casas: ${tokens.map((tk) => tk.tileId).join(", ")}.`, "highlight");
   }
+
+  // A Praga: Paciente Zero garantido na ativação!
+  // O último jogador da trilha (empate = último na ordem de turno) vira Zumbi e vai para 1 casa atrás do pelotão (sem ativar efeito de casa).
+  if (nextU === "a-praga") {
+    const activePs = (room.players || []).filter((p) => Boolean(p.charId) && !p.eliminated);
+    if (activePs.length > 0) {
+      const minPos = Math.min(...activePs.map((p) => p.position || 0));
+      const tiedLast = activePs.filter((p) => (p.position || 0) === minPos);
+      const patientZero = tiedLast[tiedLast.length - 1]; // último na ordem de turno
+      patientZero.isZombie = true;
+      patientZero.zombieReverse = false;
+      const ahead = activePs
+        .filter((p) => p.id !== patientZero.id && (p.position || 0) > (patientZero.position || 0))
+        .sort((a, b) => (a.position || 0) - (b.position || 0));
+      if (ahead.length > 0) {
+        const targetTile = Math.max(0, (ahead[0].position || 1) - 1);
+        patientZero.position = targetTile;
+        patientZero.offsetX = 0;
+        patientZero.offsetY = 0;
+        addHistory(
+          room,
+          `🧟 PACIENTE ZERO! ${patientZero.name} foi infectado e posicionado atrás do pelotão (Casa ${targetTile}, sem ativar efeito de casa)!`,
+          "highlight"
+        );
+      } else {
+        addHistory(
+          room,
+          `🧟 PACIENTE ZERO! ${patientZero.name} foi infectado na ativação de A Praga (Casa ${patientZero.position})!`,
+          "highlight"
+        );
+      }
+    }
+  }
 }
 
 function activateNextUniverse(room, triggerSource, actorName, options = {}) {
   const t = room.table;
   const fromUniverseId = t.activeUniverseId;
-  const requiresDimensionalQuake = options.requiresDimensionalQuake !== false;
+  // Abalo Dimensional existe SOMENTE na Incursão Final (Casa 79); trocas normais de universo não recuam ninguém.
+  const requiresDimensionalQuake = Boolean(options.isFinalIncursion);
+  const quakeStepsVal = requiresDimensionalQuake ? (options.quakeSteps || -20) : 0;
   const activePlayers = room.players.filter((p) => Boolean(p.charId));
   const requiredPlayerIds = (activePlayers.length ? activePlayers : room.players).map((p) => p.id);
 
@@ -1382,13 +2067,13 @@ function activateNextUniverse(room, triggerSource, actorName, options = {}) {
       confirmedPlayerIds: [],
       allConfirmed: false,
       requiresDimensionalQuake,
-      quakeSteps: options.quakeSteps || -10,
+      quakeSteps: quakeStepsVal,
       quakeApplied: !requiresDimensionalQuake,
     };
     addHistory(
       room,
       `💥 ${triggerSource}! Limite de 2 trocas de Universo atingido (mantém-se ${fromUniverseId.toUpperCase()}). ${
-        requiresDimensionalQuake ? `Aguardando confirmação dos jogadores para o Abalo Dimensional (${options.quakeSteps || -10} casas)!` : ""
+        requiresDimensionalQuake ? `Aguardando confirmação dos jogadores para o Abalo Dimensional (${quakeStepsVal} casas)!` : ""
       }`,
       "highlight"
     );
@@ -1419,6 +2104,9 @@ function activateNextUniverse(room, triggerSource, actorName, options = {}) {
 
   resetUniverseState(room, nextU);
 
+  const finalRequiresQuake = requiresDimensionalQuake;
+  const finalQuakeSteps = quakeStepsVal;
+
   t.universeTransitionSeqCounter = (t.universeTransitionSeqCounter || t.lastUniverseTransition?.seq || 0) + 1;
   t.lastUniverseTransition = {
     seq: t.universeTransitionSeqCounter,
@@ -1435,32 +2123,102 @@ function activateNextUniverse(room, triggerSource, actorName, options = {}) {
     requiredPlayerIds,
     confirmedPlayerIds: [],
     allConfirmed: false,
-    requiresDimensionalQuake,
-    quakeSteps: options.quakeSteps || -10,
-    quakeApplied: !requiresDimensionalQuake,
+    requiresDimensionalQuake: finalRequiresQuake,
+    quakeSteps: finalQuakeSteps,
+    quakeApplied: !finalRequiresQuake,
   };
 
   addHistory(
     room,
     `🌌 ${triggerSource}! Novo Universo Ativo (${t.universeChangesCount}/2): ${nextU.toUpperCase()}! ${
-      requiresDimensionalQuake ? `Aguardando confirmação de todos para o Abalo Dimensional (${options.quakeSteps || -10} casas)!` : ""
+      finalRequiresQuake
+        ? `Aguardando confirmação de todos para o Abalo Dimensional (${finalQuakeSteps} casas)!`
+        : "Sem Abalo Dimensional neste universo — confirme as regras para continuar!"
     }`,
     "highlight"
   );
   return t.lastUniverseTransition;
 }
 
-function triggerRuptureOnLanding(room, targetP, triggerAllowed = true) {
+function executeEventNexusRoll(room, actor, { tileId, universeId } = {}) {
   const t = room.table;
-  if (!triggerAllowed || targetP.isZombie) {
-    return;
+  const eventUniverseId = universeId || t.activeUniverseId;
+  const resolvedTileId = typeof tileId === "number" ? tileId : actor.position;
+  t.activeRuptureAlert = null;
+
+  const d1 = Math.floor(Math.random() * 6) + 1;
+  const d2 = Math.floor(Math.random() * 6) + 1;
+  const sum = d1 + d2;
+  t.eventDiceValues = [d1, d2];
+  t.eventDiceRotation = {
+    d1: randomSpinAngles(d1),
+    d2: randomSpinAngles(d2),
+  };
+  t.lastEventRollSeq = (t.lastEventRollSeq || 0) + 1;
+
+  const isRupture = isRuptureEventForUniverse(eventUniverseId, sum);
+  let transitionInfo = null;
+  if (isRupture) {
+    transitionInfo = activateNextUniverse(
+      room,
+      `Ruptura Detectada (${d1}+${d2}=${sum})`,
+      actor.name,
+      { requiresDimensionalQuake: true, quakeSteps: -10 }
+    );
+  }
+
+  t.lastEventResult = {
+    d1,
+    d2,
+    sum,
+    universeId: eventUniverseId,
+    isRupture,
+    transition: transitionInfo,
+    applied: false,
+    seq: t.lastEventRollSeq,
+    rolledByName: actor.name,
+    rolledById: actor.id,
+    tileId: resolvedTileId,
+    autoRolled: true,
+  };
+  // Desafios interativos (rolagem de dado / seleção de jogador) só abrem DEPOIS que o popup do evento fechar
+  t.eventRollChallenge = null;
+  t.pendingEventTargetPick = null;
+
+  t.rupturePromptSeq = (t.rupturePromptSeq || t.pendingRupturePrompt?.seq || 0) + 1;
+  t.pendingRupturePrompt = {
+    seq: t.rupturePromptSeq,
+    playerId: actor.id,
+    playerName: actor.name,
+    charId: actor.charId,
+    tileId: resolvedTileId,
+    universeId: eventUniverseId,
+    status: "rolled",
+    sum,
+    d1,
+    d2,
+  };
+
+  addHistory(
+    room,
+    `⚡ ${actor.name} ativou o Evento Nexus (Casa ${resolvedTileId}) e rolou 2D6: [${d1} + ${d2} = ${sum}].`,
+    "event"
+  );
+  return t.lastEventResult;
+}
+
+function triggerRuptureOnLanding(room, targetP, triggerAllowed = true, actionType = POSITION_ACTIONS.MOVIMENTO) {
+  const t = room.table;
+  // Regra oficial: casas especiais SÓ ativam durante o MOVIMENTO (nunca por AVANCO, RECUO ou TROCA)
+  if (!triggerAllowed || actionType !== POSITION_ACTIONS.MOVIMENTO || targetP.isZombie) {
+    return false;
   }
 
   // Ira de Gaia — Tsunami: todas as casas especiais ficam inativas nesta rodada
   const tsunamiActive = t.activeUniverseId === "ira-de-gaia" && t.activeCataclysm && t.activeCataclysm.kind === "tsunami";
   if (tsunamiActive && (targetP.position === 30 || targetP.position === 79 || RUPTURE_TILES.has(targetP.position))) {
     addHistory(room, `🌊 ${targetP.name} parou na Casa ${targetP.position}, mas as casas especiais estão inativas pelo Tsunami!`, "info");
-    return;
+    return false;
   }
 
   // Casa 30: Ponto de Convergência (1ª vez na partida troca de universo com hexágono + confirmação + Abalo Dimensional de -10 casas; depois fica desabilitado!)
@@ -1473,10 +2231,11 @@ function triggerRuptureOnLanding(room, targetP, triggerAllowed = true) {
         quakeSteps: -10,
         triggeredByPlayerId: targetP.id,
       });
+      return true;
     } else {
       addHistory(room, `📍 ${targetP.name} parou na Casa 30 (Ponto de Convergência já utilizado e desabilitado nesta partida).`);
+      return false;
     }
-    return;
   }
 
   // Casa 79: Incursão Final — Evento Épico onde TODOS os jogadores acompanham a rolagem de 1D6 ao vivo!
@@ -1499,7 +2258,7 @@ function triggerRuptureOnLanding(room, targetP, triggerAllowed = true) {
       `⚠️ INCURSÃO FINAL! ${targetP.name} alcançou a Casa 79! Todos os agentes acompanham a rolagem decisiva de 1D6!`,
       "highlight"
     );
-    return;
+    return true;
   }
 
   // Casas de Evento Nexus (?): 5, 10, 15, 20, 25, 35, 40, 45, 50, 55, 60, 65, 70, 75
@@ -1508,7 +2267,7 @@ function triggerRuptureOnLanding(room, targetP, triggerAllowed = true) {
     if (t.activeRuptureAlert && t.activeRuptureAlert.playerId === targetP.id) {
       t.activeRuptureAlert = null;
     }
-    return;
+    return false;
   }
 
   const meteorDisabled = t.activeUniverseId === "ablon-13" && (t.meteorPosition || 0) >= 7;
@@ -1518,33 +2277,35 @@ function triggerRuptureOnLanding(room, targetP, triggerAllowed = true) {
       `🚫 ${targetP.name} parou na casa ${targetP.position} (?), mas os Pontos de Ruptura estão desabilitados pelo Meteoro Ablon-13 (Rodada 7+)!`,
       "info"
     );
-    return;
+    return false;
   }
 
-  t.ruptureAlertSeqCounter = (t.ruptureAlertSeqCounter || 0) + 1;
-  t.activeRuptureAlert = {
-    seq: t.ruptureAlertSeqCounter,
-    tileId: targetP.position,
-    playerId: targetP.id,
-    playerName: targetP.name,
-  };
+  // Habilidade Comum do Orion (Constante — ativa a partida inteira, EXCETO sob o Efeito Pânico em Ablon-13):
+  // Ao parar numa casa de Evento Nexus durante o MOVIMENTO, pergunta somente para ele se deseja ativar o evento!
+  if (targetP.charId === "orion" && t.activeUniverseId !== "ablon-13") {
+    t.orionChoiceSeq = (t.orionChoiceSeq || 0) + 1;
+    t.pendingOrionEventChoice = {
+      seq: t.orionChoiceSeq,
+      playerId: targetP.id,
+      playerName: targetP.name,
+      charId: "orion",
+      tileId: targetP.position,
+      universeId: t.activeUniverseId,
+    };
+    addHistory(
+      room,
+      `🛡️ ${targetP.name} (Orion) parou na Casa ${targetP.position} (?) — decidindo se ativa o Evento Nexus.`,
+      "event"
+    );
+    return true;
+  }
 
-  // Abre a tela de eventos exclusivamente para o jogador que caiu no Ponto de Ruptura!
-  t.rupturePromptSeq = (t.rupturePromptSeq || t.pendingRupturePrompt?.seq || 0) + 1;
-  t.pendingRupturePrompt = {
-    seq: t.rupturePromptSeq,
-    playerId: targetP.id,
-    playerName: targetP.name,
-    charId: targetP.charId,
+  // Demais personagens: já rola automaticamente os 2D6 e exibe a animação + evento para TODOS (incluindo espectadores)!
+  executeEventNexusRoll(room, targetP, {
     tileId: targetP.position,
     universeId: t.activeUniverseId,
-    status: "awaiting_roll",
-  };
-  addHistory(
-    room,
-    `⚡ ${targetP.name} caiu no Ponto de Ruptura (Casa ${targetP.position}) e está rolando o Evento Nexus (2D6).`,
-    "event"
-  );
+  });
+  return true;
 }
 
 function matchLogFilePath(code) {
@@ -1770,6 +2531,10 @@ function createInitialRoom({ nickname, roomName, visibility, characterMode, asTv
       convergence30Used: false,
       lastUniverseTransition: null,
       pendingRupturePrompt: null,
+      pendingOrionEventChoice: null,
+      pendingZombieDiceChoice: null,
+      pendingEventTargetPick: null,
+      autoPassPending: false,
       diceCount: 1,
       diceValues: [1, 6],
       diceRotation: {
@@ -1787,6 +2552,8 @@ function createInitialRoom({ nickname, roomName, visibility, characterMode, asTv
       lastEventResult: null,
       meteorPosition: 0,
       blackTokens: [],
+      cannonSlots: [],
+      pendingCannonRoll: null,
       history: [
         {
           id: "init",
@@ -1810,12 +2577,12 @@ function createInitialRoom({ nickname, roomName, visibility, characterMode, asTv
 
 // Dado do Cataclisma (Ira de Gaia): 1 Terremoto | 2-3 Vulcão | 4-5 Tsunami | 6 Tornado
 const GAIA_CATACLYSMS = {
-  1: { kind: "terremoto", icon: "🏚️", title: "Terremoto", effect: "Todos rolam -2 no dado de movimento (mínimo 1). Se tirar 6, avança normalmente." },
-  2: { kind: "vulcao", icon: "🌋", title: "Erupção Vulcânica", effect: "Se ao rolar o dado cair em uma casa ímpar, volta 2 casas." },
-  3: { kind: "vulcao", icon: "🌋", title: "Erupção Vulcânica", effect: "Se ao rolar o dado cair em uma casa ímpar, volta 2 casas." },
-  4: { kind: "tsunami", icon: "🌊", title: "Tsunami", effect: "Todas as casas especiais ficam inativas nesta rodada." },
-  5: { kind: "tsunami", icon: "🌊", title: "Tsunami", effect: "Todas as casas especiais ficam inativas nesta rodada." },
-  6: { kind: "tornado", icon: "🌪️", title: "Tornado", effect: "Recue o valor rolado no dado de movimento nesta rodada." },
+  1: { kind: "terremoto", icon: "🏚️", title: "Terremoto", effect: "Aplica -1 no dado de movimento (mínimo 1). Quem tirar 6 escapa e avança normalmente." },
+  2: { kind: "vulcao", icon: "🌋", title: "Erupção Vulcânica", effect: "Jogadores em casas pares avançam 2 casas; jogadores em casas ímpares recuam 1 casa." },
+  3: { kind: "vulcao", icon: "🌋", title: "Erupção Vulcânica", effect: "Jogadores em casas pares avançam 2 casas; jogadores em casas ímpares recuam 1 casa." },
+  4: { kind: "tsunami", icon: "🌊", title: "Tsunami", effect: "Todas as casas especiais (?) ficam inativas nesta rodada." },
+  5: { kind: "tsunami", icon: "🌊", title: "Tsunami", effect: "Todas as casas especiais (?) ficam inativas nesta rodada." },
+  6: { kind: "tornado", icon: "🌪️", title: "Tornado", effect: "Recue o valor rolado. Se houver jogador na casa seguinte à frente, use-o como escudo único (você avança e ele recua)." },
 };
 
 // Ângulos 3D exatos das 6 faces do cubo em CSS (igual ao dados.js do Zombicide)
@@ -1915,26 +2682,469 @@ function getBearerToken(req) {
 
 const EVENT_ROLL_CHALLENGES = {
   "o-alerta": {
-    7: { title: "Teste de Risco", effect: "Todos rolam 1 dado. Quem tirar o menor número recua 1 casa (empates também recuam).", diceCount: 1, scope: "all", summaryRule: "lowest" },
+    3: { title: "Movimento Extra", effect: "Role 1 dado e avance automaticamente as casas.", diceCount: 1, scope: "self", summaryRule: "extra_move" },
+    7: { title: "Teste de Risco", effect: "Todos rolam 1 dado. Quem tirar o menor número recua 1 casa (empates também recuam).", diceCount: 1, scope: "all", summaryRule: "lowest", retreatDelta: -1 },
   },
-  "apocalipse-z": {
-    7: { title: "Teste de Sobrevivência", effect: "Todos os sobreviventes rolam 1 dado; quem tirar ímpar recua 1 casa.", diceCount: 1, scope: "survivors", summaryRule: "odd" },
+  "a-praga": {
+    7: { title: "Teste de Sobrevivência", effect: "Todos os sobreviventes rolam 1 dado; quem tirar ímpar recua 1 casa.", diceCount: 1, scope: "survivors", summaryRule: "odd", retreatDelta: -1 },
   },
   "ablon-13": {
     5: { title: "Turbulência", effect: "Role 1 dado. 1–3 = volte 1 casa, 4–6 = avance 1 casa.", diceCount: 1, scope: "self", summaryRule: "low_high" },
+    6: { title: "Impulso Extra", effect: "Role 1 dado para se movimentar novamente.", diceCount: 1, scope: "self", summaryRule: "extra_move" },
   },
   "overdrive": {
+    4: { title: "Loop Positivo", effect: "Role 1 dado e avance automaticamente a quantidade de casas que tirar.", diceCount: 1, scope: "self", summaryRule: "extra_move" },
     7: { title: "Bifurcação Binária", effect: "Role 1 dado. 1–3 = volte 1 casa, 4–6 = avance 1 casa.", diceCount: 1, scope: "self", summaryRule: "low_high" },
     9: { title: "Busca de Código", effect: "Role 1 dado de evento: se tirar 6, avance para a peça mais próxima.", diceCount: 1, scope: "self", summaryRule: "six_bonus" },
+    10: { title: "Rollback Forçado", effect: "Role 1 dado e recue automaticamente a quantidade de casas que tirar.", diceCount: 1, scope: "self", summaryRule: "retreat_val" },
   },
   "elisia": {
-    9: { title: "Disputa Direta", effect: "Escolha qualquer jogador da partida; vocês rolam 1 dado e quem tirar o menor número volta 3 casas.", diceCount: 1, scope: "pick", summaryRule: "lowest" },
-    11: { title: "Balança de Shar'eem", effect: "Role 2 dados e indique um jogador para avançar a quantidade de um dado e outro para recuar a quantidade do outro (os jogadores executam o movimento).", diceCount: 2, scope: "self", summaryRule: "balance" },
+    4: { title: "Passo Dobrado", effect: "Role 1 dado e avance o dobro do valor tirado.", diceCount: 1, scope: "self", summaryRule: "double_val" },
+    9: { title: "Disputa Direta", effect: "Escolha qualquer jogador da partida; vocês rolam 1 dado e quem tirar o menor número volta 3 casas.", diceCount: 1, scope: "pick", summaryRule: "lowest", retreatDelta: -3 },
+    11: { title: "Balança de Shar'eem", effect: "Role 2 dados e indique um jogador para avançar a quantidade de um dado e outro para recuar a quantidade do outro.", diceCount: 2, scope: "self", summaryRule: "balance" },
   },
   "ira-de-gaia": {
-    7: { title: "Seleção Natural", effect: "Todos rolam 1 dado: quem tirar o menor número volta 3 casas e quem tirar o maior avança 2.", diceCount: 1, scope: "all", summaryRule: "lowest_highest" },
+    7: { title: "Seleção Natural", effect: "Todos rolam 1 dado: quem tirar o menor número volta 3 casas e quem tirar o maior avança 2.", diceCount: 1, scope: "all", summaryRule: "lowest_highest", retreatDelta: -3, bonusDelta: 2 },
   },
 };
+
+const EVENT_AUTO_SPECS = {
+  "o-alerta": {
+    3: { kind: "roll_challenge" },
+    4: { kind: "self_and_leader_move", selfDelta: -2, leaderDelta: -2 },
+    5: { kind: "self_move", delta: 4 },
+    6: { kind: "self_move", delta: 3 },
+    7: { kind: "roll_challenge" },
+    8: { kind: "pick_target_move", title: "Sabotagem", prompt: "Escolha um jogador para recuar 2 casas:", targetFilter: "others", selfDelta: 0, targetDelta: -2 },
+    9: { kind: "all_move", delta: 2, scope: "all" },
+    10: { kind: "pick_target_move", title: "Puxão Duplo", prompt: "Você recuará 3 casas. Escolha um jogador à sua frente para recuar 3 casas também:", targetFilter: "ahead", selfDelta: -3, targetDelta: -3 },
+    11: { kind: "self_move", delta: 5 },
+  },
+  "a-praga": {
+    3: { kind: "pick_target_move", title: "Fuga e Empurrão", prompt: "Você avançará 3 casas. Escolha outro jogador para recuar 1 casa:", targetFilter: "others", selfDelta: 3, targetDelta: -1 },
+    4: { kind: "self_move", delta: -2 },
+    5: { kind: "infect_self" },
+    6: { kind: "pick_target_move", title: "Apoio Tático", prompt: "Escolha outro jogador para avançar 2 casas:", targetFilter: "others", selfDelta: 0, targetDelta: 2 },
+    7: { kind: "roll_challenge" },
+    8: { kind: "all_move", delta: 2, scope: "survivors" },
+    9: { kind: "infect_self" },
+    10: { kind: "retreat_to_nearest_human_behind", fallbackDelta: -3 },
+    11: { kind: "horde_advance_or_retreat", fallbackDelta: -2 },
+    12: { kind: "infect_self" },
+  },
+  "ablon-13": {
+    3: { kind: "odd_tiles_retreat", delta: -1 },
+    4: { kind: "collect_nearest_cannon" },
+    5: { kind: "roll_challenge" },
+    6: { kind: "roll_challenge" },
+    7: { kind: "all_move", delta: 1, scope: "all" },
+    8: { kind: "self_move", delta: 2 },
+    9: { kind: "disable_actor_nexus" },
+    10: { kind: "pick_target_move", title: "Avanço em Dupla", prompt: "Escolha outro jogador para avançar 3 casas com você:", targetFilter: "others", selfDelta: 3, targetDelta: 3 },
+    11: { kind: "disable_global_nexus_until_4" },
+    12: { kind: "meteor_delta", delta: -1 },
+  },
+  "overdrive": {
+    3: { kind: "pick_target_move", title: "Overclock & Glitch", prompt: "Você avançará 3 casas. Escolha outro jogador para recuar 1 casa:", targetFilter: "others", selfDelta: 3, targetDelta: -1 },
+    4: { kind: "roll_challenge" },
+    5: { kind: "all_move", delta: 1, scope: "all" },
+    6: { kind: "self_move", delta: -1 },
+    7: { kind: "roll_challenge" },
+    8: { kind: "if_has_piece_move", delta: 2 },
+    9: { kind: "roll_challenge" },
+    10: { kind: "roll_challenge" },
+    11: { kind: "pick_target_throttle", title: "Throttling", prompt: "Escolha outro jogador para reduzir a próxima rolagem de dado dele em 2:", penalty: -2 },
+    12: { kind: "self_move", delta: 4 },
+  },
+  "elisia": {
+    4: { kind: "roll_challenge" },
+    9: { kind: "roll_challenge" },
+    11: { kind: "roll_challenge" },
+  },
+  "ira-de-gaia": {
+    3: { kind: "shockwave_retreat", radius: 3, delta: -2 },
+    4: { kind: "self_and_leader_move", selfDelta: -2, leaderDelta: -4, onlyLeaderIfSelf: true },
+    5: { kind: "tailwind_move", normalDelta: 2, leaderDelta: 1 },
+    6: { kind: "all_move", delta: -1, scope: "others" },
+    7: { kind: "roll_challenge" },
+    8: { kind: "rescue_behind_move", delta: 2 },
+    9: { kind: "even_tiles_retreat", delta: -2 },
+    10: { kind: "self_move", delta: 3, climateShield: true },
+    11: { kind: "self_and_last_move", selfDelta: 4, lastDelta: 3 },
+  },
+};
+
+function isPlayerImmuneToEventMovement(room, p) {
+  if (!room || !room.table || !p) return false;
+  const hasNexusAwakened = room.table.activeUniverseId !== "o-alerta";
+  const effectiveAwakening = p.charId === "paradox" && p.copiedAwakeningFrom ? p.copiedAwakeningFrom : p.charId;
+  return Boolean(hasNexusAwakened && effectiveAwakening === "nebula");
+}
+
+function applyEventPositionDelta(room, targetP, delta, reasonLabel = "Evento Nexus") {
+  if (!room || !targetP || !delta) return false;
+  if (isPlayerImmuneToEventMovement(room, targetP)) {
+    addHistory(room, `🛡️ ${targetP.name} (Despertar Nebula) é imune a movimentos de Eventos Nexus!`, "highlight");
+    return false;
+  }
+  const oldPos = targetP.position || 0;
+  const nextPos = Math.max(0, Math.min(80, oldPos + delta));
+  const actionType = delta >= 0 ? POSITION_ACTIONS.AVANCO : POSITION_ACTIONS.RECUO;
+  targetP.position = nextPos;
+  targetP.offsetX = 0;
+  targetP.offsetY = 0;
+  checkTokenPickup(room, targetP);
+  applyAblonMeteorElimination(room);
+  addHistory(
+    room,
+    `⚡ ${reasonLabel} (${actionType}): ${targetP.name} Casa ${oldPos} → ${targetP.position}.`,
+    "event"
+  );
+  return true;
+}
+
+function schedulePostPopupAction(room, fn, delayMs = 280) {
+  setTimeout(() => {
+    if (!room || !room.table || room.status !== "started") return;
+    fn();
+    evaluateMatchOutcome(room);
+    commitAsyncRoomUpdate(room);
+    if (!hasPendingTurnBlockingState(room)) {
+      scheduleAutoPassTurn(room, 1100);
+    }
+  }, delayMs);
+}
+
+function applyResolvedRollChallengeEffects(room, ch) {
+  if (!room || !ch || ch.applied) return;
+  ch.applied = true;
+  const rollsMap = ch.rolls || {};
+  const entries = (ch.targetIds || [])
+    .map((id) => ({ id, p: room.players.find((pl) => pl.id === id), r: rollsMap[id] }))
+    .filter((x) => x.p && x.r);
+  if (!entries.length) return;
+
+  if (ch.summaryRule === "extra_move") {
+    const actor = entries[0].p;
+    const steps = entries[0].r.sum;
+    applyEventPositionDelta(room, actor, steps, ch.title || "Movimento Extra");
+  } else if (ch.summaryRule === "retreat_val") {
+    const actor = entries[0].p;
+    const steps = entries[0].r.sum;
+    applyEventPositionDelta(room, actor, -steps, ch.title || "Recuo");
+  } else if (ch.summaryRule === "double_val") {
+    const actor = entries[0].p;
+    const steps = entries[0].r.sum * 2;
+    applyEventPositionDelta(room, actor, steps, ch.title || "Passo Dobrado");
+  } else if (ch.summaryRule === "low_high") {
+    const actor = entries[0].p;
+    const delta = entries[0].r.sum <= 3 ? -1 : 1;
+    applyEventPositionDelta(room, actor, delta, ch.title || "Evento");
+  } else if (ch.summaryRule === "lowest") {
+    const minVal = Math.min(...entries.map((x) => x.r.sum));
+    const delta = typeof ch.retreatDelta === "number" ? ch.retreatDelta : -1;
+    entries
+      .filter((x) => x.r.sum === minVal)
+      .forEach((x) => applyEventPositionDelta(room, x.p, delta, `${ch.title} (menor: ${minVal})`));
+  } else if (ch.summaryRule === "lowest_highest") {
+    const minVal = Math.min(...entries.map((x) => x.r.sum));
+    const maxVal = Math.max(...entries.map((x) => x.r.sum));
+    const retreatDelta = typeof ch.retreatDelta === "number" ? ch.retreatDelta : -3;
+    const bonusDelta = typeof ch.bonusDelta === "number" ? ch.bonusDelta : 2;
+    entries
+      .filter((x) => x.r.sum === minVal)
+      .forEach((x) => applyEventPositionDelta(room, x.p, retreatDelta, `${ch.title} (menor: ${minVal})`));
+    if (maxVal !== minVal) {
+      entries
+        .filter((x) => x.r.sum === maxVal)
+        .forEach((x) => applyEventPositionDelta(room, x.p, bonusDelta, `${ch.title} (maior: ${maxVal})`));
+    }
+  } else if (ch.summaryRule === "odd") {
+    const delta = typeof ch.retreatDelta === "number" ? ch.retreatDelta : -1;
+    entries
+      .filter((x) => x.r.sum % 2 === 1)
+      .forEach((x) => applyEventPositionDelta(room, x.p, delta, `${ch.title} (ímpar: ${x.r.sum})`));
+  } else if (ch.summaryRule === "six_bonus") {
+    const actor = entries[0].p;
+    if (entries[0].r.sum === 6) {
+      const avail = (room.table.blackTokens || []).filter((tk) => !tk.collected);
+      if (avail.length) {
+        avail.sort((a, b) => Math.abs(a.tileId - actor.position) - Math.abs(b.tileId - actor.position));
+        const delta = avail[0].tileId - actor.position;
+        applyEventPositionDelta(room, actor, delta, ch.title || "Busca de Código");
+      }
+    }
+  }
+}
+
+function resolvePendingEventAfterPopup(room, fallbackPlayer) {
+  const t = room.table;
+  const evRes = t.lastEventResult;
+  t.pendingRupturePrompt = null;
+  t.activeRuptureAlert = null;
+
+  if (!evRes || evRes.applied || evRes.isRupture) {
+    if (!hasPendingTurnBlockingState(room)) {
+      scheduleAutoPassTurn(room, 550);
+    }
+    return;
+  }
+
+  evRes.applied = true;
+  const actor = room.players.find((p) => p.id === evRes.rolledById) || room.players[t.activePlayerIndex] || fallbackPlayer;
+  const uSpecs = EVENT_AUTO_SPECS[evRes.universeId] || {};
+  const spec = uSpecs[evRes.sum];
+
+  if (!spec || !actor) {
+    if (!hasPendingTurnBlockingState(room)) {
+      scheduleAutoPassTurn(room, 550);
+    }
+    return;
+  }
+
+  const activePlayers = (room.players || []).filter((p) => Boolean(p.charId) && !p.eliminated);
+
+  if (spec.kind === "roll_challenge") {
+    const ch = buildEventRollChallenge(room, actor, evRes.universeId, evRes.sum);
+    if (ch) {
+      t.eventRollChallenge = ch;
+      return;
+    }
+  } else if (spec.kind === "self_move") {
+    schedulePostPopupAction(room, () => {
+      applyEventPositionDelta(room, actor, spec.delta, `Evento #${evRes.sum}`);
+      if (spec.climateShield) {
+        actor.gaiaClimateShield = true;
+        addHistory(room, `🛡️ ${actor.name} ativou o Escudo Climático (imune ao próximo Cataclisma)!`, "highlight");
+      }
+    });
+    return;
+  } else if (spec.kind === "shockwave_retreat") {
+    schedulePostPopupAction(room, () => {
+      const originPos = actor.position || 0;
+      const radius = spec.radius || 3;
+      const affected = activePlayers.filter((p) => Math.abs((p.position || 0) - originPos) <= radius);
+      affected.forEach((p) => applyEventPositionDelta(room, p, spec.delta || -2, `Evento #${evRes.sum} (Onda de Choque)`));
+    });
+    return;
+  } else if (spec.kind === "tailwind_move") {
+    schedulePostPopupAction(room, () => {
+      const maxPos = activePlayers.length ? Math.max(...activePlayers.map((p) => p.position || 0)) : 0;
+      activePlayers.forEach((p) => {
+        const d = (p.position || 0) === maxPos ? (spec.leaderDelta ?? 1) : (spec.normalDelta ?? 2);
+        applyEventPositionDelta(room, p, d, `Evento #${evRes.sum} (Vento de Cauda)`);
+      });
+    });
+    return;
+  } else if (spec.kind === "rescue_behind_move") {
+    schedulePostPopupAction(room, () => {
+      const behind = activePlayers
+        .filter((p) => p.id !== actor.id && (p.position || 0) < (actor.position || 0))
+        .sort((a, b) => (b.position || 0) - (a.position || 0));
+      applyEventPositionDelta(room, actor, spec.delta || 2, `Evento #${evRes.sum} (Resgate)`);
+      if (behind.length > 0) {
+        applyEventPositionDelta(room, behind[0], spec.delta || 2, `Evento #${evRes.sum} (Resgate)`);
+      }
+    });
+    return;
+  } else if (spec.kind === "even_tiles_retreat") {
+    schedulePostPopupAction(room, () => {
+      const affected = activePlayers.filter((p) => (p.position || 0) >= 2 && (p.position || 0) % 2 === 0);
+      if (affected.length) {
+        affected.forEach((p) => applyEventPositionDelta(room, p, spec.delta || -2, `Evento #${evRes.sum} (Fenda Par)`));
+      } else {
+        addHistory(room, `⚡ Evento #${evRes.sum}: ninguém estava em casa par.`, "info");
+      }
+    });
+    return;
+  } else if (spec.kind === "infect_self") {
+    schedulePostPopupAction(room, () => {
+      actor.isZombie = true;
+      actor.zombieReverse = false;
+      addHistory(room, `🧟 CONTAMINAÇÃO! ${actor.name} agora é um Zumbi!`, "highlight");
+    });
+    return;
+  } else if (spec.kind === "retreat_to_nearest_human_behind") {
+    schedulePostPopupAction(room, () => {
+      const humansBehind = activePlayers
+        .filter((p) => p.id !== actor.id && !p.isZombie && (p.position || 0) < (actor.position || 0))
+        .sort((a, b) => (b.position || 0) - (a.position || 0));
+      if (humansBehind.length > 0) {
+        const delta = (humansBehind[0].position || 0) - (actor.position || 0);
+        applyEventPositionDelta(room, actor, delta, `Evento #${evRes.sum} (Recuo Tático)`);
+      } else {
+        applyEventPositionDelta(room, actor, spec.fallbackDelta || -3, `Evento #${evRes.sum} (Recuo Tático)`);
+      }
+    });
+    return;
+  } else if (spec.kind === "horde_advance_or_retreat") {
+    schedulePostPopupAction(room, () => {
+      const zombies = activePlayers.filter((p) => Boolean(p.isZombie));
+      if (zombies.length > 0) {
+        const actorPos = actor.position || 0;
+        zombies.forEach((z) => {
+          const zPos = z.position || 0;
+          const step = zPos < actorPos ? 1 : zPos > actorPos ? -1 : 0;
+          if (step !== 0) {
+            applyEventPositionDelta(room, z, step, `Evento #${evRes.sum} (Avanço da Horda)`);
+          }
+        });
+      } else {
+        applyEventPositionDelta(room, actor, spec.fallbackDelta || -2, `Evento #${evRes.sum} (Avanço da Horda)`);
+      }
+    });
+    return;
+  } else if (spec.kind === "self_and_last_move") {
+    schedulePostPopupAction(room, () => {
+      const minPos = activePlayers.length ? Math.min(...activePlayers.map((p) => p.position || 0)) : 0;
+      const lasts = activePlayers.filter((p) => (p.position || 0) === minPos && p.id !== actor.id);
+      applyEventPositionDelta(room, actor, spec.selfDelta || 4, `Evento #${evRes.sum} (Impulso Extremo)`);
+      lasts.forEach((l) => applyEventPositionDelta(room, l, spec.lastDelta || 3, `Evento #${evRes.sum} (Último)`));
+    });
+    return;
+  } else if (spec.kind === "if_has_piece_move") {
+    schedulePostPopupAction(room, () => {
+      if ((actor.pieces || 0) >= 1) {
+        applyEventPositionDelta(room, actor, spec.delta || 2, `Evento #${evRes.sum} (Acesso Autenticado)`);
+      } else {
+        addHistory(room, `⚡ Evento #${evRes.sum}: ${actor.name} não possui peças ainda (sem avanço).`, "info");
+      }
+    });
+    return;
+  } else if (spec.kind === "pick_target_throttle") {
+    const candidates = activePlayers.filter((p) => p.id !== actor.id);
+    if (!candidates.length) {
+      if (!hasPendingTurnBlockingState(room)) scheduleAutoPassTurn(room, 550);
+      return;
+    }
+    t.eventTargetPickSeq = (t.eventTargetPickSeq || 0) + 1;
+    t.pendingEventTargetPick = {
+      seq: t.eventTargetPickSeq,
+      universeId: evRes.universeId,
+      sum: evRes.sum,
+      title: spec.title || "Throttling",
+      prompt: spec.prompt || "Escolha outro jogador:",
+      actorId: actor.id,
+      actorName: actor.name,
+      selfDelta: 0,
+      targetDelta: 0,
+      throttlePenalty: spec.penalty || -2,
+      candidateIds: candidates.map((p) => p.id),
+    };
+    return;
+  } else if (spec.kind === "odd_tiles_retreat") {
+    schedulePostPopupAction(room, () => {
+      const affected = activePlayers.filter((p) => (p.position || 0) >= 1 && (p.position || 0) % 2 === 1);
+      if (affected.length) {
+        affected.forEach((p) => applyEventPositionDelta(room, p, spec.delta || -1, `Evento #${evRes.sum} (Casa ímpar)`));
+      } else {
+        addHistory(room, `⚡ Evento #${evRes.sum}: ninguém estava em casa ímpar.`, "info");
+      }
+    });
+    return;
+  } else if (spec.kind === "collect_nearest_cannon") {
+    schedulePostPopupAction(room, () => {
+      const slots = ensureCannonSlots(room);
+      const nextSlot =
+        slots.find((s) => s.status === "missing") ||
+        slots.find((s) => s.status === "repaired") ||
+        slots.find((s) => s.status === "destroyed");
+      const removed = removeBackmostAblonToken(room, false);
+      if (nextSlot) {
+        nextSlot.status = "collected";
+        nextSlot.collectedBy = actor.name;
+      }
+      actor.pieces = (actor.pieces || 0) + 1;
+      addHistory(
+        room,
+        `⚙️ Evento #${evRes.sum}: ${actor.name} coletou peça do Canhão${removed ? ` (Casa ${removed.tileId})` : ""}${nextSlot ? ` → Slot #${nextSlot.num}` : ""}!`,
+        "highlight"
+      );
+    });
+    return;
+  } else if (spec.kind === "meteor_delta") {
+    schedulePostPopupAction(room, () => {
+      t.meteorPosition = Math.max(0, Math.min(12, (t.meteorPosition || 0) + (spec.delta || -1)));
+      addHistory(room, `☄️ Evento #${evRes.sum}: Marcador do Ablon-13 recuou para ${t.meteorPosition}/12!`, "highlight");
+    });
+    return;
+  } else if (spec.kind === "disable_actor_nexus") {
+    schedulePostPopupAction(room, () => {
+      actor.nexusDisabledUntilTurn = true;
+      addHistory(room, `🔒 Evento #${evRes.sum}: Habilidade Nexus de ${actor.name} desativada até o próximo turno!`, "highlight");
+    });
+    return;
+  } else if (spec.kind === "disable_global_nexus_until_4") {
+    schedulePostPopupAction(room, () => {
+      t.globalNexusSuppressed = true;
+      addHistory(room, `🔒 Evento #${evRes.sum}: Supressão Global — nenhuma Habilidade Nexus pode ser ativada até alguém tirar 4 no dado!`, "highlight");
+    });
+    return;
+  } else if (spec.kind === "all_move") {
+    schedulePostPopupAction(room, () => {
+      const list = activePlayers.filter((p) => {
+        if (spec.scope === "survivors") return !p.isZombie;
+        if (spec.scope === "others") return p.id !== actor.id;
+        return true;
+      });
+      list.forEach((p) => applyEventPositionDelta(room, p, spec.delta, `Evento #${evRes.sum}`));
+    });
+    return;
+  } else if (spec.kind === "self_and_leader_move") {
+    schedulePostPopupAction(room, () => {
+      const maxPos = activePlayers.length ? Math.max(...activePlayers.map((p) => p.position || 0)) : actor.position || 0;
+      const leaders = activePlayers.filter((p) => (p.position || 0) === maxPos);
+      const actorIsLeader = leaders.some((p) => p.id === actor.id);
+      if (spec.onlyLeaderIfSelf) {
+        if (actorIsLeader) {
+          applyEventPositionDelta(room, actor, spec.selfDelta, `Evento #${evRes.sum}`);
+        } else {
+          leaders.forEach((l) => applyEventPositionDelta(room, l, spec.leaderDelta, `Evento #${evRes.sum} (Líder)`));
+        }
+      } else {
+        applyEventPositionDelta(room, actor, spec.selfDelta, `Evento #${evRes.sum}`);
+        leaders
+          .filter((l) => l.id !== actor.id)
+          .forEach((l) => applyEventPositionDelta(room, l, spec.leaderDelta, `Evento #${evRes.sum} (Líder)`));
+      }
+    });
+    return;
+  } else if (spec.kind === "pick_target_move") {
+    const candidates = activePlayers.filter((p) => {
+      if (p.id === actor.id) return false;
+      if (spec.targetFilter === "ahead") return (p.position || 0) > (actor.position || 0);
+      return true;
+    });
+    if (!candidates.length) {
+      if (spec.selfDelta) {
+        schedulePostPopupAction(room, () => {
+          applyEventPositionDelta(room, actor, spec.selfDelta, `Evento #${evRes.sum}`);
+        });
+      } else if (!hasPendingTurnBlockingState(room)) {
+        scheduleAutoPassTurn(room, 550);
+      }
+      return;
+    }
+    t.eventTargetPickSeq = (t.eventTargetPickSeq || 0) + 1;
+    t.pendingEventTargetPick = {
+      seq: t.eventTargetPickSeq,
+      universeId: evRes.universeId,
+      sum: evRes.sum,
+      title: spec.title || `Evento #${evRes.sum}`,
+      prompt: spec.prompt || "Escolha um jogador:",
+      actorId: actor.id,
+      actorName: actor.name,
+      selfDelta: spec.selfDelta || 0,
+      targetDelta: spec.targetDelta || 0,
+      candidateIds: candidates.map((p) => p.id),
+    };
+    return;
+  }
+
+  if (!hasPendingTurnBlockingState(room)) {
+    scheduleAutoPassTurn(room, 550);
+  }
+}
 
 function buildEventRollChallenge(room, actor, universeId, sum) {
   const byU = EVENT_ROLL_CHALLENGES[universeId];
@@ -1972,6 +3182,8 @@ function buildEventRollChallenge(room, actor, universeId, sum) {
     targetIds,
     rolls: {},
     summaryRule: spec.summaryRule,
+    retreatDelta: spec.retreatDelta,
+    bonusDelta: spec.bonusDelta,
     seq: (room.table.lastEventRollSeq || 0),
   };
 }
@@ -2227,13 +3439,44 @@ function handleCommand(room, player, cmd) {
     }
 
     case "table.rollMoveDice": {
+      const activeTurnPlayer = room.players[t.activePlayerIndex];
+      const isFreeEventRoll = Boolean(t.suppressMovementHighlightForEvent || t.eventRollChallenge);
+
       let roller = player;
-      if (cmd.asPlayerId) {
+      if (!isFreeEventRoll && activeTurnPlayer) {
+        if (activeTurnPlayer.eliminated) {
+          advanceTurnInternal(room);
+          break;
+        }
+        if (!canControlTarget(player, activeTurnPlayer)) {
+          throw new Error(`Aguarde a sua vez! Agora é o turno de ${activeTurnPlayer.name}.`);
+        }
+        roller = activeTurnPlayer;
+      } else if (cmd.asPlayerId) {
         const tgt = room.players.find((p) => p.id === cmd.asPlayerId);
         if (tgt && canControlTarget(player, tgt)) roller = tgt;
       }
-      // MESA REAL LIVRE: Qualquer jogador pode clicar nos dados da mesa e rolar 1 ou 2 dados a qualquer momento (inclusive fora do turno para resolver eventos como "Todos rolam 1d6"!).
-      // Os resultados ficam salvos no jogador e na mesa para que TODOS os jogadores vejam o resultado de cada um!
+
+      const isTurnRoll = Boolean(activeTurnPlayer && roller.id === activeTurnPlayer.id) && !isFreeEventRoll;
+
+      if (t.pendingRupturePrompt && t.pendingRupturePrompt.status === "rolled") {
+        t.pendingRupturePrompt = null;
+      }
+
+      if (
+        isTurnRoll &&
+        (t.autoPassPending ||
+          t.pendingOrionEventChoice ||
+          t.pendingZombieDiceChoice ||
+          t.pendingEventTargetPick ||
+          t.pendingCannonRoll ||
+          (t.pendingRupturePrompt && t.pendingRupturePrompt.status === "awaiting_roll") ||
+          t.finalIncursionPrompt)
+      ) {
+        // Ignora silenciosamente cliques duplicados enquanto o peão está andando ou há decisão pendente
+        break;
+      }
+
       if (!t.matchStartedAt) {
         t.matchStartedAt = Date.now();
         t.matchEndedAt = null;
@@ -2248,10 +3491,12 @@ function handleCommand(room, player, cmd) {
           },
         });
       }
-      if (cmd.count === 1 || cmd.count === 2) {
-        t.diceCount = cmd.count;
-      } else if (roller.isZombie) {
+      if (roller.isZombie || t.activeUniverseId === "ablon-13") {
         t.diceCount = 2;
+      } else if (cmd.count === 1 || cmd.count === 2) {
+        t.diceCount = cmd.count;
+      } else {
+        t.diceCount = 1;
       }
       const d1 = Math.floor(Math.random() * 6) + 1;
       const d2 = Math.floor(Math.random() * 6) + 1;
@@ -2266,13 +3511,7 @@ function handleCommand(room, player, cmd) {
       t.lastMoveSteps = sum;
       t.lastDiceRollerName = roller.name;
       t.lastDiceRollerId = roller.id;
-      t.pendingLandingHighlight = t.suppressMovementHighlightForEvent
-        ? null
-        : {
-            playerId: roller.id,
-            steps: sum,
-            seq: t.lastRollSeq,
-          };
+      t.pendingLandingHighlight = null;
 
       const ch = roller.charId ? CHARACTERS.find((c) => c.id === roller.charId) : null;
       const rollRecord = {
@@ -2292,8 +3531,80 @@ function handleCommand(room, player, cmd) {
       if (!Array.isArray(t.recentRolls)) t.recentRolls = [];
       t.recentRolls = [rollRecord, ...t.recentRolls.filter((r) => r.playerId !== roller.id)].slice(0, 8);
 
-      const rollDesc = t.diceCount === 1 ? `1D6 = [${d1}]` : `2D6 = [${d1}] ou [${d2}]`;
-      addHistory(room, `🎲 ${roller.name} rolou na mesa: ${rollDesc}.`, "roll");
+      const rollDesc = roller.isZombie
+        ? `2D6 (Zumbi) = [${d1}] ou [${d2}]`
+        : t.diceCount === 1
+          ? `1D6 = [${d1}]`
+          : `2D6 = [${d1} + ${d2} = ${sum}]`;
+      addHistory(room, `🎲 ${roller.name} rolou: ${rollDesc}.`, "roll");
+
+      // Ablon-13 Evento #11 (Supressão Global): desbloqueia Habilidades Nexus assim que qualquer jogador tirar 4 no dado!
+      if (t.globalNexusSuppressed && (d1 === 4 || (t.diceCount === 2 && d2 === 4))) {
+        t.globalNexusSuppressed = false;
+        addHistory(room, `🔓 ${roller.name} tirou 4 no dado! Supressão Global encerrada — Habilidades Nexus liberadas!`, "highlight");
+      }
+
+      if (isTurnRoll) {
+        if (roller.isZombie) {
+          if (d1 === d2) {
+            executeAutomaticTurnMovement(room, roller, d1, 0, 1);
+          } else {
+            t.zombieChoiceSeq = (t.zombieChoiceSeq || 0) + 1;
+            t.pendingZombieDiceChoice = {
+              seq: t.zombieChoiceSeq,
+              playerId: roller.id,
+              playerName: roller.name,
+              d1,
+              d2,
+            };
+            addHistory(room, `🧟 ${roller.name} (Zumbi) escolhendo entre o dado [${d1}] ou [${d2}].`, "info");
+          }
+        } else {
+          executeAutomaticTurnMovement(room, roller, d1, d2, t.diceCount);
+        }
+      }
+      break;
+    }
+
+    case "table.chooseZombieDie": {
+      const choice = t.pendingZombieDiceChoice;
+      if (!choice) break;
+      const targetP = room.players.find((p) => p.id === choice.playerId);
+      if (targetP && !canControlTarget(player, targetP) && player.id !== room.hostId) {
+        throw new Error(`Apenas ${targetP.name} pode escolher o dado do Zumbi.`);
+      }
+      const chosen = Number(cmd.dieValue);
+      if (chosen !== choice.d1 && chosen !== choice.d2) {
+        throw new Error("Valor de dado inválido.");
+      }
+      t.pendingZombieDiceChoice = null;
+      if (targetP) {
+        addHistory(room, `🧟 ${targetP.name} (Zumbi) escolheu andar [${chosen}] casa(s).`, "roll");
+        executeAutomaticTurnMovement(room, targetP, chosen, 0, 1);
+      }
+      break;
+    }
+
+    case "table.orionEventDecision": {
+      const choice = t.pendingOrionEventChoice;
+      if (!choice) break;
+      const targetP = room.players.find((p) => p.id === choice.playerId);
+      if (targetP && !canControlTarget(player, targetP) && player.id !== room.hostId) {
+        throw new Error(`Apenas ${targetP.name} (Orion) pode decidir se ativa o Evento Nexus.`);
+      }
+      const activate = Boolean(cmd.activate);
+      t.pendingOrionEventChoice = null;
+
+      if (activate && targetP) {
+        addHistory(room, `⚡ ${targetP.name} (Orion) escolheu ATIVAR o Evento Nexus na Casa ${choice.tileId}!`, "event");
+        executeEventNexusRoll(room, targetP, {
+          tileId: choice.tileId,
+          universeId: choice.universeId || t.activeUniverseId,
+        });
+      } else {
+        addHistory(room, `🛡️ ${choice.playerName} (Orion) escolheu NÃO ativar o Evento Nexus na Casa ${choice.tileId}.`, "highlight");
+        scheduleAutoPassTurn(room, 550);
+      }
       break;
     }
 
@@ -2322,14 +3633,136 @@ function handleCommand(room, player, cmd) {
     }
 
     case "table.dismissRupturePrompt": {
-      if (t.pendingRupturePrompt) {
-        if (cmd.reason === "orion_ignore") {
-          addHistory(room, `🛡️ ${player.name} (Orion) escolheu ignorar o Ponto de Ruptura!`, "highlight");
-        }
+      if (cmd.reason === "orion_ignore") {
+        addHistory(room, `🛡️ ${player.name} (Orion) escolheu ignorar o Ponto de Ruptura!`, "highlight");
         t.pendingRupturePrompt = null;
+        t.pendingOrionEventChoice = null;
+        t.activeRuptureAlert = null;
+        if (!hasPendingTurnBlockingState(room)) {
+          scheduleAutoPassTurn(room, 550);
+        }
+        break;
       }
-      if (t.lastEventResult && t.lastEventResult.isRupture) t.lastEventResult = null;
-      t.activeRuptureAlert = null;
+      resolvePendingEventAfterPopup(room, player);
+      break;
+    }
+
+    case "table.rollCannonDice": {
+      const cr = t.pendingCannonRoll;
+      if (!cr || cr.status !== "awaiting_roll") break;
+      const actor = room.players.find((p) => p.id === cr.playerId);
+      if (actor && !canControlTarget(player, actor) && player.id !== room.hostId) {
+        throw new Error(`Apenas ${actor.name} (ou o anfitrião) pode rolar os dados do Canhão.`);
+      }
+
+      const d1 = Math.floor(Math.random() * 6) + 1;
+      const d2 = Math.floor(Math.random() * 6) + 1;
+      const slots = ensureCannonSlots(room);
+      const outcomes = [];
+
+      for (const val of [d1, d2]) {
+        const slot = slots.find((s) => s.num === val);
+        if (!slot) continue;
+        if (slot.status === "missing") {
+          slot.status = "collected";
+          slot.collectedBy = actor ? actor.name : player.name;
+          const removed = removeBackmostAblonToken(room, false);
+          if (actor) actor.pieces = (actor.pieces || 0) + 1;
+          outcomes.push({
+            die: val,
+            kind: "collected",
+            tileRemoved: removed ? removed.tileId : null,
+            label: removed
+              ? `Peça #${val} COLETADA! (Ficha da Casa ${removed.tileId} → Slot ${val})`
+              : `Peça #${val} COLETADA no Canhão!`,
+          });
+        } else if (slot.status === "destroyed") {
+          slot.status = "repaired";
+          outcomes.push({
+            die: val,
+            kind: "repaired",
+            tileRemoved: null,
+            label: `Peça #${val} CONSERTADA! (Tire ${val} mais 1× para coletar)`,
+          });
+        } else if (slot.status === "repaired") {
+          slot.status = "collected";
+          slot.collectedBy = actor ? actor.name : player.name;
+          const removed = removeBackmostAblonToken(room, true);
+          if (actor) actor.pieces = (actor.pieces || 0) + 1;
+          outcomes.push({
+            die: val,
+            kind: "collected",
+            tileRemoved: removed ? removed.tileId : null,
+            label: removed
+              ? `Peça #${val} COLETADA após conserto! (Casa ${removed.tileId} → Slot ${val})`
+              : `Peça #${val} COLETADA após conserto!`,
+          });
+        } else {
+          outcomes.push({
+            die: val,
+            kind: "already",
+            tileRemoved: null,
+            label: `Peça #${val} já estava no Canhão.`,
+          });
+        }
+      }
+
+      cr.status = "rolled";
+      cr.d1 = d1;
+      cr.d2 = d2;
+      cr.outcomes = outcomes;
+
+      const summary = outcomes.map((o) => o.label).join(" · ");
+      addHistory(room, `⚙️ ${actor ? actor.name : player.name} rolou 2D6 do Canhão: [${d1}] e [${d2}] — ${summary}`, "highlight");
+      evaluateMatchOutcome(room);
+      break;
+    }
+
+    case "table.dismissCannonRoll": {
+      const cr = t.pendingCannonRoll;
+      if (!cr) break;
+      const actor = room.players.find((p) => p.id === cr.playerId);
+      const shouldCheckLanding = Boolean(cr.pendingLandingCheck && actor);
+      t.pendingCannonRoll = null;
+
+      let triggeredSpecial = false;
+      if (shouldCheckLanding && actor && !actor.eliminated) {
+        triggeredSpecial = triggerRuptureOnLanding(room, actor, true, POSITION_ACTIONS.MOVIMENTO);
+      }
+      evaluateMatchOutcome(room);
+      if (!triggeredSpecial && !hasPendingTurnBlockingState(room)) {
+        scheduleAutoPassTurn(room, 650);
+      }
+      break;
+    }
+
+    case "table.eventPickTarget": {
+      const pick = t.pendingEventTargetPick;
+      if (!pick) break;
+      const actor = room.players.find((p) => p.id === pick.actorId);
+      if (actor && !canControlTarget(player, actor) && player.id !== room.hostId) {
+        throw new Error(`Apenas ${actor.name} pode escolher o alvo deste evento.`);
+      }
+      const targetId = String(cmd.targetPlayerId || "");
+      if (!Array.isArray(pick.candidateIds) || !pick.candidateIds.includes(targetId)) {
+        throw new Error("Jogador alvo inválido para este evento.");
+      }
+      const targetP = room.players.find((p) => p.id === targetId);
+      t.pendingEventTargetPick = null;
+      t.pendingRupturePrompt = null;
+      addHistory(room, `🎯 ${actor ? actor.name : player.name} escolheu ${targetP ? targetP.name : "alvo"} em ${pick.title}.`, "event");
+      schedulePostPopupAction(room, () => {
+        if (pick.throttlePenalty && targetP) {
+          targetP.throttledPenalty = pick.throttlePenalty;
+          addHistory(room, `🐌 ${pick.title}: próxima rolagem de ${targetP.name} será reduzida em ${Math.abs(pick.throttlePenalty)}!`, "highlight");
+        }
+        if (pick.selfDelta && actor) {
+          applyEventPositionDelta(room, actor, pick.selfDelta, pick.title);
+        }
+        if (pick.targetDelta && targetP) {
+          applyEventPositionDelta(room, targetP, pick.targetDelta, pick.title);
+        }
+      });
       break;
     }
 
@@ -2625,13 +4058,38 @@ function handleCommand(room, player, cmd) {
       }
 
       if (oldPos !== targetP.position && !cmd.silent) {
+        const actionType =
+          cmd.actionType && POSITION_ACTIONS[cmd.actionType]
+            ? POSITION_ACTIONS[cmd.actionType]
+            : cmd.skipTileTrigger
+              ? (targetP.position > oldPos ? POSITION_ACTIONS.AVANCO : POSITION_ACTIONS.RECUO)
+              : POSITION_ACTIONS.MOVIMENTO;
+        const notes = [];
+        if (actionType === POSITION_ACTIONS.MOVIMENTO && targetP.position > oldPos) {
+          const hasNexusAwakened = t.activeUniverseId !== "o-alerta";
+          const effectiveAwakeningChar =
+            targetP.charId === "paradox" && targetP.copiedAwakeningFrom ? targetP.copiedAwakeningFrom : targetP.charId;
+          const surpassedAny = room.players.some(
+            (other) =>
+              other.id !== targetP.id &&
+              other.charId &&
+              !other.eliminated &&
+              other.position > oldPos &&
+              other.position < targetP.position
+          );
+          if (hasNexusAwakened && effectiveAwakeningChar === "orion" && surpassedAny && targetP.position < 80) {
+            targetP.position = Math.min(80, targetP.position + 1);
+            notes.push("Despertar Orion (+1 casa extra por ultrapassar)");
+          }
+        }
         const moverLabel =
           targetP.id === player.id
             ? `${targetP.name} moveu`
             : `${player.name} moveu ${targetP.name}`;
-        addHistory(room, `📍 ${moverLabel} da casa ${oldPos} → ${targetP.position}.`);
-        // Dispara automaticamente Ponto de Ruptura (?), Casa 30 (Ponto de Convergência) ou Casa 79 (Incursão Final)!
-        triggerRuptureOnLanding(room, targetP, !cmd.skipTileTrigger);
+        const noteSuffix = notes.length ? ` (${notes.join(" · ")})` : "";
+        addHistory(room, `📍 ${moverLabel} (${actionType}) da casa ${oldPos} → ${targetP.position}${noteSuffix}.`);
+        // Apenas MOVIMENTO ativa casas especiais (?, 30, 79)! AVANCO, RECUO e TROCA não ativam!
+        triggerRuptureOnLanding(room, targetP, !cmd.skipTileTrigger, actionType);
         applyAblonMeteorElimination(room);
       }
       break;
@@ -2675,14 +4133,33 @@ function handleCommand(room, player, cmd) {
         activeP.isZombie = true;
         addHistory(room, `🧟 ${activeP.name} foi infectado pelo Evento Nexus!`, "highlight");
       } else if (cmd.effectType === "collectNearestToken" && activeP) {
-        const available = t.blackTokens.filter((tk) => !tk.collected);
-        if (available.length > 0) {
-          available.sort((a, b) => Math.abs(a.tileId - activeP.position) - Math.abs(b.tileId - activeP.position));
-          available[0].collected = true;
+        if (t.activeUniverseId === "ablon-13") {
+          const slots = ensureCannonSlots(room);
+          const nextSlot =
+            slots.find((s) => s.status === "missing") ||
+            slots.find((s) => s.status === "repaired") ||
+            slots.find((s) => s.status === "destroyed");
+          const removed = removeBackmostAblonToken(room, false);
+          if (nextSlot) {
+            nextSlot.status = "collected";
+            nextSlot.collectedBy = activeP.name;
+          }
           activeP.pieces = (activeP.pieces || 0) + 1;
-          addHistory(room, `⚙️ ${activeP.name} atraiu a peça da casa ${available[0].tileId}!`, "highlight");
+          addHistory(
+            room,
+            `⚙️ ${activeP.name} atraiu uma peça do CA${removed ? ` (Casa ${removed.tileId})` : ""}${nextSlot ? ` → Slot #${nextSlot.num} do Canhão` : ""}!`,
+            "highlight"
+          );
         } else {
-          activeP.pieces = (activeP.pieces || 0) + 1;
+          const available = t.blackTokens.filter((tk) => !tk.collected);
+          if (available.length > 0) {
+            available.sort((a, b) => Math.abs(a.tileId - activeP.position) - Math.abs(b.tileId - activeP.position));
+            available[0].collected = true;
+            activeP.pieces = (activeP.pieces || 0) + 1;
+            addHistory(room, `⚙️ ${activeP.name} atraiu a peça da casa ${available[0].tileId}!`, "highlight");
+          } else {
+            activeP.pieces = (activeP.pieces || 0) + 1;
+          }
         }
       } else if (cmd.effectType === "selfMove" && activeP) {
         if (hasNexusAwakened && effectiveAwakening === "nebula") {
@@ -2710,6 +4187,16 @@ function handleCommand(room, player, cmd) {
       }
 
       const kind = cmd.kind === "awakening" ? "awakening" : "ability";
+      if (t.activeUniverseId === "ablon-13" && kind === "ability") {
+        throw new Error("Efeito Pânico (Ablon-13): Habilidades comuns estão desativadas neste universo! Apenas Despertares Nexus funcionam.");
+      }
+      if (kind === "awakening" && (t.globalNexusSuppressed || actor.nexusDisabledUntilTurn)) {
+        throw new Error(
+          t.globalNexusSuppressed
+            ? "Supressão Global ativa: nenhuma Habilidade Nexus pode ser usada até alguém tirar 4 no dado!"
+            : "Sua Habilidade Nexus está desativada até o seu próximo turno!"
+        );
+      }
       const hasNexusAwakened = t.activeUniverseId !== "o-alerta";
       if (kind === "awakening" && !hasNexusAwakened) {
         throw new Error("O Despertar Nexus só fica ativo após ativar outro Universo (além de O Alerta)!");
@@ -2874,28 +4361,7 @@ function handleCommand(room, player, cmd) {
       if (activeP && !canControlTarget(player, activeP) && player.id !== room.hostId) {
         throw new Error(`Apenas ${activeP.name} (ou o anfitrião) pode encerrar o turno atual.`);
       }
-      if (activeP) {
-        activeP.canAdjustEvenRoll = false;
-        activeP.evenAdjustedThisRoll = false;
-      }
-      t.pendingLandingHighlight = null;
-      t.activeRuptureAlert = null;
-      const nextIdx = (t.activePlayerIndex + 1) % room.players.length;
-      if (nextIdx === 0) {
-        t.round += 1;
-        if (t.activeUniverseId === "ablon-13" && t.meteorPosition < 12) {
-          t.meteorPosition += 1;
-          addHistory(room, `☄️ Fim da rodada! O Meteoro Ablon-13 avançou para ${t.meteorPosition}/12!`, "highlight");
-          applyAblonMeteorElimination(room);
-        }
-        if (t.activeUniverseId === "ira-de-gaia") {
-          t.cataclysmPending = true;
-          addHistory(room, `🌪️ Fim da rodada! A Terra revida: role o dado do CATACLISMA!`, "highlight");
-        }
-      }
-      t.activePlayerIndex = nextIdx;
-      const nextP = room.players[nextIdx];
-      addHistory(room, `⏭ Vez de ${nextP ? nextP.name : "próximo jogador"} (Rodada ${t.round}).`);
+      advanceTurnInternal(room);
       break;
     }
 
@@ -2903,22 +4369,12 @@ function handleCommand(room, player, cmd) {
       if (t.activeUniverseId !== "ira-de-gaia") {
         throw new Error("O dado do Cataclisma só existe no universo Ira de Gaia.");
       }
-      const value = Math.floor(Math.random() * 6) + 1;
-      const cat = GAIA_CATACLYSMS[value];
-      t.lastCataclysmSeq = (t.lastCataclysmSeq || 0) + 1;
-      t.cataclysmDie = { value, rotation: randomSpinAngles(value) };
-      t.cataclysmPending = false;
-      t.activeCataclysm = {
-        seq: t.lastCataclysmSeq,
-        value,
-        kind: cat.kind,
-        icon: cat.icon,
-        title: cat.title,
-        effect: cat.effect,
-        rollerName: player.name,
-        round: t.round,
-      };
-      addHistory(room, `${cat.icon} CATACLISMA! ${player.name} rolou o dado de Gaia (${value}): ${cat.title}. ${cat.effect}`, "highlight");
+      triggerGaiaCataclysm(room, player.name);
+      break;
+    }
+
+    case "table.applyCataclysmAfterStage": {
+      applyPendingVolcanoCataclysm(room, cmd.seq || null);
       break;
     }
 
@@ -2954,6 +4410,10 @@ function handleCommand(room, player, cmd) {
     case "table.setUniverse": {
       const fromUniverseId = t.activeUniverseId;
       const nextU = String(cmd.universeId || "o-alerta");
+      clearAutoPassTimer(room);
+      t.pendingOrionEventChoice = null;
+      t.pendingZombieDiceChoice = null;
+      t.pendingRupturePrompt = null;
       if (nextU !== t.activeUniverseId) {
         resetUniverseState(room, nextU);
       }
@@ -2969,6 +4429,7 @@ function handleCommand(room, player, cmd) {
         triggerSource: "Alteração de Universo",
         requiresDimensionalQuake: false,
         quakeSteps: 0,
+        allConfirmed: true,
       };
       addHistory(room, `🌌 Universo alterado para: ${t.activeUniverseId.toUpperCase()}! Habilidades de Universo renovadas.`, "highlight");
       break;
@@ -3184,6 +4645,7 @@ function handleCommand(room, player, cmd) {
       if (roll >= 4) {
         const rollerName = targetP ? targetP.name : fp.playerName || player.name;
         const trans = activateNextUniverse(room, `Incursão Final (Casa 79 · 1D6=${roll})`, rollerName, {
+          isFinalIncursion: true,
           requiresDimensionalQuake: true,
           quakeSteps: -20,
           triggeredByPlayerId: fp.playerId,
@@ -3219,7 +4681,11 @@ function handleCommand(room, player, cmd) {
     }
 
     case "table.dismissFinalIncursion": {
+      const hadFinal = Boolean(room.table.finalIncursionPrompt);
       room.table.finalIncursionPrompt = null;
+      if (hadFinal && !hasPendingTurnBlockingState(room)) {
+        scheduleAutoPassTurn(room, 550);
+      }
       break;
     }
 
@@ -3277,6 +4743,9 @@ function handleCommand(room, player, cmd) {
           );
         } else {
           addHistory(room, `✅ Todos os jogadores confirmaram as regras de ${trans.toUniverseId.toUpperCase()}!`, "info");
+        }
+        if (!hasPendingTurnBlockingState(room)) {
+          scheduleAutoPassTurn(room, 900);
         }
       }
       break;
@@ -3383,7 +4852,16 @@ function handleCommand(room, player, cmd) {
     }
 
     case "table.eventChallengeClose": {
+      const ch = room.table.eventRollChallenge;
       room.table.eventRollChallenge = null;
+      room.table.pendingRupturePrompt = null;
+      if (ch && ch.kind === "event" && !ch.applied) {
+        schedulePostPopupAction(room, () => {
+          applyResolvedRollChallengeEffects(room, ch);
+        });
+      } else if (!hasPendingTurnBlockingState(room)) {
+        scheduleAutoPassTurn(room, 550);
+      }
       break;
     }
 

@@ -578,9 +578,8 @@
                 <span id="dicePlusOne" class="dice-plus-one hidden" title="Trilha do Ablon-13 (Rodada 3+): você pode andar +1 casa extra se quiser">+1</span>
               </div>
               <button id="btnRollDice" type="button" class="hidden">Rolar</button>
-              <button id="btnNextTurnSidebar" type="button" class="pass-turn-btn left-pass-turn-btn btn-holo-inline" title="Avançar para o próximo jogador da fila">
+              <button id="btnNextTurnSidebar" type="button" class="pass-turn-btn left-pass-turn-btn btn-holo-inline hidden auto-turn-removed" aria-hidden="true" tabindex="-1">
                 <span>Passar Vez</span>
-                <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
               </button>
             </div>
 
@@ -722,7 +721,7 @@
             <div id="boardTintOverlay" class="board-tint-overlay"></div>
             <div id="ruptureSweepOverlay" class="rupture-sweep-overlay" aria-hidden="true"></div>
             <div id="gaiaUnderFxLayer" class="gaia-under-fx-layer" aria-hidden="true"></div>
-            <svg id="boardSvg" class="board-svg" viewBox="0 0 1440 810" preserveAspectRatio="none"></svg>
+            <svg id="boardSvg" class="board-svg" viewBox="0 0 1440 810" preserveAspectRatio="xMidYMid meet"></svg>
             <div id="standeesLayer" class="standees-layer"></div>
             <div id="gaiaOverFxLayer" class="gaia-over-fx-layer" aria-hidden="true"></div>
           </div>
@@ -894,8 +893,7 @@
 
               <div id="hzAutoMoveWrap" class="hz-auto-move-wrap hidden"></div>
 
-              <button id="hzBtnNextTurn" type="button" class="pass-turn-btn hz-pass-turn-btn">
-                <svg class="hz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+              <button id="hzBtnNextTurn" type="button" class="pass-turn-btn hz-pass-turn-btn hidden auto-turn-removed" aria-hidden="true" tabindex="-1">
                 <span>PASSAR VEZ</span>
               </button>
             </div>
@@ -996,8 +994,7 @@
             </button>
           </div>
           <span id="fsPlusOne" class="dice-plus-one fs-plus-one hidden" title="Ablon-13 (Rodada 3+): +1 casa opcional">+1</span>
-          <button id="fsBtnNextTurn" type="button" class="fs-side-wide-btn fs-next-btn" title="Passar Vez">
-            <svg class="fs-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+          <button id="fsBtnNextTurn" type="button" class="fs-side-wide-btn fs-next-btn hidden auto-turn-removed" aria-hidden="true" tabindex="-1">
             <small>PASSAR VEZ</small>
           </button>
         </div>
@@ -1145,6 +1142,81 @@
           <button id="btnCloseUseAbility" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
         </div>
         <div id="useAbilityModalBody" class="char-clean-abilities"></div>
+      </div>
+    </div>
+
+    <!-- Modal Exclusivo da Habilidade Comum do Orion (Constante) -->
+    <div id="orionEventChoiceModal" class="modal-overlay orion-choice-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="orionChoiceTitle">
+      <div class="modal-backdrop"></div>
+      <div class="modal-dialog orion-choice-dialog">
+        <div class="orion-choice-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7"/><path d="M9 12l2 2 4-4"/></svg>
+          <span>HABILIDADE ORION · CONSTANTE</span>
+        </div>
+        <h3 id="orionChoiceTitle" class="orion-choice-title">Evento Nexus Detectado</h3>
+        <p id="orionChoiceSub" class="orion-choice-sub">Deseja ativar o evento?</p>
+        <div class="orion-choice-actions">
+          <button id="btnOrionChoiceYes" type="button" class="btn-primary orion-choice-btn orion-choice-yes">
+            <span>Sim</span>
+          </button>
+          <button id="btnOrionChoiceNo" type="button" class="btn-ghost orion-choice-btn orion-choice-no">
+            <span>Não</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Exclusivo de Escolha de Dado do Zumbi (A Praga) -->
+    <div id="zombieDiceChoiceModal" class="modal-overlay zombie-choice-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="zombieChoiceTitle">
+      <div class="modal-backdrop"></div>
+      <div class="modal-dialog zombie-choice-dialog">
+        <div class="zombie-choice-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M12 9.5A4.5 4.5 0 1 0 7.7 4.2M14.2 13.3A4.5 4.5 0 1 0 19.5 17.5M9.8 13.3A4.5 4.5 0 1 0 4.5 17.5"/></svg>
+          <span>MOVIMENTO ZUMBI · 2D6</span>
+        </div>
+        <h3 id="zombieChoiceTitle" class="zombie-choice-title">Escolha qual dado deseja andar</h3>
+        <p class="zombie-choice-sub">Clique no dado desejado para mover automaticamente:</p>
+        <div class="zombie-choice-actions">
+          <button id="btnZombieDie1" type="button" class="zombie-die-pick-btn">
+            <small>DADO 1</small>
+            <strong id="zombieDieVal1">1</strong>
+          </button>
+          <button id="btnZombieDie2" type="button" class="zombie-die-pick-btn">
+            <small>DADO 2</small>
+            <strong id="zombieDieVal2">6</strong>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal de Seleção de Jogador Alvo em Eventos Nexus (#8, #10, etc.) -->
+    <div id="eventTargetPickModal" class="modal-overlay event-target-pick-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="eventTargetPickTitle">
+      <div class="modal-backdrop"></div>
+      <div class="modal-dialog event-target-pick-dialog">
+        <div class="event-target-pick-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+          <span id="eventTargetPickBadge">EVENTO NEXUS · SELECIONAR ALVO</span>
+        </div>
+        <h3 id="eventTargetPickTitle" class="event-target-pick-title">Escolha um jogador</h3>
+        <p id="eventTargetPickPrompt" class="event-target-pick-prompt"></p>
+        <div id="eventTargetPickList" class="event-target-pick-list"></div>
+      </div>
+    </div>
+
+    <!-- Modal de Rolagem 2D6 do Canhão de Antimatéria (Ablon-13) -->
+    <div id="cannonRollModal" class="modal-overlay cannon-roll-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="cannonRollTitle">
+      <div class="modal-backdrop"></div>
+      <div class="modal-dialog cannon-roll-dialog">
+        <div class="cannon-roll-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>CANHÃO DE ANTIMATÉRIA · 2D6</span>
+        </div>
+        <h3 id="cannonRollTitle" class="cannon-roll-title">Coleta de Peça do Canhão</h3>
+        <p id="cannonRollSub" class="cannon-roll-sub"></p>
+        <div id="cannonRollSlotsBar" class="cannon-roll-slots-bar"></div>
+        <div id="cannonRollDiceStage" class="cannon-roll-dice-stage"></div>
+        <div id="cannonRollOutcomes" class="cannon-roll-outcomes"></div>
+        <div id="cannonRollActions" class="cannon-roll-actions"></div>
       </div>
     </div>
 

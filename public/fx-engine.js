@@ -513,49 +513,10 @@
     });
   }
 
-  let quakePaneInterval = null;
-  let quakePaneDelayTimeout = null;
-  let lastPaneTileId = -1;
-
-  function triggerSingleHexPane() {
-    if (!state.inGame || state.universeId !== "ira-de-gaia" || state.cataclysmKind !== "terremoto") {
-      stopQuakePaneLoop();
-      return;
-    }
+  function clearQuakeLampFailClasses() {
     const svgBoard = document.getElementById("boardSvg");
     if (!svgBoard) return;
-    const allHexes = Array.from(svgBoard.querySelectorAll(".hex-tile-group[data-tile-id]"));
-    if (!allHexes.length) return;
-    let pick = allHexes[Math.floor(Math.random() * allHexes.length)];
-    if (allHexes.length > 1 && Number(pick.getAttribute("data-tile-id")) === lastPaneTileId) {
-      pick = allHexes[(allHexes.indexOf(pick) + 1 + Math.floor(Math.random() * (allHexes.length - 1))) % allHexes.length];
-    }
-    lastPaneTileId = Number(pick.getAttribute("data-tile-id"));
-    pick.classList.remove("gaia-lamp-fail");
-    void pick.offsetWidth;
-    pick.classList.add("gaia-lamp-fail");
-    setTimeout(() => pick.classList.remove("gaia-lamp-fail"), 2500);
-  }
-
-  function stopQuakePaneLoop() {
-    if (quakePaneDelayTimeout) {
-      clearTimeout(quakePaneDelayTimeout);
-      quakePaneDelayTimeout = null;
-    }
-    if (quakePaneInterval) {
-      clearInterval(quakePaneInterval);
-      quakePaneInterval = null;
-    }
-  }
-
-  function startQuakePaneLoop(initialDelayMs = 1800) {
-    if (quakePaneInterval || quakePaneDelayTimeout) return;
-    quakePaneDelayTimeout = setTimeout(() => {
-      quakePaneDelayTimeout = null;
-      if (!state.inGame || state.universeId !== "ira-de-gaia" || state.cataclysmKind !== "terremoto") return;
-      triggerSingleHexPane();
-      quakePaneInterval = setInterval(triggerSingleHexPane, 3000);
-    }, initialDelayMs);
+    svgBoard.querySelectorAll(".gaia-lamp-fail").forEach((el) => el.classList.remove("gaia-lamp-fail"));
   }
 
   window.NexusFxEngine = {
@@ -567,9 +528,8 @@
       } else if (evento === "VULCAO") {
         spawnVolcanoEruption(w, h);
       } else if (evento === "TERREMOTO") {
+        clearQuakeLampFailClasses();
         triggerEarthquake(payload.epicenterId ?? 30, payload.tiles);
-        stopQuakePaneLoop();
-        startQuakePaneLoop(1800);
       }
       ensureLoop();
     },
@@ -590,11 +550,7 @@
         }
       }
 
-      if (state.inGame && state.universeId === "ira-de-gaia" && state.cataclysmKind === "terremoto") {
-        startQuakePaneLoop(1800);
-      } else {
-        stopQuakePaneLoop();
-      }
+      clearQuakeLampFailClasses();
 
       if (!state.inGame || state.universeId !== "ira-de-gaia") {
         state.lastTriggeredKind = "";

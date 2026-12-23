@@ -422,10 +422,10 @@ window.NEXUS_UNIVERSES = [
     objective:
       "Sobreviventes: Vencem juntos se pelo menos 1 jogador não infectado alcançar a casa 80. Zumbis: Vencem juntos se transformarem todos os jogadores em Zumbis.",
     modulators: [
-      "Zumbi Caçador: Após ser infectado, o objetivo do jogador muda: ele precisa contaminar todos os outros jogadores parando exatamente na mesma casa que eles.",
-      "O Zumbi ignora os efeitos de todas as casas do tabuleiro. Em seu turno, ele rola o dado de movimento duas vezes e escolhe o resultado que preferir. Ao atingir a casa 80 (ou o Início), ele inverte a direção e segue patrulhando a trilha de volta.",
-      "Se um sobrevivente parar na casa de um Zumbi, o sobrevivente avança 1 casa e o Zumbi recua 3 (se tirou 6 no dado, o Zumbi volta ao Início).",
-      "O último sobrevivente vivo desperta a Adrenalina: se houver um Zumbi a até 5 casas de distância, ele pode rolar o dado de movimento novamente.",
+      "Paciente Zero: Assim que A Praga ativa, o último jogador da trilha (empate: o último na ordem de turno) vira o Paciente Zero e vai para 1 casa atrás do pelotão (sem ativar efeito de casa).",
+      "Zumbi Caçador: O Zumbi ignora efeitos de casas, rola 2 dados e escolhe qual resultado andar. Ao atingir a casa 80 (ou o Início), inverte a direção. Se um Zumbi cair na casa de qualquer sobrevivente (inclusive Venus), o sobrevivente é infectado!",
+      "Fuga dos Sobreviventes: Se um sobrevivente cair na casa de um Zumbi no seu turno, o sobrevivente avança +1 casa e o Zumbi recua 3 casas (se o sobrevivente tirou 6 no dado, o Zumbi volta ao Início!).",
+      "Adrenalina: O último sobrevivente vivo desperta a Adrenalina — se houver um Zumbi a até 5 casas de distância, pode rolar o dado de movimento novamente.",
     ],
   },
   {
@@ -442,10 +442,11 @@ window.NEXUS_UNIVERSES = [
     objective:
       "Os jogadores precisarão coletar os 6 componentes do Canhão de Antimatéria e chegar na casa 80 antes que o tempo acabe.",
     modulators: [
-      "Ao ativar este universo, o jogador que o fez, rola 2d6 por 6 vezes, escolhendo o menor número como dezena e o maior como unidade, posicione 6 fichas pretas nestes locais. Não pode ter mais de uma ficha em uma mesma casa.",
+      "Ao ativar este universo, o jogador que o fez, rola 2 dados por 6 vezes, escolhendo o menor número como dezena e o maior como unidade, posicione 6 fichas pretas nestes locais. Não pode ter mais de uma ficha em uma mesma casa.",
       "O Avanço do Meteoro: O marcador de Ablon-13 avança 1 casa ao fim de cada rodada, destruindo os setores da trilha conforme a Tabela da Zona de Impacto.",
       "Zona de Impacto: Qualquer jogador que estiver em uma casa destruída no momento do impacto é imediatamente eliminado.",
-      "Coleta de Fragmentos: Ao passar por uma casa que contenha uma peça do Canhão de Antimatéria (CA), o jogador pode escolher interromper seu movimento naquela casa para coletá-la.",
+      "Coleta de Fragmentos: Ao passar por uma casa que contenha uma peça do Canhão de Antimatéria (CA), o jogador rola 2 dados e se o valor dos dados for compatível com alguma peça faltante do canhão ele coleta imediatamente. Se a peça tiver sido destruída no tabuleiro, eles precisam tirar o número 2 vezes (1 pra consertar e 1 pra coletar).",
+      "Pânico: Jogadores se movimentam com a soma da rolagem dos dois dados.",
     ],
     meteorDestructionTable: [
       { step: "1 a 2", destroyed: "Nenhuma", maxTileDestroyed: 0, note: "" },
@@ -470,10 +471,9 @@ window.NEXUS_UNIVERSES = [
     objective: "Ser o primeiro a cruzar a casa 80 com pelo menos 2 peças coletadas.",
     modulators: [
       "Geração da Senha: Ao ativar o universo, role 2d6 seis vezes para posicionar 6 peças de senha na trilha (menor dado = dezena; maior dado = unidade).",
-      "Coleta: Ao passar por uma casa com uma peça, você pode escolher interromper seu movimento naquela casa para coletá-la.",
-      "Colisão (Hackeado): Sempre que um jogador parar na mesma casa que outro(s), quem já estava na casa recua 10 casas (sem ativar efeito de casa). Se esse jogador possuía peças, ele gera uma nova posição (2d6) para cada uma e as devolve à trilha.",
-      "Loop do Sistema: Se você cruzar a casa 80 com menos de 2 peças, volte para a casa Inicial e continue jogando.",
-      "Overdrive: Sempre que tirar 6 no dado de movimento principal, role novamente e some o resultado. Se tirar 6 três vezes seguidas, você sofre Sobrecarga e perde o próximo turno.",
+      "Limite e Coleta: Cada jogador pode carregar no máximo 2 peças. Ao passar por cima ou parar em uma peça, coleta automaticamente (se já estiver com 2, passa direto).",
+      "Colisão (ataque a quem tem peças): Ao cair na mesma casa de um jogador que tenha peças, o alvo volta 5 casas, perde 1 peça e essa peça é rerolada no tabuleiro. Se o alvo tiver 0 peças, não há colisão.",
+      "Chegada na Casa 80 sem 2 peças: O jogador volta para a casa da peça mais distante (mais atrás) no tabuleiro — ou, se não houver nenhuma peça solta no mapa, recua até ficar atrás do jogador com peças mais próximo.",
     ],
   },
   {
@@ -503,11 +503,11 @@ window.NEXUS_UNIVERSES = [
       "O planeta Terra finalmente revidou contra séculos de devastação. A biosfera entrou em colapso total e forças primordiais foram desencadeadas em escala catastrófica: o solo racha em terremotos violentos, tsunamis colossais varrem continentes, vulcões cobrem a pista com rios de magma e tornados anômalos invertem a própria gravidade. A única esperança de sobrevivência para a espécie humana é a nave espacial de evacuação Arca, posicionada na plataforma de lançamento. No entanto, os sistemas de suporte de vida confirmam: resta exatamente 1 vaga.",
     objective: "O jogador vence se chegar antes de todos os outros.",
     modulators: [
-      "1 - A cada fim de Rodada, o último jogador da rodada rola 1d6 e ativa um dos 4 cataclismas:",
-      "• 1 - Terremoto: Todos rolam -2 no dado de movimento (mínimo 1). Se tirar 6, avança normalmente;",
-      "• 2 ou 3 - Erupção Vulcânica: Se ao rolar o dado cair em uma casa ímpar, volta 2 casas;",
-      "• 4 ou 5 - Tsunami: Todas as casas especiais ficam inativas nesta rodada;",
-      "• 6 - Tornado: Recue o valor rolado no dado de movimento nesta rodada.",
+      "1 - A cada fim de Rodada, o último jogador rola 1d6 e ativa 1 dos 4 Cataclismas (sem repetição: se cair no mesmo da rodada anterior, o dado é rerolado automaticamente até sair um diferente):",
+      "• 1 - Terremoto: Aplica -1 no dado de movimento (mínimo 1). Quem rolar 6 escapa da penalidade e avança normalmente;",
+      "• 2 ou 3 - Erupção Vulcânica: Jogadores em casas pares avançam 2 casas; jogadores em casas ímpares recuam 1 casa;",
+      "• 4 ou 5 - Tsunami: Todas as casas especiais (?) entram em curto-circuito e ficam inativas nesta rodada;",
+      "• 6 - Tornado: Recue o valor rolado no dado. Se houver um jogador na casa seguinte à frente, use-o como escudo único — você avança normalmente e o jogador da frente é quem recua.",
     ],
   },
 ];
@@ -548,9 +548,9 @@ window.NEXUS_EVENTS = {
     6:  { title: "Impulso Extra", effect: "Role o dado para se movimentar novamente." },
     7:  { title: "Avanço Geral", effect: "Todos avançam 1 casa.", allMove: 1 },
     8:  { title: "Salto sobre Escombros", effect: "Você avança 2 casas.", selfMove: 2 },
-    9:  { title: "Bloqueio Caótico", effect: "Sua Habilidade Caótica é desativada até seu próximo turno." },
+    9:  { title: "Bloqueio Nexus", effect: "Sua Habilidade Nexus é desativada até seu próximo turno." },
     10: { title: "Avanço em Dupla", effect: "Você e um outro jogador à sua escolha avançam 3 casas.", selfMove: 3 },
-    11: { title: "Supressão Global", effect: "Nenhum jogador pode ativar a habilidade caótica, até algum jogador tirar 4 no dado." },
+    11: { title: "Supressão Global", effect: "Nenhum jogador pode ativar a habilidade Nexus, até algum jogador tirar 4 no dado." },
     12: { title: "Recuo do Meteoro", effect: "Volte o marcador do Ablon-13 em 1 casa.", meteorDelta: -1 },
   },
   "overdrive": {

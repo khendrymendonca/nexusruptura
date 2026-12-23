@@ -1,4 +1,4 @@
-const CACHE_NAME = "nexus-ruptura-pwa-v20261222o";
+const CACHE_NAME = "nexus-ruptura-pwa-v20261223q";
 
 const PRECACHE_URLS = [
   "/",
@@ -39,6 +39,8 @@ const PRECACHE_URLS = [
   "/assets/card_nebula.jpg",
   "/assets/card_paradox.jpg",
   "/assets/card_venus.jpg",
+  "/assets/cards/front_orion.png",
+  "/assets/cards/back_personagens.png",
   "/assets/Rosa_semfundo.png",
   "/assets/paradoxo_semfundo.png",
   "/assets/nebula_semfundo.png"
@@ -86,7 +88,7 @@ self.addEventListener("fetch", (event) => {
 
   if (isAsset) {
     event.respondWith(
-      caches.match(req, { ignoreSearch: true }).then((cached) => {
+      caches.match(req).then((cached) => {
         if (cached) return cached;
         return fetch(req).then((res) => {
           if (res && res.ok) {
