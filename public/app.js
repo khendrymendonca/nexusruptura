@@ -3660,7 +3660,8 @@
       const isRuptureOff = (ruptureOff && tile.type === "rupture") || (tile.id === 30 && Boolean(app.table.convergence30Used));
       const isLandingTarget = landingTargetTileId !== null && tile.id === landingTargetTileId;
       const isRuptureCharged = chargedRuptureTileId !== null && tile.id === chargedRuptureTileId;
-      const isGaiaLava = gaiaKind === "vulcao" && tile.id >= 1 && tile.id % 2 === 1;
+      // Vulcão agora resolve imediatamente após o dado (par +2 / ímpar -1), então não mantém casas acesas no tabuleiro
+      const isGaiaLava = false;
       const isGaiaTsunami = gaiaKind === "tsunami";
       const isGaiaShortCircuit =
         isGaiaTsunami && (tile.type === "rupture" || tile.type === "convergence" || tile.type === "incursion");
