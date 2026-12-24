@@ -2185,19 +2185,24 @@ function executeEventNexusRoll(room, actor, { tileId, universeId } = {}) {
   t.eventRollChallenge = null;
   t.pendingEventTargetPick = null;
 
-  t.rupturePromptSeq = (t.rupturePromptSeq || t.pendingRupturePrompt?.seq || 0) + 1;
-  t.pendingRupturePrompt = {
-    seq: t.rupturePromptSeq,
-    playerId: actor.id,
-    playerName: actor.name,
-    charId: actor.charId,
-    tileId: resolvedTileId,
-    universeId: eventUniverseId,
-    status: "rolled",
-    sum,
-    d1,
-    d2,
-  };
+  if (isRupture) {
+    // Em Ruptura, quem controla a transição é lastUniverseTransition — não manter pendingRupturePrompt travando o turno!
+    t.pendingRupturePrompt = null;
+  } else {
+    t.rupturePromptSeq = (t.rupturePromptSeq || t.pendingRupturePrompt?.seq || 0) + 1;
+    t.pendingRupturePrompt = {
+      seq: t.rupturePromptSeq,
+      playerId: actor.id,
+      playerName: actor.name,
+      charId: actor.charId,
+      tileId: resolvedTileId,
+      universeId: eventUniverseId,
+      status: "rolled",
+      sum,
+      d1,
+      d2,
+    };
+  }
 
   addHistory(
     room,
@@ -3596,6 +3601,14 @@ function handleCommand(room, player, cmd) {
       if (t.pendingRupturePrompt && t.pendingRupturePrompt.status === "rolled") {
         t.pendingRupturePrompt = null;
       }
+      if (
+        isTurnRoll &&
+        t.lastUniverseTransition &&
+        !t.lastUniverseTransition.allConfirmed &&
+        t.lastUniverseTransition.requiresDimensionalQuake === false
+      ) {
+        t.lastUniverseTransition.allConfirmed = true;
+      }
 
       if (
         isTurnRoll &&
@@ -4857,6 +4870,11 @@ function handleCommand(room, player, cmd) {
       if (allConfirmed && !trans.allConfirmed) {
         trans.allConfirmed = true;
         room.table.finalIncursionPrompt = null;
+        room.table.pendingRupturePrompt = null;
+        room.table.pendingOrionEventChoice = null;
+        room.table.pendingEventTargetPick = null;
+        room.table.eventRollChallenge = null;
+        room.table.activeRuptureAlert = null;
 
         if (trans.requiresDimensionalQuake !== false && !trans.quakeApplied) {
           const stepsAbs = Math.abs(trans.quakeSteps || 10);
