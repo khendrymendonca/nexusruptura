@@ -1,4 +1,4 @@
-const CACHE_NAME = "nexus-ruptura-pwa-v20261223r";
+const CACHE_NAME = "nexus-ruptura-pwa-v20261223s";
 
 const PRECACHE_URLS = [
   "/",
@@ -40,6 +40,13 @@ const PRECACHE_URLS = [
   "/assets/card_paradox.jpg",
   "/assets/card_venus.jpg",
   "/assets/cards/front_orion.png",
+  "/assets/cards/front_venus.png",
+  "/assets/cards/front_paradox.png",
+  "/assets/cards/front_nebula.png",
+  "/assets/cards/front_firestar.png",
+  "/assets/cards/front_lyra.png",
+  "/assets/cards/front_altair.png",
+  "/assets/cards/front_nyx.png",
   "/assets/cards/back_personagens.png",
   "/assets/Rosa_semfundo.png",
   "/assets/paradoxo_semfundo.png",

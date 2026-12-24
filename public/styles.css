@@ -13291,7 +13291,7 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
 .hero-card-3d {
   position: relative;
   width: min(100%, 206px);
-  aspect-ratio: 227 / 339;
+  aspect-ratio: 944 / 1412;
   perspective: 1000px;
   cursor: pointer;
   outline: none;
@@ -13544,7 +13544,7 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
   position: fixed;
   z-index: 9200;
   pointer-events: none;
-  aspect-ratio: 227 / 339;
+  aspect-ratio: 944 / 1412;
   border-radius: 16px;
   overflow: hidden;
   background: #060d1b;

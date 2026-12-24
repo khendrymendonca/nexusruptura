@@ -5473,9 +5473,16 @@
     nyx: "assets/nyx_semfundo.png",
   };
 
-  const CHAR_CARD_BACK_IMG = "assets/cards/back_personagens.png?v=20261223b";
+  const CHAR_CARD_BACK_IMG = "assets/cards/back_personagens.png?v=20261223hd";
   const CHAR_FRONT_CARDS = {
-    orion: "assets/cards/front_orion.png?v=20261223b",
+    orion: "assets/cards/front_orion.png?v=20261223hd",
+    venus: "assets/cards/front_venus.png?v=20261223hd",
+    paradox: "assets/cards/front_paradox.png?v=20261223hd",
+    nebula: "assets/cards/front_nebula.png?v=20261223hd",
+    firestar: "assets/cards/front_firestar.png?v=20261223hd",
+    lyra: "assets/cards/front_lyra.png?v=20261223hd",
+    altair: "assets/cards/front_altair.png?v=20261223hd",
+    nyx: "assets/cards/front_nyx.png?v=20261223hd",
   };
 
   function showHeroCardZoom(cardEl, imgSrc, heroColor) {
@@ -5496,8 +5503,8 @@
     const rect = cardEl.getBoundingClientRect();
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 720;
-    const zoomW = Math.min(340, Math.round(vw * 0.28));
-    const zoomH = Math.round(zoomW * (339 / 227));
+    const zoomW = Math.min(360, Math.round(vw * 0.3));
+    const zoomH = Math.round(zoomW * (1412 / 944));
     let left = rect.right + 16;
     if (left + zoomW > vw - 12) {
       left = Math.max(12, rect.left - zoomW - 16);
