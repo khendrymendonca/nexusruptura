@@ -1865,6 +1865,10 @@ function resetBoardForNewMatch(room, { keepCharacters = true, startImmediately =
   t.cataclysmPending = false;
   t.lastEventResult = null;
   t.recentRolls = [];
+  t.diceCount = 1;
+  t.lastDiceRollerName = null;
+  t.lastDiceRollerId = null;
+  t.history = [];
   t.meteorPosition = 0;
   t.globalNexusSuppressed = false;
   room.players.forEach((p) => {
