@@ -315,12 +315,12 @@
           <button id="btnCopyInvite" type="button" class="btn-secondary btn-sm desktop-only-btn" title="Copiar link completo de convite">
             🔗 Copiar link
           </button>
-          <button id="btnPairTv" type="button" class="btn-secondary btn-sm btn-screencast" title="Conectar esta partida na TV" aria-label="Conectar esta partida na TV">
+          <button id="btnPairTv" type="button" class="btn-secondary btn-sm btn-screencast btn-connect-tv-highlight" title="Conectar esta sala na TV" aria-label="Conectar esta sala na TV">
             <svg class="screencast-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/>
               <line x1="2" y1="20" x2="2.01" y2="20"/>
             </svg>
-            <span class="btn-label-desktop">Conectar TV</span>
+            <span class="btn-label-tv">Conectar Sala à TV</span>
           </button>
           <button id="btnToggleHorizonLobby" type="button" class="btn-ghost btn-sm horizon-lobby-btn desktop-only-btn" aria-pressed="false" title="Jogar pelo celular como controle sem ver o tabuleiro">
             📱 Modo Horizon: <span id="hzLobbyStatusText">OFF</span>
@@ -1353,23 +1353,32 @@
     <button id="btnSkipMissionIntro" type="button" class="mission-skip-btn">Pular introdução ▸</button>
   </div>
 
-  <!-- Overlay na TV durante o Lobby: exibe QR Code da sala até todos ficarem prontos e o admin iniciar -->
+  <!-- Overlay na TV durante o Lobby: exibe QR Code da sala até o host iniciar a partida -->
   <div id="tvLobbyOverlay" class="tv-lobby-overlay hidden" aria-live="polite">
     <div class="tv-lobby-card">
       <div class="tv-lobby-qr-col">
         <div id="tvLobbyQrBox" class="tv-qr-box"></div>
-        <div class="tv-lobby-room-code">Sala: <strong id="tvLobbyRoomCode">------</strong></div>
+        <div class="tv-lobby-room-code">SALA: <strong id="tvLobbyRoomCode">----</strong></div>
       </div>
       <div class="tv-lobby-info-col">
-        <h2>📺 Aguardando jogadores...</h2>
-        <p>No celular, clique em <strong>📺 Conectar TV</strong> (ou <strong>📷 Ler QR Code</strong>) e aponte para este código.</p>
-        <p class="tv-lobby-url">Ou acesse no celular: <strong>is.gd/nexusruptura</strong></p>
+        <h2>Sala Conectada · Escaneie para Entrar</h2>
+        <p>Aponte a câmera do celular para este <strong>QR Code</strong> para entrar direto na sala!</p>
+        <p class="tv-lobby-url">Ou acesse <strong>is.gd/nexusruptura</strong> e digite o código acima.</p>
         <div id="tvLobbyPlayers" class="tv-lobby-players"></div>
-        <small class="tv-lobby-hint">Este QR Code some automaticamente quando todos clicarem em Pronto e o admin iniciar a partida.</small>
+        <small class="tv-lobby-hint">Quando a partida iniciar, este QR Code ficará discreto no canto da tela para novos jogadores entrarem.</small>
         <div>
-          <button id="btnTvLobbyBack" type="button" class="tv-back-btn">← Voltar</button>
+          <button id="btnTvLobbyBack" type="button" class="tv-back-btn">← Trocar Sala</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Mini QR Code persistente no canto da TV durante a partida e no pós-partida (para 4º+ jogador entrar) -->
+  <div id="tvCornerQrWidget" class="tv-corner-qr-widget hidden" aria-live="polite">
+    <div id="tvCornerQrBox" class="tv-corner-qr-box"></div>
+    <div class="tv-corner-qr-meta">
+      <span class="tv-corner-qr-label">ENTRAR NA SALA</span>
+      <strong id="tvCornerRoomCode" class="tv-corner-room-code">----</strong>
     </div>
   </div>
 
@@ -1416,7 +1425,7 @@
     <div class="modal-backdrop" id="pairTvBackdrop"></div>
     <div class="modal-dialog pair-tv-dialog">
       <div class="modal-header">
-        <strong>📺 Conectar com a TV</strong>
+        <strong>Conectar Sala à TV</strong>
         <button id="btnClosePairTv" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
       </div>
       <div class="pair-tv-form">
@@ -1426,7 +1435,7 @@
           <small id="pairTvFullUrlLabel"></small>
         </div>
 
-        <button type="button" id="btnStartQrScan" class="btn-primary pair-tv-scan-btn">📷 Ler QR Code da TV</button>
+        <button type="button" id="btnStartQrScan" class="btn-primary pair-tv-scan-btn">Ler QR Code da TV</button>
 
         <div id="qrScannerWrap" class="qr-scanner-wrap hidden">
           <video id="qrScannerVideo" playsinline muted autoplay class="qr-scanner-video"></video>

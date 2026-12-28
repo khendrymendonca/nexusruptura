@@ -14206,3 +14206,105 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
   font-weight: 700;
   color: #94a3b8;
 }
+
+/* ==========================================================================
+   MODO TV: BOTÃO DESTACADO NO LOBBY + MINI QR CODE PERSISTENTE NO CANTO
+   ========================================================================== */
+.btn-connect-tv-highlight {
+  border-color: rgba(56, 189, 248, 0.72) !important;
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.36), rgba(15, 23, 42, 0.92)) !important;
+  color: #e0f2fe !important;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.25);
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-connect-tv-highlight:hover {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.48);
+}
+
+.btn-connect-tv-highlight .btn-label-tv {
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.tv-corner-qr-widget {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 680;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  background: rgba(6, 12, 26, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72), 0 0 18px rgba(56, 189, 248, 0.24);
+  pointer-events: none;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.tv-corner-qr-widget.hidden {
+  display: none !important;
+}
+
+.tv-corner-qr-box {
+  width: 86px;
+  height: 86px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tv-corner-qr-box svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tv-corner-qr-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+  gap: 2px;
+}
+
+.tv-corner-qr-label {
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: #7dd3fc;
+}
+
+.tv-corner-room-code {
+  font-family: "Orbitron", sans-serif;
+  font-size: 0.92rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+}
+
+.tv-corner-qr-widget.is-postmatch {
+  border-color: #38bdf8;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85), 0 0 28px rgba(56, 189, 248, 0.45);
+}
+
+.tv-corner-qr-widget.is-postmatch .tv-corner-qr-box {
+  width: 118px;
+  height: 118px;
+}
+
+.tv-corner-qr-widget.is-postmatch .tv-corner-room-code {
+  font-size: 1.08rem;
+}

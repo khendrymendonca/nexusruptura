@@ -9518,10 +9518,28 @@
       }
     }
     const overlay = document.getElementById("tvLobbyOverlay");
+    const cornerWidget = document.getElementById("tvCornerQrWidget");
+    const isTvInRoom = Boolean(app.tvMode && app.room && app.room.code);
+    const shouldShowLobbyQr = Boolean(isTvInRoom && app.room.status === "lobby");
+    const shouldShowCornerQr = Boolean(isTvInRoom && app.room.status !== "lobby");
+
+    if (cornerWidget) {
+      cornerWidget.classList.toggle("hidden", !shouldShowCornerQr);
+      cornerWidget.classList.toggle("is-postmatch", Boolean(isTvInRoom && app.room.status === "finished"));
+      if (shouldShowCornerQr) {
+        const cornerCodeEl = document.getElementById("tvCornerRoomCode");
+        if (cornerCodeEl) cornerCodeEl.textContent = app.room.code;
+        const cornerQrBox = document.getElementById("tvCornerQrBox");
+        if (cornerQrBox && cornerQrBox.dataset.roomCode !== app.room.code) {
+          cornerQrBox.dataset.roomCode = app.room.code;
+          renderQrInto(cornerQrBox, `${location.origin}/?room=${app.room.code}`, 5);
+        }
+      }
+    }
+
     if (!overlay) return;
-    const shouldShow = Boolean(app.tvMode && app.room && app.room.status === "lobby");
-    overlay.classList.toggle("hidden", !shouldShow);
-    if (!shouldShow) return;
+    overlay.classList.toggle("hidden", !shouldShowLobbyQr);
+    if (!shouldShowLobbyQr) return;
 
     const codeEl = document.getElementById("tvLobbyRoomCode");
     if (codeEl) codeEl.textContent = app.room.code;
@@ -9606,26 +9624,28 @@
     document.body.classList.add("tv-mode");
     const overlay = document.getElementById("tvLobbyOverlay");
     if (overlay) overlay.classList.add("hidden");
+    const cornerWidget = document.getElementById("tvCornerQrWidget");
+    if (cornerWidget) cornerWidget.classList.add("hidden");
     let el = document.getElementById("tvPicker");
     if (el) return;
     el = document.createElement("div");
     el.id = "tvPicker";
     el.className = "tv-picker";
     el.innerHTML = `
-      <h1>📺 Nexus · Aguardando o Host</h1>
+      <h1>NEXUS: RUPTURA · MODO TV</h1>
       <div id="tvConnectPanel" class="tv-connect-panel">
         <div class="tv-connect-grid">
           <div class="tv-pair-box">
-            <span class="tv-pair-label">Código numérico da TV</span>
+            <span class="tv-pair-label">AGUARDANDO SALA DO HOST</span>
             <div id="tvPairQrBox" class="tv-qr-box"></div>
             <strong id="tvPairCodeValue" class="tv-pair-code">····</strong>
-            <small>Quando o Host abrir uma sala, clique em <b>📺 Conectar TV</b> e digite este código numérico (ou leia o QR Code). Em seguida, o QR Code da sala aparecerá aqui para todos entrarem.</small>
+            <small>1. No celular, crie uma nova sala.<br/>2. Clique em <b>Conectar Sala à TV</b> e leia este QR Code (ou digite os 4 dígitos).<br/>Assim que conectar, o QR Code da sala aparecerá aqui para todos os jogadores entrarem!</small>
           </div>
           <div class="tv-local-col">
-            <span class="tv-pair-label">Salas detectadas no seu Wi-Fi</span>
-            <div id="tvRoomList" class="tv-room-list">Aguardando o Host abrir uma sala...</div>
+            <span class="tv-pair-label">Salas abertas</span>
+            <div id="tvRoomList" class="tv-room-list">Aguardando o Host criar uma sala...</div>
             <form id="tvCodeForm" class="tv-code-form">
-              <input id="tvCodeInput" placeholder="ou código da sala" autocomplete="off" />
+              <input id="tvCodeInput" placeholder="ou digite o código da sala" autocomplete="off" />
               <button type="submit">Conectar</button>
             </form>
           </div>
@@ -9687,7 +9707,7 @@
     refresh();
     stopTvPickerTimers();
     tvPickerTimer = setInterval(refresh, 3000);
-    tvPairTimer = setInterval(checkPairStatus, 2500);
+    tvPairTimer = setInterval(checkPairStatus, 1200);
 
     el.querySelector("#tvCodeForm").addEventListener("submit", (e) => {
       e.preventDefault();
