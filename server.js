@@ -869,12 +869,53 @@ function removeBackmostAblonToken(room, preferDestroyed = false) {
   return null;
 }
 
+function getOverdriveBoardConstraints(room) {
+  const activePs = ((room && room.players) || []).filter((p) => Boolean(p.charId) && !p.eliminated);
+  const occupied = new Set(activePs.map((p) => p.position || 0));
+  const lastPlayerPos = activePs.length ? Math.min(...activePs.map((p) => p.position || 0)) : 0;
+  return { occupied, lastPlayerPos };
+}
+
+function rollOverdriveTile(usedTiles, occupiedTiles, { preferHighTens = false, minExclusive = -1 } = {}) {
+  for (let attempts = 0; attempts < 300; attempts++) {
+    const d1 = Math.floor(Math.random() * 6) + 1;
+    const d2 = Math.floor(Math.random() * 6) + 1;
+    const tileId = preferHighTens
+      ? Math.max(d1, d2) * 10 + Math.min(d1, d2)
+      : Math.min(d1, d2) * 10 + Math.max(d1, d2);
+    if (
+      tileId >= 11 &&
+      tileId <= 66 &&
+      tileId > minExclusive &&
+      !usedTiles.has(tileId) &&
+      !occupiedTiles.has(tileId)
+    ) {
+      return tileId;
+    }
+  }
+  // Fallback determinístico: procura casas válidas à frente do último jogador (sem jogador e sem ficha repetida)
+  for (let tileId = Math.max(11, minExclusive + 1); tileId <= 78; tileId++) {
+    if (!usedTiles.has(tileId) && !occupiedTiles.has(tileId)) return tileId;
+  }
+  for (let tileId = 11; tileId <= 78; tileId++) {
+    if (!usedTiles.has(tileId) && !occupiedTiles.has(tileId)) return tileId;
+  }
+  return 11;
+}
+
 function rerollOneOverdriveToken(room) {
   if (!room || !room.table) return null;
   const t = room.table;
   t.blackTokens = Array.isArray(t.blackTokens) ? t.blackTokens : [];
-  const used = new Set(t.blackTokens.filter((tk) => !tk.collected).map((tk) => tk.tileId));
-  const tileId = rollTokenTile(used);
+  const activeTokens = t.blackTokens.filter((tk) => !tk.collected);
+  const used = new Set(activeTokens.map((tk) => tk.tileId));
+  const { occupied, lastPlayerPos } = getOverdriveBoardConstraints(room);
+  const behindNow = activeTokens.filter((tk) => tk.tileId < lastPlayerPos).length;
+  const mustBeAhead = behindNow >= 2;
+  const tileId = rollOverdriveTile(used, occupied, {
+    preferHighTens: mustBeAhead,
+    minExclusive: mustBeAhead ? lastPlayerPos : -1,
+  });
   t.blackTokens.push({ tileId, collected: false, destroyed: false });
   t.blackTokens.sort((a, b) => a.tileId - b.tileId);
   return tileId;
@@ -1961,17 +2002,35 @@ function resolveRematchVote(room) {
   );
 }
 
-function spawnBlackTokens(room) {
+function spawnBlackTokens(room, universeIdOverride = null) {
+  const uid = universeIdOverride || (room && room.table && room.table.activeUniverseId) || "";
   const usedTiles = new Set();
   const tokens = [];
-  while (tokens.length < 6) {
-    const tileId = rollTokenTile(usedTiles);
-    usedTiles.add(tileId);
-    tokens.push({ tileId, collected: false, destroyed: false });
+
+  if (uid === "overdrive") {
+    const { occupied, lastPlayerPos } = getOverdriveBoardConstraints(room);
+    let behindCount = 0;
+    while (tokens.length < 6) {
+      const mustBeAhead = behindCount >= 2;
+      const tileId = rollOverdriveTile(usedTiles, occupied, {
+        preferHighTens: mustBeAhead,
+        minExclusive: mustBeAhead ? lastPlayerPos : -1,
+      });
+      usedTiles.add(tileId);
+      if (tileId < lastPlayerPos) behindCount += 1;
+      tokens.push({ tileId, collected: false, destroyed: false });
+    }
+  } else {
+    while (tokens.length < 6) {
+      const tileId = rollTokenTile(usedTiles);
+      usedTiles.add(tileId);
+      tokens.push({ tileId, collected: false, destroyed: false });
+    }
   }
+
   tokens.sort((a, b) => a.tileId - b.tileId);
   room.table.blackTokens = tokens;
-  if (room.table.activeUniverseId === "ablon-13") {
+  if (uid === "ablon-13") {
     room.table.cannonSlots = createDefaultCannonSlots();
   }
   return tokens;
@@ -2017,7 +2076,7 @@ function resetUniverseState(room, nextU) {
   t.lastDiceRollerId = null;
   t.history = [];
   if (UNIVERSES_WITH_TOKENS.has(nextU)) {
-    const tokens = spawnBlackTokens(room);
+    const tokens = spawnBlackTokens(room, nextU);
     addHistory(room, `⚙️ 6 peças sorteadas nas casas: ${tokens.map((tk) => tk.tileId).join(", ")}.`, "highlight");
   }
 

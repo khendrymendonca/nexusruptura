@@ -470,7 +470,7 @@ window.NEXUS_UNIVERSES = [
       "A criação dominou o criador. Em um mundo controlado pelas máquinas, um analista descobriu que a única saída é uma senha fragmentada que muda constantemente. Colete os códigos, cruze o portal e descubra se isso é real ou apenas mais uma simulação.",
     objective: "Ser o primeiro a cruzar a casa 80 com pelo menos 2 peças coletadas.",
     modulators: [
-      "Geração da Senha: Ao ativar o universo, role 2d6 seis vezes para posicionar 6 peças de senha na trilha (menor dado = dezena; maior dado = unidade).",
+      "Geração da Senha: Role 2d6 seis vezes (menor = dezena; maior = unidade) para posicionar 6 peças sem repetir casa e nunca onde há jogador. No máximo 2 fichas podem ficar atrás do último jogador — se atingir 2, use o maior número como dezena e resorteie até que as outras 4 fiquem à frente do último jogador.",
       "Limite e Coleta: Cada jogador pode carregar no máximo 2 peças. Ao passar por cima ou parar em uma peça, coleta automaticamente (se já estiver com 2, passa direto).",
       "Colisão (ataque a quem tem peças): Ao cair na mesma casa de um jogador que tenha peças, o alvo volta 5 casas, perde 1 peça e essa peça é rerolada no tabuleiro. Se o alvo tiver 0 peças, não há colisão.",
       "Chegada na Casa 80 sem 2 peças: O jogador volta para a casa da peça mais distante (mais atrás) no tabuleiro — ou, se não houver nenhuma peça solta no mapa, recua até ficar atrás do jogador com peças mais próximo.",
