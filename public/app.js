@@ -10283,17 +10283,15 @@
   }
 
   /* ==========================================================================
-     SALA DE TREINAMENTO INTERATIVA HOLOGRÁFICA (SETOR 04 · 30 CASAS · 8 ETAPAS)
+     SALA DE TREINAMENTO INTERATIVA HOLOGRÁFICA (SETOR 04 · 30 CASAS · 6 ETAPAS)
      ========================================================================== */
   const TRAINING_RUPTURE_TILES = new Set([4, 10, 16, 22, 27]);
   const TRAINING_STEP_ORDER = [
-    "roll_1d",
-    "switch_2d",
-    "pass_turn",
-    "rupture_move",
-    "rupture_event",
-    "abilities_check",
+    "roll_auto",
+    "rupture_auto",
+    "card_abilities",
     "universes_modulators",
+    "actions_rules",
     "finish_run",
     "completed",
   ];
@@ -10346,7 +10344,7 @@
     closeRoomEventStream();
 
     app.trainingMode = true;
-    app.trainingStep = "roll_1d";
+    app.trainingStep = "roll_auto";
     app.trainingHudCollapsed = false;
     app.trainingUniverseShown = false;
     app.spectator = false;
@@ -10486,7 +10484,45 @@
     t.history.unshift({ text: `Universo simulado alterado para ${nextUni.name}!` });
     if (app.trainingStep === "universes_modulators") {
       t.hasRolledThisTurn = false;
-      app.trainingStep = "finish_run";
+      app.trainingStep = "actions_rules";
+    }
+    pushTrainingState();
+  }
+
+  function triggerTrainingAutoEvent() {
+    if (!app.trainingMode || !app.room || !app.table) return;
+    const t = app.table;
+    const p = app.room.players[0];
+    if (!p) return;
+    // Sorteia um evento demonstrativo (evita 2/12 no primeiro teste para mostrar o efeito de movimento)
+    const d1 = Math.floor(Math.random() * 5) + 1;
+    const d2 = Math.floor(Math.random() * 5) + 2;
+    const sum = Math.min(11, Math.max(3, d1 + d2));
+    const u = UNIVERSES.find((item) => item.id === t.activeUniverseId) || UNIVERSES[0];
+    const ev = (u.events && u.events[sum]) || { title: "Evento Nexus", effect: "Energia dimensional aplicada automaticamente!" };
+    const seq = (t.lastEventRollSeq || 0) + 1;
+    t.lastEventRollSeq = seq;
+    t.eventDiceValues = [d1, d2];
+    t.eventDiceRotation = { d1, d2 };
+    t.activeRuptureAlert = null;
+    t.pendingRupturePrompt = null;
+    t.lastEventResult = {
+      seq,
+      d1,
+      d2,
+      sum,
+      universeId: u.id,
+      rolledById: p.id,
+      rolledByName: p.name,
+      isRupture: false,
+      title: ev.title,
+      effect: ev.effect,
+    };
+    t.history.unshift({ text: `Evento Nexus #${sum} rolado automaticamente: ${ev.title}` });
+    t.round += 1;
+    t.hasRolledThisTurn = false;
+    if (app.trainingStep === "rupture_auto") {
+      app.trainingStep = "card_abilities";
     }
     pushTrainingState();
   }
@@ -10499,9 +10535,6 @@
 
     if (type === "table.setDiceCount") {
       t.diceCount = (payload.count ?? payload.diceCount) === 2 ? 2 : 1;
-      if (app.trainingStep === "switch_2d" && t.diceCount === 2) {
-        app.trainingStep = "pass_turn";
-      }
       pushTrainingState();
       return;
     }
@@ -10512,7 +10545,7 @@
       let steps = t.diceCount === 2 ? Math.max(d1, d2) : d1;
 
       // Na etapa de Ruptura, calibra a rolagem para cair exatamente no próximo Ponto de Ruptura (?)
-      if (app.trainingStep === "rupture_move") {
+      if (app.trainingStep === "rupture_auto") {
         const nextRup = [4, 10, 16, 22, 27].find((id) => id > p.position);
         if (nextRup !== undefined) {
           const diff = nextRup - p.position;
@@ -10531,7 +10564,7 @@
 
       t.diceValues = [d1, d2];
       t.diceRotation = { d1, d2 };
-      t.hasRolledThisTurn = app.trainingStep !== "finish_run";
+      t.hasRolledThisTurn = false;
       t.lastDiceRollerId = p.id;
       t.lastDiceRollerName = p.name;
       t.lastRollSeq = (t.lastRollSeq || 0) + 1;
@@ -10540,7 +10573,7 @@
       const prevPos = p.position;
       p.position = Math.min(30, prevPos + steps);
       t.history.unshift({
-        text: `${p.name} rolou ${t.diceCount === 2 ? `${d1} | ${d2}` : d1} e avançou para a casa ${p.position}.`,
+        text: `${p.name} rolou ${t.diceCount === 2 ? `${d1} | ${d2}` : d1} e realizou MOVIMENTO automático: Casa ${prevPos} → ${p.position}.`,
       });
 
       if (p.position >= 30) {
@@ -10551,13 +10584,26 @@
         return;
       }
 
-      if (app.trainingStep === "roll_1d") {
-        app.trainingStep = "switch_2d";
-      } else if (TRAINING_RUPTURE_TILES.has(p.position) || app.trainingStep === "rupture_move") {
+      if (app.trainingStep === "roll_auto") {
+        t.round += 1;
+        t.history.unshift({ text: `Turno encerrado automaticamente → Rodada ${t.round}.` });
+        app.trainingStep = "rupture_auto";
+        pushTrainingState();
+        return;
+      }
+
+      if (TRAINING_RUPTURE_TILES.has(p.position) || app.trainingStep === "rupture_auto") {
         const rSeq = (t.activeRuptureAlert?.seq || 0) + 1;
         t.activeRuptureAlert = { seq: rSeq, tileId: p.position, playerId: p.id };
-        app.trainingStep = "rupture_event";
+        pushTrainingState();
+        // Dispara o Evento Nexus automaticamente após o peão chegar na casa (?)
+        setTimeout(() => {
+          triggerTrainingAutoEvent();
+        }, 700);
+        return;
       }
+
+      t.round += 1;
       pushTrainingState();
       return;
     }
@@ -10579,49 +10625,17 @@
     if (type === "table.nextTurn" || type === "table.endTurn") {
       t.round += 1;
       t.hasRolledThisTurn = false;
-      if (app.trainingStep === "pass_turn") {
-        app.trainingStep = "rupture_move";
-      }
       pushTrainingState();
       return;
     }
 
     if (type === "table.activateRupturePoint" || type === "table.openRupturePrompt") {
-      const seq = (t.pendingRupturePrompt?.seq || 0) + 1;
-      t.pendingRupturePrompt = { seq, playerId: p.id, tileId: p.position, status: "awaiting_roll" };
-      pushTrainingState();
+      triggerTrainingAutoEvent();
       return;
     }
 
     if (type === "table.rollEventDice" || type === "table.rollEvent") {
-      const d1 = Math.floor(Math.random() * 6) + 1;
-      const d2 = Math.floor(Math.random() * 6) + 1;
-      const sum = d1 + d2;
-      const u = UNIVERSES.find((item) => item.id === t.activeUniverseId) || UNIVERSES[0];
-      const ev = (u.events && u.events[sum]) || { title: "Evento Nexus", effect: "Energia dimensional aplicada!" };
-      const seq = (t.lastEventRollSeq || 0) + 1;
-      t.lastEventRollSeq = seq;
-      t.eventDiceValues = [d1, d2];
-      t.eventDiceRotation = { d1, d2 };
-      t.activeRuptureAlert = null;
-      t.pendingRupturePrompt = null;
-      t.lastEventResult = {
-        seq,
-        d1,
-        d2,
-        sum,
-        universeId: u.id,
-        rolledById: p.id,
-        rolledByName: p.name,
-        isRupture: sum === 2 || sum === 12,
-        title: ev.title,
-        effect: ev.effect,
-      };
-      t.history.unshift({ text: `Evento Nexus #${sum}: ${ev.title}` });
-      if (app.trainingStep === "rupture_event" || app.trainingStep === "rupture_move") {
-        app.trainingStep = "abilities_check";
-      }
-      pushTrainingState();
+      triggerTrainingAutoEvent();
       return;
     }
 
@@ -10638,7 +10652,7 @@
         p.abilityUsed = !p.abilityUsed;
       }
       t.history.unshift({ text: `${p.name} testou ${payload.kind === "awakening" ? "o Despertar Nexus" : "sua Habilidade"} no simulador.` });
-      if (app.trainingStep === "abilities_check") {
+      if (app.trainingStep === "card_abilities") {
         app.trainingStep = "universes_modulators";
       }
       pushTrainingState();
@@ -10689,95 +10703,77 @@
     if (bodyEl) bodyEl.classList.toggle("hidden", Boolean(app.trainingHudCollapsed));
 
     const stepsMeta = {
-      roll_1d: {
+      roll_auto: {
         idx: 1,
-        num: "Etapa 1/8",
-        title: "1. Rolar o Dado de Movimento",
+        num: "Etapa 1/6",
+        title: "1. Rolar Dado & Turno Automático",
         objective: "Clique diretamente no dado 3D destacado na barra esquerda",
-        text: `Bem-vindo ao Simulador Holográfico com ${ch.name}! Aqui você testa todos os botões em uma trilha curta de 30 casas (na partida real são 80 casas). Clique no dado 3D à esquerda para fazer seu primeiro movimento.`,
+        text: `Bem-vindo ao Simulador Holográfico com ${ch.name}! O jogo é totalmente automatizado: clique no dado 3D à esquerda para rolar. Seu peão avança sozinho na trilha e, ao final do efeito da casa, a vez passa automaticamente para o próximo jogador (não há botão de Passar Vez).`,
         extra: "",
         spotlight: ["#tableDiceClickArea"],
         actions: [],
       },
-      switch_2d: {
+      rupture_auto: {
         idx: 2,
-        num: "Etapa 2/8",
-        title: "2. Alternar 1D / 2D",
-        objective: "Clique no botão \"2D\" destacado acima do dado",
-        text: `Você avançou para a Casa ${p.position}! Por padrão você rola 1 dado (1D), mas algumas habilidades e eventos liberam 2 dados (2D). Clique em 2D para ver o segundo dado aparecer.`,
-        extra: "",
-        spotlight: ["#btnSetDice2"],
-        actions: [],
-      },
-      pass_turn: {
-        idx: 3,
-        num: "Etapa 3/8",
-        title: "3. Passar a Vez",
-        objective: "Clique em \"Passar Vez\" ao lado dos dados",
-        text: `Na partida online, o turno segue 3 passos: rolar os dados, resolver o efeito da casa e clicar em Passar Vez para liberar o próximo jogador e avançar a rodada.`,
-        extra: "",
-        spotlight: ["#btnNextTurnSidebar"],
-        actions: [],
-      },
-      rupture_move: {
-        idx: 4,
-        num: "Etapa 4/8",
-        title: "4. Pontos de Ruptura (?)",
-        objective: "Clique nos dados 3D para parar em uma casa roxa (?)",
-        text: `As casas roxas (?) são Pontos de Ruptura! Regra de ouro: eles só ativam quando você para neles com sua rolagem normal — nunca por recuo ou avanço de efeitos. Role o dado agora para cair em um!`,
-        extra: "",
+        num: "Etapa 2/6",
+        title: "2. Pontos de Ruptura (?) Automáticos",
+        objective: "Clique no dado 3D para cair em uma casa roxa (?)",
+        text: `Você avançou para a Casa ${p.position}! Agora role novamente para cair em um Ponto de Ruptura (?). Ao parar nele durante um MOVIMENTO, os 2 Dados de Evento rolam automaticamente ao vivo na tela para todos e o efeito é aplicado sozinho!`,
+        extra: ch.id === "orion"
+          ? `<strong>Dica do Orion:</strong> Na partida real, como Orion tem habilidade constante, o jogo pergunta somente para você se deseja ativar ou ignorar o Evento.`
+          : "",
         spotlight: ["#tableDiceClickArea"],
         actions: [],
       },
-      rupture_event: {
-        idx: 5,
-        num: "Etapa 5/8",
-        title: "5. Rolar Evento Nexus (?)",
-        objective: "Clique em \"Evento (?)\" abaixo dos dados e role os 2 dados",
-        text: `Você parou na Casa ${p.position} (?)! Clique no botão Evento (?) destacado à esquerda para rolar 2 dados (soma de 2 a 12) na tabela do universo atual. Atenção: resultados 2 e 12 disparam Troca de Universo!`,
-        extra: "",
-        spotlight: ["#btnRollEventTop"],
-        actions: [{ id: "btnTrainOpenEvent", label: "Abrir Evento (?)", cls: "btn-primary btn-xs" }],
-      },
-      abilities_check: {
-        idx: 6,
-        num: "Etapa 6/8",
-        title: "6. Habilidades & Despertar Nexus",
-        objective: "Clique no card \"Habilidades\" ao lado do seu agente",
-        text: `Todo agente tem uma Habilidade Comum (ativa desde o início) e um Despertar Nexus (liberado ao cruzar a Casa 30 ou trocar de universo). Clique em Habilidades para abrir sua ficha completa.`,
+      card_abilities: {
+        idx: 3,
+        num: "Etapa 3/6",
+        title: "3. Carta 3D & Despertar Nexus",
+        objective: "Passe o mouse na sua Carta à esquerda para dar zoom ou clique para virar",
+        text: `A carta oficial do seu agente exibe suas duas habilidades o tempo todo: passe o mouse para ampliar em alta definição e clique na carta para virá-la. O Despertar Nexus é desbloqueado na 1ª troca de universo.`,
         extra: `<strong>Comum:</strong> ${escapeHtml(ch.ability)}<br/><strong>Despertar Nexus:</strong> ${escapeHtml(ch.awakening)}`,
-        spotlight: ["#btnOpenHeroAbilities"],
+        spotlight: ["#btnHeroCardFlip"],
         actions: [{ id: "btnTrainSkipStep", label: "Próxima Etapa →", cls: "btn-secondary btn-xs" }],
       },
       universes_modulators: {
-        idx: 7,
-        num: "Etapa 7/8",
-        title: "7. Moduladores & Os 6 Universos",
-        objective: "Clique em \"Ler Moduladores\" ou troque de universo em \"⇄\"",
-        text: `Cada universo muda as regras e a condição de vitória! Use "Ler Moduladores" para ver as regras do universo atual, "Eventos" para consultar a tabela de 2 a 12 e "⇄" para simular a troca de universo.`,
-        extra: `<strong>O Alerta:</strong> corrida até a casa 80 · <strong>A Praga:</strong> sobreviventes vs zumbis · <strong>Ablon-13:</strong> 6 peças antes do meteoro · <strong>Overdrive:</strong> 2+ peças · <strong>Elísia:</strong> duelos · <strong>Ira de Gaia:</strong> cataclismas.`,
-        spotlight: ["#btnOpenUniverseInfo", "#btnChangeUniverse"],
+        idx: 4,
+        num: "Etapa 4/6",
+        title: "4. Moduladores & Os 6 Universos",
+        objective: "Clique em \"Ler Moduladores\", \"Eventos\" ou simule uma Troca de Universo",
+        text: `Cada universo transforma o tabuleiro, as regras e os eventos automaticamente! Use "Ler Moduladores" para ver as regras ativas, "Eventos" para consultar a tabela (2 a 12) e "⇄" para testar outro universo.`,
+        extra: `<strong>O Alerta:</strong> corrida até 80 · <strong>A Praga:</strong> Paciente Zero + Zumbis (2D) · <strong>Ablon-13:</strong> Pânico (soma 2D6) + 6 peças do Canhão · <strong>Overdrive:</strong> 2 peças + colisões · <strong>Elísia:</strong> duelos · <strong>Ira de Gaia:</strong> cataclismas automáticos.`,
+        spotlight: ["#btnOpenUniverseInfo", "#btnOpenEventsTable", "#btnChangeUniverse"],
         actions: [
           { id: "btnTrainUniverse", label: "Simular Troca de Universo", cls: "btn-primary btn-xs" },
-          { id: "btnTrainSkipStep", label: "Ir para Etapa Final →", cls: "btn-secondary btn-xs" },
+          { id: "btnTrainSkipStep", label: "Próxima Etapa →", cls: "btn-secondary btn-xs" },
         ],
       },
+      actions_rules: {
+        idx: 5,
+        num: "Etapa 5/6",
+        title: "5. Movimento vs Avanço, Recuo e Troca",
+        objective: "Leia a regra de ouro das casas especiais e siga para a reta final",
+        text: `No Nexus: Ruptura existem 4 ações de posição: apenas o MOVIMENTO (rolar o dado no seu turno) ativa casas especiais (?). Efeitos de AVANÇO, RECUO e TROCA nunca ativam casas. A quantidade de dados (1D ou 2D) também é ajustada automaticamente pelo jogo conforme o universo ou estado do agente.`,
+        extra: `<strong>Dica:</strong> Como Zumbi (A Praga) você rola 2 dados e escolhe qual valor usar; em Ablon-13 (Pânico) você anda automaticamente a soma dos 2 dados!`,
+        spotlight: [],
+        actions: [{ id: "btnTrainSkipStep", label: "Ir para Etapa Final →", cls: "btn-primary btn-xs" }],
+      },
       finish_run: {
-        idx: 8,
-        num: "Etapa 8/8",
-        title: "8. Chegue à Casa 30 (META)",
-        objective: "Role o dado livremente (ou clique direto na casa verde META)",
-        text: `Excelente! Agora a rolagem está livre para você testar o tabuleiro holográfico até cruzar a Casa 30 (META). Você também pode clicar diretamente em qualquer hexágono para mover seu peão manualmente.`,
+        idx: 6,
+        num: "Etapa 6/6",
+        title: "6. Chegue à Casa 30 (META)",
+        objective: "Clique no dado 3D até cruzar a casa verde META (Casa 30)",
+        text: `Excelente! Agora continue rolando o dado 3D — o movimento e a passagem de turno acontecem automaticamente — até cruzar a Casa 30 (META) e concluir seu treinamento holográfico.`,
         extra: "",
         spotlight: ["#tableDiceClickArea"],
         actions: [{ id: "btnTrainFinishNow", label: "Pular para a Casa 30 (META)", cls: "btn-primary btn-xs" }],
       },
       completed: {
-        idx: 8,
+        idx: 6,
         num: "Concluído ✓",
         title: "Treinamento Concluído!",
-        objective: "Você dominou todos os botões e regras de Nexus: Ruptura!",
-        text: `Parabéns, ${escapeHtml(p.name)}! Você já sabe usar os dados 1D/2D, Passar Vez, Pontos de Ruptura (?), Eventos Nexus, Habilidades, Moduladores e os 6 Universos.`,
+        objective: "Você dominou o fluxo automatizado de Nexus: Ruptura!",
+        text: `Parabéns, ${escapeHtml(p.name)}! Você já domina o movimento automático, Eventos Nexus ao vivo, Carta 3D do Agente, Moduladores e os 6 Universos. Agora é só criar uma sala ou conectar à TV e jogar!`,
         extra: "",
         spotlight: [],
         actions: [
@@ -10787,9 +10783,9 @@
       },
     };
 
-    const meta = stepsMeta[app.trainingStep] || stepsMeta.roll_1d;
+    const meta = stepsMeta[app.trainingStep] || stepsMeta.roll_auto;
     if (stepEl) stepEl.textContent = meta.num;
-    if (progressEl) progressEl.style.width = `${Math.min(100, (meta.idx / 8) * 100)}%`;
+    if (progressEl) progressEl.style.width = `${Math.min(100, (meta.idx / 6) * 100)}%`;
     if (titleEl) titleEl.textContent = meta.title;
     if (objEl) {
       if (meta.objective) {
@@ -10834,8 +10830,7 @@
       if (bSkip && nextIdx < TRAINING_STEP_ORDER.length) {
         bSkip.addEventListener("click", () => {
           const next = TRAINING_STEP_ORDER[nextIdx];
-          if (next === "finish_run") app.table.hasRolledThisTurn = false;
-          if (next === "rupture_move") app.table.hasRolledThisTurn = false;
+          if (next === "finish_run" || next === "rupture_auto") app.table.hasRolledThisTurn = false;
           advanceTrainingStep(next);
         });
       }
@@ -10870,17 +10865,17 @@
       btnHzRotate.addEventListener("click", toggleHorizonOrientation);
     }
 
-    // Detecta cliques nos botões de Habilidades e Moduladores para avançar automaticamente o tutorial
+    // Detecta cliques na Carta 3D e nos botões de Moduladores/Eventos para avançar automaticamente o tutorial
     document.addEventListener("click", (ev) => {
       if (!app.trainingMode || !app.table) return;
       const target = ev.target;
       if (!target || typeof target.closest !== "function") return;
-      if (app.trainingStep === "abilities_check" && target.closest("#btnOpenHeroAbilities")) {
+      if (app.trainingStep === "card_abilities" && target.closest("#btnHeroCardFlip")) {
         setTimeout(() => {
-          if (app.trainingMode && app.trainingStep === "abilities_check") {
+          if (app.trainingMode && app.trainingStep === "card_abilities") {
             advanceTrainingStep("universes_modulators");
           }
-        }, 350);
+        }, 650);
       } else if (
         app.trainingStep === "universes_modulators" &&
         (target.closest("#btnOpenUniverseInfo") || target.closest("#btnOpenEventsTable"))
@@ -10888,7 +10883,7 @@
         setTimeout(() => {
           if (app.trainingMode && app.trainingStep === "universes_modulators") {
             app.table.hasRolledThisTurn = false;
-            advanceTrainingStep("finish_run");
+            advanceTrainingStep("actions_rules");
           }
         }, 350);
       }

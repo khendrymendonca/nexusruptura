@@ -1660,8 +1660,8 @@
       <div class="guide-tab-body" data-guide-panel="appguide">
         <ol class="guide-steps-list">
           <li><strong>1. Codinome:</strong> Informe seu codinome na entrada. Você pode editá-lo depois clicando no ícone de lápis no topo da tela.</li>
-          <li><strong>2. Criar ou Entrar em uma Sala:</strong> No <strong>Setor 01</strong>, dê um nome à equipe e clique em <em>Criar Sala</em> para gerar um código de 4 caracteres. No <strong>Setor 02</strong>, digite o código, cole o link ou leia o <em>QR Code</em> da TV.</li>
-          <li><strong>3. TV &amp; Celular (Modo Horizon):</strong> Dentro da sala, clique em <strong>Conectar TV</strong> para ver o link específico que deve ser aberto na TV e digite o código de 4 dígitos exibido nela. No celular, você pode escolher o <strong>Modo Horizon</strong> (controle na mão enquanto olha na TV) ou o <strong>Modo Tabuleiro</strong>.</li>
+          <li><strong>2. Criar, Configurar ou Entrar em uma Sala:</strong> No <strong>Setor 01</strong>, crie sua sala e use <em>Configurar Sala</em> (Host) para definir nome da equipe, limite de jogadores (2 a 8), seleção ou sorteio de agentes e quais Universos entram na partida. No <strong>Setor 02</strong>, digite o código, cole o link ou leia o <em>QR Code</em> da TV.</li>
+          <li><strong>3. Conectar Sala à TV &amp; Modo Horizon:</strong> Abra a página <code>/tv</code> na TV e deixe-a aguardando. No celular, crie a sala e clique em <strong>Conectar Sala à TV</strong>: o QR Code da TV atualiza na hora para todos entrarem direto e permanece no canto da tela para novos jogadores. No celular, escolha entre <strong>Modo Horizon</strong> (controle na mão) ou <strong>Modo Tabuleiro</strong>.</li>
           <li><strong>4. Assistir (Streaming):</strong> No <strong>Setor 03</strong>, clique em qualquer sala em <em>Salas ao vivo</em> para acompanhar a partida em tempo real como espectador.</li>
           <li><strong>5. Retomar ou Fechar Salas:</strong> Na barra inferior (<em>Salas abertas / Continuar missão</em>), clique em <strong>Entrar</strong> para voltar à partida ou em <strong>✕ Fechar</strong> para encerrar a sala.</li>
         </ol>
@@ -1669,30 +1669,30 @@
 
       <div class="guide-tab-body hidden" data-guide-panel="tutorial">
         <ol class="guide-steps-list">
-          <li><strong>1. Escolha seu Agente:</strong> No Lobby, selecione um personagem (ou <em>Na Sorte</em>) e clique em <strong>Pronto</strong>.</li>
-          <li><strong>2. Role e Avance:</strong> Na sua vez, role o dado de movimento e mova seu agente pela trilha de <strong>0 a 80</strong>.</li>
-          <li><strong>3. Ative Rupturas (?):</strong> Ao cair em uma casa <strong>?</strong>, role os <strong>2 Dados de Evento</strong>. Resultados extremos (como 2 ou 12) podem trocar o Universo! <em>(Os efeitos das casas só são ativados ao se mover normalmente para elas, nunca por recuo ou avanço.)</em></li>
+          <li><strong>1. Escolha seu Agente:</strong> No Lobby, selecione sua carta (ou aguarde o sorteio automático se o Host ativar o modo <em>Sortido</em>) e clique em <strong>Pronto</strong>.</li>
+          <li><strong>2. Role e Ande Automaticamente:</strong> Na sua vez, clique no dado 3D. Seu agente se movimenta automaticamente pela trilha (0 a 80) e, ao finalizar os efeitos, a vez passa sozinha para o próximo jogador. <em>(Zumbis rolam 2D e escolhem qual dado usar; em Ablon-13 todos somam 2D6 automaticamente.)</em></li>
+          <li><strong>3. Eventos Nexus Automáticos (?):</strong> Ao parar em uma casa <strong>?</strong> durante um <strong>MOVIMENTO</strong>, os <strong>2 Dados de Evento</strong> rolam ao vivo na tela para todos e o resultado é aplicado automaticamente após o alerta. <em>(Avanço, Recuo e Troca nunca ativam casas especiais.)</em></li>
           <li><strong>4. Cumpra a Missão:</strong> Vença alcançando a <strong>Casa 80</strong> ou completando o objetivo do Universo ativo.</li>
         </ol>
       </div>
 
       <div class="guide-tab-body hidden" data-guide-panel="elements">
         <ul class="guide-items-list">
-          <li><strong>Trilha (0 a 80):</strong> Caminho do Início (0) até o Fim (80). A casa <strong>30</strong> é Convergência e a <strong>79</strong> é Incursão Final.</li>
-          <li><strong>Pontos de Ruptura (?):</strong> Disparam Eventos Nexus (2 dados) que mudam posições, peças ou o próprio Universo. <strong>Importante:</strong> os efeitos das casas só ativam ao se mover normalmente para lá, e não por efeitos de recuo ou avanço.</li>
-          <li><strong>Habilidade &amp; Despertar:</strong> Cada agente tem 1 Habilidade base e 1 <strong>Despertar Nexus</strong> (ativado fora de <em>O Alerta</em>).</li>
-          <li><strong>TV &amp; Modo Horizon:</strong> Conecte uma TV para exibir o tabuleiro e use o celular em Modo Horizon como controle individual.</li>
+          <li><strong>Trilha (0 a 80):</strong> Caminho do Início (0) até o Fim (80). A casa <strong>30</strong> é Convergência e a <strong>79</strong> é Incursão Final (com Abalo Dimensional).</li>
+          <li><strong>Ações de Posição:</strong> Apenas o <strong>MOVIMENTO</strong> (rolar o dado no seu turno) ativa Pontos de Ruptura (<strong>?</strong>) e casas especiais. Efeitos de <strong>AVANÇO</strong>, <strong>RECUO</strong> ou <strong>TROCA</strong> nunca disparam casas.</li>
+          <li><strong>Carta 3D &amp; Despertar Nexus:</strong> Passe o mouse sobre a carta do seu agente à esquerda para dar zoom Full HD e clique para virá-la. Cada agente tem 1 Habilidade Comum e 1 <strong>Despertar Nexus</strong> (desbloqueado na 1ª troca de universo).</li>
+          <li><strong>TV &amp; Modo Horizon:</strong> Pareie a sala com a TV para exibir o tabuleiro em tela grande com QR Code fixo no canto, enquanto os celulares funcionam como controles individuais.</li>
         </ul>
       </div>
 
       <div class="guide-tab-body hidden" data-guide-panel="universes">
         <ul class="guide-items-list">
-          <li><strong>O Alerta:</strong> Corrida direta — quem chegar primeiro na casa 80 vence.</li>
-          <li><strong>A Praga:</strong> Sobreviventes vencem se 1 chegar à casa 80; Zumbis vencem se infectarem todos.</li>
-          <li><strong>Ablon-13:</strong> Colete as 6 peças do Canhão e chegue à casa 80 antes do meteoro eliminar todos.</li>
-          <li><strong>Overdrive:</strong> Colete ao menos 2 peças e chegue à casa 80 (sem 2 peças, volta ao Início).</li>
+          <li><strong>O Alerta:</strong> Corrida direta — quem chegar primeiro à casa 80 vence.</li>
+          <li><strong>A Praga:</strong> O último da trilha vira Paciente Zero atrás do pelotão. Sobreviventes vencem se 1 chegar à casa 80; Zumbis vencem se infectarem todos.</li>
+          <li><strong>Ablon-13:</strong> Modo Pânico (soma de 2D6, habilidades comuns desativadas) — monte as 6 peças numeradas do Canhão passando pelas fichas antes do meteoro destruir a trilha.</li>
+          <li><strong>Overdrive:</strong> Carregue até 2 peças e chegue à casa 80 (sem 2 peças, volta para a peça mais distante). Colisões derrubam peças e recuam o alvo em 5 casas.</li>
           <li><strong>Elísia:</strong> Duelos ao ultrapassar oponentes — quem chegar primeiro à casa 80 vence.</li>
-          <li><strong>Ira de Gaia:</strong> Cataclismas a cada rodada — quem chegar primeiro à casa 80 vence.</li>
+          <li><strong>Ira de Gaia:</strong> Cataclismas automáticos (sem repetição) ao fim de cada rodada — quem chegar primeiro à casa 80 vence.</li>
         </ul>
       </div>
     </div>
@@ -1719,14 +1719,14 @@
     <div class="tgh-header">
       <div class="tgh-badge-group">
         <span class="tgh-badge">TREINO HOLOGRÁFICO</span>
-        <span id="tghStepCounter" class="tgh-step-counter">Etapa 1/8</span>
+        <span id="tghStepCounter" class="tgh-step-counter">Etapa 1/6</span>
       </div>
       <div class="tgh-header-actions">
         <button id="btnToggleTrainingHud" type="button" class="btn-ghost btn-xs" title="Minimizar/Expandir">▾</button>
         <button id="btnExitTraining" type="button" class="btn-ghost btn-xs btn-danger-outline">Sair</button>
       </div>
     </div>
-    <div class="tgh-progress"><div id="tghProgressFill" class="tgh-progress-fill" style="width:12.5%"></div></div>
+    <div class="tgh-progress"><div id="tghProgressFill" class="tgh-progress-fill" style="width:16.7%"></div></div>
     <div id="tghBody" class="tgh-body">
       <h3 id="tghTitle" class="tgh-title">Bem-vindo à Mesa Online!</h3>
       <div id="tghObjective" class="tgh-objective hidden"></div>
