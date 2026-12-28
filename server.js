@@ -716,6 +716,8 @@ function sanitizeRoomForPublic(room) {
     activeUniverseId: room.table.activeUniverseId,
     round: room.table.round,
     playerCount: room.players.length,
+    maxPlayers: Math.max(2, Math.min(8, Number(room.maxPlayers) || 8)),
+    allowedUniverses: Array.isArray(room.allowedUniverses) ? room.allowedUniverses : ALL_ALTERNATIVE_UNIVERSES,
     players: room.players.map((p, idx) => ({
       id: p.id,
       playerNumber: idx + 1,
@@ -756,6 +758,10 @@ function buildClientPayload(room, player, isSpectator = false) {
       roomName: room.roomName,
       visibility: room.visibility,
       characterMode: room.characterMode === "random" ? "random" : "choose",
+      maxPlayers: Math.max(2, Math.min(8, Number(room.maxPlayers) || 8)),
+      allowedUniverses: Array.isArray(room.allowedUniverses) && room.allowedUniverses.length >= 2
+        ? room.allowedUniverses
+        : [...ALL_ALTERNATIVE_UNIVERSES],
       status: room.status,
       hostId: room.hostId,
       createdAt: room.createdAt,
@@ -1501,22 +1507,27 @@ const UNIVERSE_MIN_PLAYERS = {
   "elisia": 5,
 };
 
+const ALL_ALTERNATIVE_UNIVERSES = ["ablon-13", "ira-de-gaia", "a-praga", "overdrive", "elisia"];
+
+function normalizeAllowedUniverses(list) {
+  if (!Array.isArray(list)) return [...ALL_ALTERNATIVE_UNIVERSES];
+  const valid = Array.from(new Set(list.filter((u) => ALL_ALTERNATIVE_UNIVERSES.includes(u))));
+  return valid.length >= 2 ? valid : [...ALL_ALTERNATIVE_UNIVERSES];
+}
+
 function isUniverseCompatible(universeId, playerCount) {
   const min = UNIVERSE_MIN_PLAYERS[universeId] || 2;
   return (Number(playerCount) || 0) >= min;
 }
 
-function buildShuffledUniverseDeck(playerCount) {
+function buildShuffledUniverseDeck(playerCount, allowedUniverses = null) {
   const count = Number(playerCount) || 0;
-  // 2 jogadores: apenas Ablon-13 e Ira de Gaia (além de O Alerta inicial)
-  // 3+ jogadores: libera A Praga e Overdrive
-  // 5+ jogadores: libera Elísia
-  const pool = ["ablon-13", "ira-de-gaia"];
-  if (count >= 3) {
-    pool.push("a-praga", "overdrive");
-  }
-  if (count >= 5) {
-    pool.push("elisia");
+  const allowed = normalizeAllowedUniverses(allowedUniverses);
+  // Filtra pelos universos permitidos pelo Host e compatíveis com o nº de jogadores;
+  // se o Host selecionou manualmente universos e o filtro de compatibilidade deixar menos de 2, honra a seleção do Host.
+  let pool = allowed.filter((u) => isUniverseCompatible(u, count));
+  if (pool.length < 2) {
+    pool = [...allowed];
   }
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -1852,7 +1863,7 @@ function resetBoardForNewMatch(room, { keepCharacters = true, startImmediately =
   t.activeUniverseId = "o-alerta";
   t.currentThemeId = "o-alerta";
   t.universeChangesCount = 0;
-  t.universeDeck = buildShuffledUniverseDeck(room.players.length);
+  t.universeDeck = buildShuffledUniverseDeck(room.players.length, room.allowedUniverses);
   t.convergence30Used = false;
   t.lastUniverseTransition = null;
   t.pendingRupturePrompt = null;
@@ -2085,20 +2096,21 @@ function activateNextUniverse(room, triggerSource, actorName, options = {}) {
   }
 
   const activePlayerCount = activePlayers.length || room.players.length;
+  const allowedList = normalizeAllowedUniverses(room.allowedUniverses);
   t.universeDeck = Array.isArray(t.universeDeck)
-    ? t.universeDeck.filter((u) => u !== t.activeUniverseId && isUniverseCompatible(u, activePlayerCount))
+    ? t.universeDeck.filter((u) => u !== t.activeUniverseId && allowedList.includes(u))
     : [];
   if (t.universeDeck.length === 0) {
-    t.universeDeck = buildShuffledUniverseDeck(activePlayerCount).filter((u) => u !== t.activeUniverseId);
+    t.universeDeck = buildShuffledUniverseDeck(activePlayerCount, allowedList).filter((u) => u !== t.activeUniverseId);
   }
   const availableInDeck = [...t.universeDeck];
   const nextU = t.universeDeck.shift();
   if (!nextU) return null;
 
-  // Se havia apenas 1 universo restante no deck (ex: 2ª troca em mesa de 2 jogadores), inclui os compatíveis na animação visual do hexágono antes de cravar no sorteado
+  // Se havia apenas 1 universo restante no deck, inclui o pool permitido na animação visual do hexágono antes de cravar no sorteado
   let candidateUniverseIds = availableInDeck;
   if (candidateUniverseIds.length < 2) {
-    const compatPool = buildShuffledUniverseDeck(activePlayerCount);
+    const compatPool = buildShuffledUniverseDeck(activePlayerCount, allowedList);
     candidateUniverseIds = Array.from(new Set([...compatPool, nextU]));
   }
 
@@ -2502,6 +2514,8 @@ function createInitialRoom({ nickname, roomName, visibility, characterMode, asTv
     roomName: cleanRoomName,
     visibility: visibility === "open" ? "open" : "closed",
     characterMode: characterMode === "random" ? "random" : "choose", // 'choose' | 'random'
+    maxPlayers: 8,
+    allowedUniverses: [...ALL_ALTERNATIVE_UNIVERSES],
     status: "lobby", // 'lobby' ou 'started'
     revision: 1,
     hostId: playerId,
@@ -3336,6 +3350,65 @@ function handleCommand(room, player, cmd) {
   const t = room.table;
 
   switch (type) {
+    case "lobby.updateRoomSettings": {
+      if (player.id !== room.hostId) {
+        throw new Error("Apenas o anfitrião pode configurar a sala.");
+      }
+      if (room.status === "started") {
+        throw new Error("Não é possível alterar as configurações da sala com a partida em andamento.");
+      }
+
+      if (typeof cmd.roomName === "string") {
+        const clean = cmd.roomName.trim().slice(0, 60);
+        if (clean) room.roomName = clean;
+      }
+
+      if (cmd.maxPlayers !== undefined) {
+        const nextMax = Math.max(2, Math.min(8, Math.round(Number(cmd.maxPlayers) || 8)));
+        if (nextMax < room.players.length) {
+          throw new Error(`Já existem ${room.players.length} jogadores na sala. O limite não pode ser menor que isso.`);
+        }
+        room.maxPlayers = nextMax;
+      }
+
+      if (Array.isArray(cmd.allowedUniverses)) {
+        const valid = Array.from(new Set(cmd.allowedUniverses.filter((u) => ALL_ALTERNATIVE_UNIVERSES.includes(u))));
+        if (valid.length < 2) {
+          throw new Error("Selecione pelo menos 2 universos alternativos (além de O Alerta, que é padrão).");
+        }
+        room.allowedUniverses = valid;
+        t.universeDeck = buildShuffledUniverseDeck(room.players.length, valid);
+      }
+
+      if (cmd.characterMode === "random" || cmd.characterMode === "choose") {
+        const nextMode = cmd.characterMode;
+        if (room.characterMode !== nextMode) {
+          room.characterMode = nextMode;
+          if (nextMode === "random") {
+            room.players.forEach((p) => {
+              p.charId = null;
+            });
+          } else {
+            room.players.forEach((p) => {
+              if (!p.charId) p.ready = false;
+            });
+          }
+        }
+      }
+
+      const uNames = (room.allowedUniverses || ALL_ALTERNATIVE_UNIVERSES)
+        .map((u) => UNIVERSE_DISPLAY_NAMES[u] || u)
+        .join(", ");
+      addHistory(
+        room,
+        `⚙️ Sala configurada por ${player.name}: "${room.roomName}" · Limite ${room.maxPlayers || 8} jog. · Personagens: ${
+          room.characterMode === "random" ? "Sortido" : "Escolha Livre"
+        } · Universos: ${uNames}.`,
+        "highlight"
+      );
+      break;
+    }
+
     case "lobby.setCharacterMode": {
       if (player.id !== room.hostId) {
         throw new Error("Apenas o anfitrião pode alterar o modo de seleção de personagens.");
@@ -3541,7 +3614,7 @@ function handleCommand(room, player, cmd) {
 
         room.status = "started";
         t.isPlaytestMode = Boolean(cmd.isPlaytestMode);
-        t.universeDeck = buildShuffledUniverseDeck(room.players.length);
+        t.universeDeck = buildShuffledUniverseDeck(room.players.length, room.allowedUniverses);
         t.universeChangesCount = 0;
 
         const orderSummary = room.players
@@ -4027,7 +4100,7 @@ function handleCommand(room, player, cmd) {
       let universeMsg = "Limite de 2 trocas atingido — mantém-se o Universo atual.";
       if ((t.universeChangesCount || 0) < 2) {
         if (!Array.isArray(t.universeDeck) || t.universeDeck.length === 0) {
-          t.universeDeck = buildShuffledUniverseDeck(room.players.length).filter((u) => u !== t.activeUniverseId);
+          t.universeDeck = buildShuffledUniverseDeck(room.players.length, room.allowedUniverses).filter((u) => u !== t.activeUniverseId);
         }
         const nextU = t.universeDeck.shift();
         if (nextU) {
@@ -5746,8 +5819,9 @@ const server = http.createServer(async (req, res) => {
           });
         }
 
-        if (room.players.length >= 8) {
-          return sendJson(res, 400, { error: "Esta sala já está lotada (8/8 agentes)." });
+        const maxP = Math.max(2, Math.min(8, Number(room.maxPlayers) || 8));
+        if (room.players.length >= maxP) {
+          return sendJson(res, 400, { error: `Esta sala já atingiu o limite configurado (${maxP}/${maxP} agentes).` });
         }
 
         const cleanNick = String(body.nickname || `Agente ${room.players.length + 1}`).trim().slice(0, 24);

@@ -325,8 +325,15 @@
           <button id="btnToggleHorizonLobby" type="button" class="btn-ghost btn-sm horizon-lobby-btn desktop-only-btn" aria-pressed="false" title="Jogar pelo celular como controle sem ver o tabuleiro">
             📱 Modo Horizon: <span id="hzLobbyStatusText">OFF</span>
           </button>
+          <button id="btnOpenHostSettings" type="button" class="btn-secondary btn-sm btn-host-settings hidden" title="Gerenciar configurações da sala (Host)" aria-label="Configurar Sala">
+            <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+            <span>Configurar Sala</span>
+          </button>
           <button id="btnToggleLobbyPlayers" type="button" class="btn-ghost btn-sm lobby-players-toggle-btn" title="Ver jogadores na sala">
-            👥 <span id="lobbyPlayerCountBtn">1</span>/8
+            <span id="lobbyPlayerCountBtn">1</span>/<span id="lobbyPlayerMaxLabel">8</span>
           </button>
           <button id="btnOpenProjectGuideLobby" type="button" class="btn-ghost btn-sm btn-guide-green" title="Boas-Vindas ao Projeto (Resumo Rápido das Regras)" aria-label="Resumo Rápido das Regras">
             <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1417,6 +1424,55 @@
         <button id="btnCancelResetMatch" type="button" class="btn-ghost btn-sm">Cancelar</button>
         <button id="btnConfirmResetMatch" type="button" class="btn-primary btn-sm">Sim, Reiniciar</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal Gerenciar Sala (Exclusivo do Host no Lobby) -->
+  <div id="hostRoomSettingsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="hostRoomSettingsTitle">
+    <div class="modal-backdrop" id="hostRoomSettingsBackdrop"></div>
+    <div class="modal-dialog host-settings-dialog">
+      <div class="modal-header">
+        <strong id="hostRoomSettingsTitle">Configurar Sala (Host)</strong>
+        <button id="btnCloseHostSettings" type="button" class="btn-ghost btn-xs">✕ Fechar</button>
+      </div>
+      <form id="hostRoomSettingsForm" class="host-settings-form">
+        <div class="hs-field">
+          <label for="inpHostRoomName" class="hs-label">Nome da Equipe / Sala</label>
+          <input id="inpHostRoomName" type="text" maxlength="60" class="clean-input" placeholder="Ex.: Equipe Escathon" required />
+        </div>
+
+        <div class="hs-field">
+          <span class="hs-label">Limite de Jogadores</span>
+          <div id="hostMaxPlayersGrid" class="hs-max-grid"></div>
+        </div>
+
+        <div class="hs-field">
+          <span class="hs-label">Seleção de Personagens</span>
+          <div class="hs-mode-grid">
+            <button type="button" id="hsCharModeChoose" class="hs-mode-btn active" data-mode="choose">Escolha Livre</button>
+            <button type="button" id="hsCharModeRandom" class="hs-mode-btn" data-mode="random">Sortido ao Iniciar</button>
+          </div>
+        </div>
+
+        <div class="hs-field">
+          <div class="hs-label-row">
+            <span class="hs-label">Universos no Sorteio</span>
+            <small id="hsUniCountHint" class="hs-hint">Mínimo 2 além de O Alerta</small>
+          </div>
+          <div class="hs-uni-fixed-pill">
+            <span>O Alerta</span>
+            <small>Padrão inicial (sempre ativo)</small>
+          </div>
+          <div id="hostUniversesGrid" class="hs-uni-grid"></div>
+        </div>
+
+        <p id="hostSettingsFeedback" class="feedback-msg hidden"></p>
+
+        <div class="hs-actions">
+          <button type="button" id="btnCancelHostSettings" class="btn-ghost btn-sm">Cancelar</button>
+          <button type="submit" id="btnSaveHostSettings" class="btn-primary btn-sm">Salvar Configurações</button>
+        </div>
+      </form>
     </div>
   </div>
 

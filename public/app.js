@@ -2856,6 +2856,14 @@
     if (els.btnModeRandomChar) {
       els.btnModeRandomChar.classList.toggle("active", isRandomChars);
     }
+    const btnHostSettings = document.getElementById("btnOpenHostSettings");
+    if (btnHostSettings) {
+      btnHostSettings.classList.toggle("hidden", !app.isHost || isStarted);
+    }
+    const maxLbl = document.getElementById("lobbyPlayerMaxLabel");
+    if (maxLbl) {
+      maxLbl.textContent = String(app.room.maxPlayers || 8);
+    }
     if (els.lobbyCharModeControls) {
       els.lobbyCharModeControls.classList.toggle("hidden", !app.isHost || isStarted);
     }
@@ -9836,7 +9844,150 @@
     if (modal) modal.classList.add("hidden");
   }
 
+  /* ===== GERENCIAR SALA (MODAL DO HOST NO LOBBY) ===== */
+  const HOST_ALT_UNIVERSES = [
+    { id: "a-praga", name: "A Praga", color: "#4ade80" },
+    { id: "ablon-13", name: "Ablon-13", color: "#fb923c" },
+    { id: "overdrive", name: "Overdrive", color: "#22d3ee" },
+    { id: "ira-de-gaia", name: "Ira de Gaia", color: "#c084fc" },
+    { id: "elisia", name: "Elísia", color: "#facc15" },
+  ];
+
+  let hostSettingsDraft = {
+    maxPlayers: 8,
+    characterMode: "choose",
+    allowedUniverses: HOST_ALT_UNIVERSES.map((u) => u.id),
+  };
+
+  function renderHostSettingsModalDraft() {
+    const curCount = (app.room && app.room.players ? app.room.players.length : 1);
+    const maxGrid = document.getElementById("hostMaxPlayersGrid");
+    if (maxGrid) {
+      maxGrid.innerHTML = [2, 3, 4, 5, 6, 7, 8]
+        .map((n) => {
+          const disabled = n < curCount;
+          const active = hostSettingsDraft.maxPlayers === n;
+          return `<button type="button" class="hs-num-btn ${active ? "active" : ""}" data-max-p="${n}" ${
+            disabled ? "disabled" : ""
+          }>${n}</button>`;
+        })
+        .join("");
+      maxGrid.querySelectorAll("[data-max-p]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          hostSettingsDraft.maxPlayers = Number(btn.getAttribute("data-max-p")) || 8;
+          renderHostSettingsModalDraft();
+        });
+      });
+    }
+
+    const btnChoose = document.getElementById("hsCharModeChoose");
+    const btnRandom = document.getElementById("hsCharModeRandom");
+    if (btnChoose) btnChoose.classList.toggle("active", hostSettingsDraft.characterMode !== "random");
+    if (btnRandom) btnRandom.classList.toggle("active", hostSettingsDraft.characterMode === "random");
+
+    const uniGrid = document.getElementById("hostUniversesGrid");
+    const hintEl = document.getElementById("hsUniCountHint");
+    const selectedSet = new Set(hostSettingsDraft.allowedUniverses);
+    if (hintEl) {
+      hintEl.textContent = `${selectedSet.size} selecionado(s) · mínimo 2`;
+      hintEl.classList.toggle("is-invalid", selectedSet.size < 2);
+    }
+    if (uniGrid) {
+      uniGrid.innerHTML = HOST_ALT_UNIVERSES.map((u) => {
+        const checked = selectedSet.has(u.id);
+        return `<button type="button" class="hs-uni-chip ${checked ? "active" : ""}" data-uni-id="${u.id}" style="--hs-ucol:${u.color}">
+          <span class="hs-uni-check">${checked ? "✓" : ""}</span>
+          <span>${u.name}</span>
+        </button>`;
+      }).join("");
+      uniGrid.querySelectorAll("[data-uni-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const uid = btn.getAttribute("data-uni-id");
+          if (selectedSet.has(uid)) {
+            selectedSet.delete(uid);
+          } else {
+            selectedSet.add(uid);
+          }
+          hostSettingsDraft.allowedUniverses = Array.from(selectedSet);
+          renderHostSettingsModalDraft();
+        });
+      });
+    }
+  }
+
+  function openHostRoomSettingsModal() {
+    if (!app.room || !app.isHost) return;
+    const modal = document.getElementById("hostRoomSettingsModal");
+    const inpName = document.getElementById("inpHostRoomName");
+    const fb = document.getElementById("hostSettingsFeedback");
+    if (!modal) return;
+    if (fb) { fb.textContent = ""; fb.classList.add("hidden"); }
+    if (inpName) inpName.value = app.room.roomName || "";
+    hostSettingsDraft = {
+      maxPlayers: Math.max(2, Math.min(8, Number(app.room.maxPlayers) || 8)),
+      characterMode: app.room.characterMode === "random" ? "random" : "choose",
+      allowedUniverses:
+        Array.isArray(app.room.allowedUniverses) && app.room.allowedUniverses.length >= 2
+          ? [...app.room.allowedUniverses]
+          : HOST_ALT_UNIVERSES.map((u) => u.id),
+    };
+    renderHostSettingsModalDraft();
+    modal.classList.remove("hidden");
+  }
+
+  function closeHostRoomSettingsModal() {
+    const modal = document.getElementById("hostRoomSettingsModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  function bindHostRoomSettingsModal() {
+    const btnOpen = document.getElementById("btnOpenHostSettings");
+    const btnClose = document.getElementById("btnCloseHostSettings");
+    const btnCancel = document.getElementById("btnCancelHostSettings");
+    const backdrop = document.getElementById("hostRoomSettingsBackdrop");
+    const form = document.getElementById("hostRoomSettingsForm");
+    const btnChoose = document.getElementById("hsCharModeChoose");
+    const btnRandom = document.getElementById("hsCharModeRandom");
+
+    if (btnOpen) btnOpen.addEventListener("click", openHostRoomSettingsModal);
+    if (btnClose) btnClose.addEventListener("click", closeHostRoomSettingsModal);
+    if (btnCancel) btnCancel.addEventListener("click", closeHostRoomSettingsModal);
+    if (backdrop) backdrop.addEventListener("click", closeHostRoomSettingsModal);
+    if (btnChoose) btnChoose.addEventListener("click", () => { hostSettingsDraft.characterMode = "choose"; renderHostSettingsModalDraft(); });
+    if (btnRandom) btnRandom.addEventListener("click", () => { hostSettingsDraft.characterMode = "random"; renderHostSettingsModalDraft(); });
+
+    if (form) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fb = document.getElementById("hostSettingsFeedback");
+        const inpName = document.getElementById("inpHostRoomName");
+        if (hostSettingsDraft.allowedUniverses.length < 2) {
+          if (fb) {
+            fb.textContent = "Selecione pelo menos 2 universos alternativos (além de O Alerta).";
+            fb.classList.remove("hidden");
+          }
+          return;
+        }
+        try {
+          await sendCommand("lobby.updateRoomSettings", {
+            roomName: inpName ? inpName.value.trim() : "",
+            maxPlayers: hostSettingsDraft.maxPlayers,
+            characterMode: hostSettingsDraft.characterMode,
+            allowedUniverses: hostSettingsDraft.allowedUniverses,
+          });
+          closeHostRoomSettingsModal();
+        } catch (err) {
+          if (fb) {
+            fb.textContent = (err && err.message) || "Não foi possível salvar as configurações.";
+            fb.classList.remove("hidden");
+          }
+        }
+      });
+    }
+  }
+
   function bindPairTvModal() {
+    bindHostRoomSettingsModal();
     const btnLobby = document.getElementById("btnPairTv");
     const btnHz = document.getElementById("hzBtnPairTv");
     const btnEntryScan = document.getElementById("btnScanQrEntry");
