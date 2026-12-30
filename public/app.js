@@ -3032,18 +3032,7 @@
       els.lobbyPlayersList.appendChild(li);
     });
 
-    // Renderiza slots vazios "Aguardando..." até o limite de jogadores da sala
-    const maxSlots = Math.max(2, Math.min(8, Number(app.room.maxPlayers) || 8));
-    for (let s = app.room.players.length; s < maxSlots; s += 1) {
-      const emptyLi = document.createElement("li");
-      emptyLi.className = "lobby-slot-empty";
-      emptyLi.innerHTML = `
-        <span class="lobby-empty-num">${s + 1}</span>
-        <span class="lobby-empty-label">Aguardando...</span>
-        <span class="lobby-empty-tech-lines" aria-hidden="true"></span>
-      `;
-      els.lobbyPlayersList.appendChild(emptyLi);
-    }
+    // Slots vazios "Aguardando..." ficam ocultos e só aparecem quando jogadores entrarem na partida
 
     const mobCode = document.getElementById("mobDrawerCodeLbl");
     if (mobCode) mobCode.textContent = app.room.code;
@@ -3157,6 +3146,20 @@
     return html;
   }
 
+  function getAbilityUsageIconSvg(usage) {
+    const u = String(usage || "Constante").toLowerCase();
+    if (u.includes("universo")) {
+      // Único (Universo): ícone de órbita / planeta
+      return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-22 12 12)"/></svg>`;
+    }
+    if (u.includes("partida")) {
+      // Único (Partida): ícone de carga única / ampulheta
+      return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>`;
+    }
+    // Constante: ícone de infinito
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z"/></svg>`;
+  }
+
   function formatUsageWithTooltip(usage) {
     const u = String(usage || "Constante");
     const tipMap = {
@@ -3241,31 +3244,28 @@
         </div>
 
         <div class="lobby-stage-ability">
-          <div class="lobby-stage-ab-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="3"/>
-              <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/>
-              <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/>
-              <circle cx="12" cy="12" r="1.2" fill="currentColor"/>
-              <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/>
-              <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/>
-            </svg>
+          <div class="lobby-stage-ab-icon is-common" title="${escapeHtml(ch.abilityUsage || "Constante")}">
+            ${getAbilityUsageIconSvg(ch.abilityUsage || "Constante")}
           </div>
           <div class="lobby-stage-ab-body">
-            <strong class="lobby-stage-ab-title">HABILIDADE</strong>
+            <div class="lobby-stage-ab-title-row">
+              <strong class="lobby-stage-ab-title">HABILIDADE</strong>
+              <span class="lobby-ab-tier is-common">COMUM</span>
+            </div>
             <div class="lobby-stage-ab-usage">${formatUsageWithTooltip(ch.abilityUsage || "Constante")}</div>
             <div class="lobby-stage-ab-desc">${formatAbilityWithTooltips(ch.ability)}</div>
           </div>
         </div>
 
         <div class="lobby-stage-ability is-awakening">
-          <div class="lobby-stage-ab-icon is-gold">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="currentColor" fill-opacity="0.22"/>
-            </svg>
+          <div class="lobby-stage-ab-icon is-gold" title="${escapeHtml(ch.awakeningUsage || "Constante")}">
+            ${getAbilityUsageIconSvg(ch.awakeningUsage || "Constante")}
           </div>
           <div class="lobby-stage-ab-body">
-            <strong class="lobby-stage-ab-title"><span class="nexus-term-tip" tabindex="0" data-tip="Poder especial liberado quando a partida sai do universo inicial (O Alerta).">DESPERTAR NEXUS</span></strong>
+            <div class="lobby-stage-ab-title-row">
+              <strong class="lobby-stage-ab-title"><span class="nexus-term-tip" tabindex="0" data-tip="Poder especial liberado quando a partida sai do universo inicial (O Alerta).">DESPERTAR NEXUS</span></strong>
+              <span class="lobby-ab-tier is-nexus">NEXUS</span>
+            </div>
             <div class="lobby-stage-ab-usage">${formatUsageWithTooltip(ch.awakeningUsage || "Constante")}</div>
             <div class="lobby-stage-ab-desc">${formatAbilityWithTooltips(ch.awakening)}</div>
           </div>
@@ -5699,8 +5699,19 @@
     return null;
   }
 
+  const LOBBY_FULL_ARTS = {
+    orion: "personagens_arte_completa/Orion.png?v=20261229a",
+    venus: "personagens_arte_completa/Venus.png?v=20261229a",
+    paradox: "personagens_arte_completa/Paradox.png?v=20261229a",
+    nebula: "personagens_arte_completa/Nebula.png?v=20261229a",
+    firestar: "personagens_arte_completa/Firestar.png?v=20261229a",
+    lyra: "personagens_arte_completa/Lyra.png?v=20261229a",
+    altair: "personagens_arte_completa/Altair.png?v=20261229a",
+    nyx: "personagens_arte_completa/Nyx.png?v=20261229a",
+  };
+
   function lobbyArtSrc(ch) {
-    return customCharArt(ch.id, "lobby") || extSemFundoArt(ch.id) || TRANSPARENT_CHAR_ARTS[ch.id] || ch.art || ch.avatar;
+    return LOBBY_FULL_ARTS[ch.id] || customCharArt(ch.id, "lobby") || extSemFundoArt(ch.id) || TRANSPARENT_CHAR_ARTS[ch.id] || ch.art || ch.avatar;
   }
 
   function tableArtSrc(ch) {

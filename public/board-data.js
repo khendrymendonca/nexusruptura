@@ -218,7 +218,7 @@ window.NEXUS_CHARACTERS = [
     border: "#cbd5e1",
     art: "assets/char_07_black.jpg",
     avatar: "assets/avatar_nyx.jpg",
-    portrait: "assets/portraits/portrait_nyx.png?v=3",
+    portrait: "assets/portraits/portrait_nyx.png?v=4",
     abilityUsage: "Constante",
     ability: "Sempre que você não for o líder da trilha, adicione +1 ao seu dado de movimento.",
     awakeningUsage: "Constante",
