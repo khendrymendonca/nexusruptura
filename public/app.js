@@ -5344,6 +5344,7 @@
           <span class="ablon-stat-badge cannon-badge ${missing === 0 ? "complete" : ""}">${collectedCount} / 6 coletadas</span>
         </div>
         <div class="cannon-slots-row" role="group" aria-label="Slots do canhão 1 a 6">${slotsHtml}</div>
+        <div class="cannon-rule-hint">Ao passar por uma ficha, cada número tirado nos dados (1–6) coleta ou conserta automaticamente a peça correspondente.</div>
         <div class="cannon-chips-row">
           ${intactTokens.length ? `<span class="cannon-chips-label">Fichas no mapa:</span>` : ""}
           ${chipsHtml}
@@ -7542,6 +7543,17 @@
     syncOrionEventChoiceModal();
     syncZombieDiceChoiceModal();
     syncEventTargetPickModal();
+    const autoCannon = app.table.lastCannonAutoFx;
+    if (!autoCannon) {
+      app.lastCannonAutoFxSeqSeen = 0;
+    } else if (autoCannon.seq > (app.lastCannonAutoFxSeqSeen || 0)) {
+      app.lastCannonAutoFxSeqSeen = autoCannon.seq;
+      const summary = (autoCannon.outcomes || []).map((o) => o.label).join(" · ");
+      if (summary) {
+        toast(`⚙️ ${autoCannon.playerName}: ${summary}`);
+      }
+    }
+
     syncCannonRollModal();
     const prompt = app.table.pendingRupturePrompt;
     const evRes = app.table.lastEventResult;

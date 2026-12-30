@@ -1429,7 +1429,7 @@ function executeAutomaticTurnMovement(room, roller, d1, d2, diceCount) {
   );
 
   // Ablon-13: Ao passar ou parar em uma casa com ficha do Canhão de Antimatéria intacta,
-  // abre a rolagem de 2D6 do Canhão antes de encerrar o turno / disparar casa especial.
+  // coleta/conserta AUTOMATICAMENTE as peças correspondentes aos números tirados nos dados de movimento (sem popup).
   if (t.activeUniverseId === "ablon-13" && direction > 0 && roller.position > oldPos && !roller.isZombie) {
     const slots = ensureCannonSlots(room);
     const hasMissingSlots = slots.some((s) => s.status !== "collected");
@@ -1437,26 +1437,66 @@ function executeAutomaticTurnMovement(room, roller, d1, d2, diceCount) {
       (tk) => !tk.collected && !tk.destroyed && tk.tileId > oldPos && tk.tileId <= roller.position
     );
     if (hasMissingSlots && crossedTokens.length > 0) {
-      t.cannonRollSeq = (t.cannonRollSeq || 0) + 1;
-      t.pendingCannonRoll = {
-        seq: t.cannonRollSeq,
+      const diceVals = diceCount === 2 ? [d1, d2] : [d1];
+      const outcomes = [];
+      for (const val of diceVals) {
+        const slot = slots.find((s) => s.num === val);
+        if (!slot) continue;
+        if (slot.status === "missing") {
+          slot.status = "collected";
+          slot.collectedBy = roller.name;
+          const removed = removeBackmostAblonToken(room, false);
+          roller.pieces = (roller.pieces || 0) + 1;
+          outcomes.push({
+            die: val,
+            kind: "collected",
+            tileRemoved: removed ? removed.tileId : null,
+            label: `Dado [${val}] → Peça #${val} COLETADA automaticamente!`,
+          });
+        } else if (slot.status === "destroyed") {
+          slot.status = "repaired";
+          outcomes.push({
+            die: val,
+            kind: "repaired",
+            tileRemoved: null,
+            label: `Dado [${val}] → Peça #${val} CONSERTADA! (Tire ${val} mais 1× para coletar)`,
+          });
+        } else if (slot.status === "repaired") {
+          slot.status = "collected";
+          slot.collectedBy = roller.name;
+          const removed = removeBackmostAblonToken(room, true);
+          roller.pieces = (roller.pieces || 0) + 1;
+          outcomes.push({
+            die: val,
+            kind: "collected",
+            tileRemoved: removed ? removed.tileId : null,
+            label: `Dado [${val}] → Peça #${val} COLETADA após conserto!`,
+          });
+        } else {
+          outcomes.push({
+            die: val,
+            kind: "already",
+            tileRemoved: null,
+            label: `Dado [${val}] → Peça #${val} já estava no Canhão.`,
+          });
+        }
+      }
+      t.cannonAutoFxSeq = (t.cannonAutoFxSeq || 0) + 1;
+      t.lastCannonAutoFx = {
+        seq: t.cannonAutoFxSeq,
         playerId: roller.id,
         playerName: roller.name,
+        dice: diceVals,
         crossedTileIds: crossedTokens.map((tk) => tk.tileId),
-        status: "awaiting_roll",
-        d1: null,
-        d2: null,
-        outcomes: [],
-        pendingLandingCheck: true,
+        outcomes,
       };
+      const diceLabel = diceVals.map((v) => `[${v}]`).join(" e ");
+      const summary = outcomes.map((o) => o.label).join(" · ");
       addHistory(
         room,
-        `⚙️ ${roller.name} passou pela peça do Canhão (Casa ${crossedTokens.map((tk) => tk.tileId).join(", ")})! Role 2D6 para tentar coletar.`,
+        `⚙️ Canhão (dados ${diceLabel}): ${roller.name} passou pela Casa ${crossedTokens.map((tk) => tk.tileId).join(", ")} — ${summary}`,
         "highlight"
       );
-      applyAblonMeteorElimination(room);
-      evaluateMatchOutcome(room);
-      return;
     }
   }
 

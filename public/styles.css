@@ -15110,6 +15110,15 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
   }
 }
 
+.cannon-rule-hint {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #bae6fd;
+  line-height: 1.3;
+  opacity: 0.9;
+  margin-top: 2px;
+}
+
 /* ===== Efeito visual de choque/desligamento momentâneo do Ponto de Ruptura (Habilidade Orion) ===== */
 .rupture-shutdown-fx {
   position: absolute;
