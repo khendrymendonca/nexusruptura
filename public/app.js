@@ -5040,7 +5040,7 @@
         }, 480);
       }
       if (targetP) {
-        toast(`💗 Venus: ${targetP.name} voltou 1 casa!`);
+        showQuickCopyToast(`💗 Venus: ${targetP.name} voltou 1 casa!`);
       }
     }
 
@@ -5366,7 +5366,7 @@
           <span class="ablon-stat-badge cannon-badge ${missing === 0 ? "complete" : ""}">${collectedCount} / 6 coletadas</span>
         </div>
         <div class="cannon-slots-row" role="group" aria-label="Slots do canhão 1 a 6">${slotsHtml}</div>
-        <div class="cannon-rule-hint">Ao passar por uma ficha, cada número tirado nos dados (1–6) coleta ou conserta automaticamente a peça correspondente.</div>
+        <div class="cannon-rule-hint">Ao passar por uma ficha, escolha 1 dos dois dados (1–6) para coletar ou consertar a peça correspondente.</div>
         <div class="cannon-chips-row">
           ${intactTokens.length ? `<span class="cannon-chips-label">Fichas no mapa:</span>` : ""}
           ${chipsHtml}
@@ -7442,6 +7442,68 @@
   function syncCannonRollModal() {
     const modal = document.getElementById("cannonRollModal");
     if (!modal || !app.table || !app.room) return;
+    const dieChoice = app.table.pendingCannonDieChoice;
+    if (dieChoice) {
+      const actor = app.room.players.find((p) => p.id === dieChoice.playerId);
+      const isPassive = Boolean(app.tvMode || app.spectator || app.spectatorMode);
+      const canAct = !isPassive && Boolean((actor && canControlPlayer(actor)) || app.isHost);
+      const titleEl = document.getElementById("cannonRollTitle");
+      const subEl = document.getElementById("cannonRollSub");
+      const slotsBarEl = document.getElementById("cannonRollSlotsBar");
+      const diceStageEl = document.getElementById("cannonRollDiceStage");
+      const outcomesEl = document.getElementById("cannonRollOutcomes");
+      const actionsEl = document.getElementById("cannonRollActions");
+
+      if (titleEl) titleEl.textContent = `Escolha 1 dado para o Canhão · ${dieChoice.playerName}`;
+      if (subEl) subEl.textContent = "Apenas 1 dos dois dados tirados pode ser usado para coletar ou consertar uma peça.";
+      if (slotsBarEl) {
+        const slots = Array.isArray(app.table.cannonSlots) && app.table.cannonSlots.length === 6
+          ? app.table.cannonSlots
+          : [1, 2, 3, 4, 5, 6].map((num) => ({ num, status: "missing" }));
+        slotsBarEl.innerHTML = slots
+          .map((s) => {
+            const st = s.status || "missing";
+            const stLbl = st === "collected" ? "OK" : st === "destroyed" ? "2×" : st === "repaired" ? "1×" : "Falta";
+            return `<div class="cr-slot-pill is-${st}"><strong>${s.num}</strong><small>${stLbl}</small></div>`;
+          })
+          .join("");
+      }
+      if (diceStageEl) {
+        diceStageEl.innerHTML = `
+          <div class="cr-dice-pair">
+            <span class="cr-die rolled">${dieChoice.d1}</span>
+            <span class="cr-die-sep">ou</span>
+            <span class="cr-die rolled">${dieChoice.d2}</span>
+          </div>
+        `;
+      }
+      if (outcomesEl) outcomesEl.innerHTML = "";
+      if (actionsEl) {
+        if (canAct) {
+          actionsEl.innerHTML = (dieChoice.options || [])
+            .map(
+              (o) => `<button type="button" class="btn-primary cannon-roll-btn" data-pick-cannon-die="${o.die}">Dado [${o.die}] · ${escapeHtml(o.actionLabel)}</button>`
+            )
+            .join("");
+          actionsEl.querySelectorAll("[data-pick-cannon-die]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const die = Number(btn.getAttribute("data-pick-cannon-die"));
+              actionsEl.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+              try {
+                await sendCommand("table.pickCannonDie", { die });
+              } catch {
+                actionsEl.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+              }
+            });
+          });
+        } else {
+          actionsEl.innerHTML = `<span class="cr-wait-note">Aguardando ${escapeHtml(dieChoice.playerName)} escolher qual dado usar no Canhão...</span>`;
+        }
+      }
+      modal.classList.remove("hidden");
+      return;
+    }
+
     const cr = app.table.pendingCannonRoll;
     if (!cr) {
       modal.classList.add("hidden");
@@ -7572,7 +7634,7 @@
       app.lastCannonAutoFxSeqSeen = autoCannon.seq;
       const summary = (autoCannon.outcomes || []).map((o) => o.label).join(" · ");
       if (summary) {
-        toast(`⚙️ ${autoCannon.playerName}: ${summary}`);
+        showQuickCopyToast(`⚙️ ${autoCannon.playerName}: ${summary}`);
       }
     }
 

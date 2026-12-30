@@ -1197,6 +1197,7 @@ function advanceTurnInternal(room) {
   t.pendingZombieDiceChoice = null;
   t.pendingEventTargetPick = null;
   t.pendingCannonRoll = null;
+  t.pendingCannonDieChoice = null;
   const total = room.players.length;
   let nextIdx = t.activePlayerIndex;
   let wrappedRound = false;
@@ -1246,6 +1247,7 @@ function hasPendingTurnBlockingState(room) {
   if (t.pendingZombieDiceChoice) return true;
   if (t.pendingEventTargetPick) return true;
   if (t.pendingCannonRoll) return true;
+  if (t.pendingCannonDieChoice) return true;
   if (t.eventRollChallenge) return true;
   if (t.pendingRupturePrompt) return true;
   if (t.finalIncursionPrompt) return true;
@@ -1451,7 +1453,10 @@ function executeAutomaticTurnMovement(room, roller, d1, d2, diceCount) {
   );
 
   // Ablon-13: Ao passar ou parar em uma casa com ficha do Canhão de Antimatéria intacta,
-  // coleta/conserta AUTOMATICAMENTE as peças correspondentes aos números tirados nos dados de movimento (sem popup).
+  // apenas 1 dos dados tirados conta para construir/consertar o Canhão:
+  // - Se 0 servirem: apenas registra no histórico.
+  // - Se apenas 1 número único servir: aplica automaticamente (sem clique extra).
+  // - Se os 2 números diferentes servirem: abre escolha rápida para o jogador escolher qual dado usar.
   if (t.activeUniverseId === "ablon-13" && direction > 0 && roller.position > oldPos && !roller.isZombie) {
     const slots = ensureCannonSlots(room);
     const hasMissingSlots = slots.some((s) => s.status !== "collected");
@@ -1460,10 +1465,55 @@ function executeAutomaticTurnMovement(room, roller, d1, d2, diceCount) {
     );
     if (hasMissingSlots && crossedTokens.length > 0) {
       const diceVals = diceCount === 2 ? [d1, d2] : [d1];
-      const outcomes = [];
+      const uniqueActionable = [];
+      const seen = new Set();
       for (const val of diceVals) {
+        if (seen.has(val)) continue;
+        seen.add(val);
         const slot = slots.find((s) => s.num === val);
-        if (!slot) continue;
+        if (slot && slot.status !== "collected") {
+          uniqueActionable.push({
+            die: val,
+            status: slot.status,
+            actionLabel:
+              slot.status === "destroyed"
+                ? `Consertar peça #${val} (faltará 1× para coletar)`
+                : slot.status === "repaired"
+                  ? `Coletar peça #${val} (após conserto)`
+                  : `Coletar peça #${val}`,
+          });
+        }
+      }
+
+      const crossedIds = crossedTokens.map((tk) => tk.tileId);
+      const diceLabel = diceVals.map((v) => `[${v}]`).join(" e ");
+
+      if (uniqueActionable.length >= 2) {
+        t.cannonDieChoiceSeq = (t.cannonDieChoiceSeq || 0) + 1;
+        t.pendingCannonDieChoice = {
+          seq: t.cannonDieChoiceSeq,
+          playerId: roller.id,
+          playerName: roller.name,
+          d1,
+          d2,
+          options: uniqueActionable,
+          crossedTileIds: crossedIds,
+          pendingLandingCheck: true,
+        };
+        addHistory(
+          room,
+          `⚙️ Canhão (dados ${diceLabel}): ${roller.name} passou pela Casa ${crossedIds.join(", ")} — escolha 1 dos dois dados para coletar/consertar!`,
+          "highlight"
+        );
+        applyAblonMeteorElimination(room);
+        evaluateMatchOutcome(room);
+        return;
+      }
+
+      const outcomes = [];
+      if (uniqueActionable.length === 1) {
+        const val = uniqueActionable[0].die;
+        const slot = slots.find((s) => s.num === val);
         if (slot.status === "missing") {
           slot.status = "collected";
           slot.collectedBy = roller.name;
@@ -1494,29 +1544,29 @@ function executeAutomaticTurnMovement(room, roller, d1, d2, diceCount) {
             tileRemoved: removed ? removed.tileId : null,
             label: `Dado [${val}] → Peça #${val} COLETADA após conserto!`,
           });
-        } else {
-          outcomes.push({
-            die: val,
-            kind: "already",
-            tileRemoved: null,
-            label: `Dado [${val}] → Peça #${val} já estava no Canhão.`,
-          });
         }
+      } else {
+        outcomes.push({
+          die: diceVals[0],
+          kind: "already",
+          tileRemoved: null,
+          label: `Dados ${diceLabel} já estão coletados no Canhão.`,
+        });
       }
+
       t.cannonAutoFxSeq = (t.cannonAutoFxSeq || 0) + 1;
       t.lastCannonAutoFx = {
         seq: t.cannonAutoFxSeq,
         playerId: roller.id,
         playerName: roller.name,
         dice: diceVals,
-        crossedTileIds: crossedTokens.map((tk) => tk.tileId),
+        crossedTileIds: crossedIds,
         outcomes,
       };
-      const diceLabel = diceVals.map((v) => `[${v}]`).join(" e ");
       const summary = outcomes.map((o) => o.label).join(" · ");
       addHistory(
         room,
-        `⚙️ Canhão (dados ${diceLabel}): ${roller.name} passou pela Casa ${crossedTokens.map((tk) => tk.tileId).join(", ")} — ${summary}`,
+        `⚙️ Canhão (dados ${diceLabel}): ${roller.name} passou pela Casa ${crossedIds.join(", ")} — ${summary}`,
         "highlight"
       );
     }
@@ -2114,6 +2164,7 @@ function resetUniverseState(room, nextU) {
   t.blackTokens = [];
   t.cannonSlots = nextU === "ablon-13" ? createDefaultCannonSlots() : [];
   t.pendingCannonRoll = null;
+  t.pendingCannonDieChoice = null;
   room.players.forEach((p) => {
     p.pieces = 0;
     p.isZombie = false;
@@ -4100,12 +4151,86 @@ function handleCommand(room, player, cmd) {
       break;
     }
 
+    case "table.pickCannonDie": {
+      const ch = t.pendingCannonDieChoice;
+      if (!ch) break;
+      const actor = room.players.find((p) => p.id === ch.playerId);
+      if (actor && !canControlTarget(player, actor) && player.id !== room.hostId) {
+        throw new Error(`Apenas ${actor.name} (ou o anfitrião) pode escolher o dado do Canhão.`);
+      }
+      const chosenDie = Number(cmd.die);
+      const valid = Array.isArray(ch.options) && ch.options.some((o) => o.die === chosenDie);
+      if (!valid) throw new Error("Escolha um dos dois dados válidos.");
+
+      const slots = ensureCannonSlots(room);
+      const slot = slots.find((s) => s.num === chosenDie);
+      let outcome = null;
+      if (slot && slot.status === "missing") {
+        slot.status = "collected";
+        slot.collectedBy = actor ? actor.name : ch.playerName;
+        const removed = removeBackmostAblonToken(room, false);
+        if (actor) actor.pieces = (actor.pieces || 0) + 1;
+        outcome = {
+          die: chosenDie,
+          kind: "collected",
+          tileRemoved: removed ? removed.tileId : null,
+          label: `Dado [${chosenDie}] escolhido → Peça #${chosenDie} COLETADA!`,
+        };
+      } else if (slot && slot.status === "destroyed") {
+        slot.status = "repaired";
+        outcome = {
+          die: chosenDie,
+          kind: "repaired",
+          tileRemoved: null,
+          label: `Dado [${chosenDie}] escolhido → Peça #${chosenDie} CONSERTADA! (Tire ${chosenDie} mais 1× para coletar)`,
+        };
+      } else if (slot && slot.status === "repaired") {
+        slot.status = "collected";
+        slot.collectedBy = actor ? actor.name : ch.playerName;
+        const removed = removeBackmostAblonToken(room, true);
+        if (actor) actor.pieces = (actor.pieces || 0) + 1;
+        outcome = {
+          die: chosenDie,
+          kind: "collected",
+          tileRemoved: removed ? removed.tileId : null,
+          label: `Dado [${chosenDie}] escolhido → Peça #${chosenDie} COLETADA após conserto!`,
+        };
+      }
+
+      const shouldCheckLanding = Boolean(ch.pendingLandingCheck && actor);
+      t.pendingCannonDieChoice = null;
+
+      if (outcome) {
+        t.cannonAutoFxSeq = (t.cannonAutoFxSeq || 0) + 1;
+        t.lastCannonAutoFx = {
+          seq: t.cannonAutoFxSeq,
+          playerId: actor ? actor.id : ch.playerId,
+          playerName: actor ? actor.name : ch.playerName,
+          dice: [chosenDie],
+          crossedTileIds: ch.crossedTileIds || [],
+          outcomes: [outcome],
+        };
+        addHistory(room, `⚙️ Canhão: ${actor ? actor.name : ch.playerName} — ${outcome.label}`, "highlight");
+      }
+
+      let triggeredSpecial = false;
+      if (shouldCheckLanding && actor && !actor.eliminated) {
+        triggeredSpecial = triggerRuptureOnLanding(room, actor, true, POSITION_ACTIONS.MOVIMENTO);
+      }
+      evaluateMatchOutcome(room);
+      if (!triggeredSpecial && !hasPendingTurnBlockingState(room)) {
+        scheduleAutoPassTurn(room, 700);
+      }
+      break;
+    }
+
     case "table.dismissCannonRoll": {
       const cr = t.pendingCannonRoll;
       if (!cr) break;
       const actor = room.players.find((p) => p.id === cr.playerId);
       const shouldCheckLanding = Boolean(cr.pendingLandingCheck && actor);
       t.pendingCannonRoll = null;
+  t.pendingCannonDieChoice = null;
 
       let triggeredSpecial = false;
       if (shouldCheckLanding && actor && !actor.eliminated) {
