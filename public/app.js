@@ -4176,55 +4176,72 @@
     }));
   }
 
+  const ORION_SHEETS = {
+    idle: "spritesheets/Orion/Orion_aguardando.png?v=20261229a",
+    run: "spritesheets/Orion/Orion_correndo.png?v=20261229a",
+    dash: encodeURI("spritesheets/Orion/Orion_Avança.png?v=20261229a"),
+    nexus: "spritesheets/Orion/Orion_nexus.png?v=20261229a",
+  };
+
+  // Precarrega todas as spritesheets do Orion para evitar piscadas ao trocar de estado
+  Object.values(ORION_SHEETS).forEach((url) => {
+    const img = new Image();
+    img.src = url;
+  });
+
   const CHARACTER_ANIMATIONS = {
     orion: {
       mode: "grid",
-      mediaKey: "orion_spritev2",
-      fallbackUrl: "personagens/orion_spritev2.png",
-      jsonUrl: "personagens/Orionjson.json",
+      mediaKey: "orion_spritesheets",
+      fallbackUrl: ORION_SHEETS.idle,
       cols: 8,
-      rows: 4,
-      // Célula exata do Orionjson.json: 192x256 (1536x1024 / 8x4, proporção 3:4 -> 72x96px no tabuleiro)
+      rows: 2,
+      // Cada spritesheet do Orion é 2172x724 (8x2 = 16 frames, proporção 3:4 -> 72x96px no tabuleiro)
       width: 72,
       height: 96,
       topOffset: -78,
-      flipLeft: true,  // Corrida original aponta para a direita; espelha ao correr para a esquerda
+      flipLeft: true,  // Corrida e avanço apontam para a direita; espelha ao mover para a esquerda
       flipRight: false,
       teleportGlow: "#38bdf8",
       states: {
         idle: {
-          // Pose estática firme e polida esperando o turno (frame 0: cabeça inteira, mãos nos bolsos)
-          frames: [{ col: 0, row: 0, duration: 1000 }],
+          sheet: ORION_SHEETS.idle,
+          cols: 8,
+          rows: 2,
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 7),
           loop: true,
         },
         runRight: {
-          // Orionjson.json -> run: [4, 5, 6, 7] @ 10 fps
-          frames: framesFromIndices([4, 5, 6, 7], 8, 10),
+          sheet: ORION_SHEETS.run,
+          cols: 8,
+          rows: 2,
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 16),
           loop: true,
         },
         stop: {
-          // Para firme de frente
-          frames: [{ col: 0, row: 0, duration: 120 }],
+          sheet: ORION_SHEETS.idle,
+          cols: 8,
+          rows: 2,
+          frames: [{ col: 0, row: 0, duration: 100 }],
           loop: false,
           next: "idle",
         },
-        teleportOut: {
-          // Orionjson.json -> crouch [12..15] + power_charge [16..19] + lightning_teleport [20..23]
-          frames: [
-            ...framesFromIndices([12, 13, 14, 15], 8, 9),
-            ...framesFromIndices([16, 17, 18, 19], 8, 9, { fx: "lightning" }),
-            ...framesFromIndices([20, 21, 22, 23], 8, 10, { fx: "lightning" }),
-          ],
+        dash: {
+          sheet: ORION_SHEETS.dash,
+          cols: 8,
+          rows: 2,
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 15),
           loop: false,
+          next: "idle",
         },
-        teleportIn: {
-          // Orionjson.json -> reappear [24..26] + adjust_jacket / óculos [27..31] -> idle
+        nexus: {
+          sheet: ORION_SHEETS.nexus,
+          cols: 8,
+          rows: 2,
           frames: [
-            ...framesFromIndices([24, 25, 26], 8, 9, { fx: "lightning" }),
-            ...framesFromIndices([27, 28], 8, 8),
-            { col: 29 % 8, row: Math.floor(29 / 8), duration: 180 },
-            { col: 30 % 8, row: Math.floor(30 / 8), duration: 180 },
-            { col: 31 % 8, row: Math.floor(31 / 8), duration: 140 },
+            ...framesFromIndices([0, 1, 2, 3, 4, 5], 8, 11),
+            ...framesFromIndices([6, 7, 8, 9, 10], 8, 9, { fx: "lightning" }),
+            ...framesFromIndices([11, 12, 13, 14, 15], 8, 10),
           ],
           loop: false,
           next: "idle",
@@ -4245,12 +4262,24 @@
     }
   }
 
-  function renderStandeeAnimFrame(el, frame) {
+  function renderStandeeAnimFrame(el, frame, stateDef = null) {
     if (!el || !el._animConfig || !frame) return;
     const fig = el.querySelector(".standee-figure");
     if (!fig) return;
-    const w = el._animConfig.width || el._animConfig.size || 86;
-    const h = el._animConfig.height || el._animConfig.size || 86;
+    const cfg = el._animConfig;
+    const w = (stateDef && stateDef.width) || cfg.width || cfg.size || 86;
+    const h = (stateDef && stateDef.height) || cfg.height || cfg.size || 86;
+    const cols = (stateDef && stateDef.cols) || cfg.cols || 4;
+    const rows = (stateDef && stateDef.rows) || cfg.rows || 4;
+    if (stateDef && stateDef.sheet) {
+      const targetBg = `url("${stateDef.sheet}")`;
+      if (fig.dataset.animSheet !== stateDef.sheet) {
+        fig.dataset.animSheet = stateDef.sheet;
+        fig.style.backgroundImage = targetBg;
+      }
+    }
+    el.style.setProperty("--sprite-cols", String(cols));
+    el.style.setProperty("--sprite-rows", String(rows));
     fig.style.backgroundPosition = `${-frame.col * w}px ${-frame.row * h}px`;
     el.classList.toggle("anim-fx-lightning", frame.fx === "lightning");
   }
@@ -4286,7 +4315,7 @@
     const playNext = () => {
       if (!el.isConnected || el._animState !== stateName) return;
       const frame = stateDef.frames[frameIdx];
-      renderStandeeAnimFrame(el, frame);
+      renderStandeeAnimFrame(el, frame, stateDef);
 
       if (stateDef.frames.length === 1 && stateDef.loop) {
         return;
@@ -4590,6 +4619,88 @@
     }, 460);
   }
 
+  function playRuptureShutdownVisual(tileId) {
+    if (!els.standeesLayer) return;
+    const tile = TILES[tileId];
+    if (!tile) return;
+    const oldFx = els.standeesLayer.querySelector(`#ruptureShutdownFx_${tileId}`);
+    if (oldFx) oldFx.remove();
+
+    const fx = document.createElement("div");
+    fx.id = `ruptureShutdownFx_${tileId}`;
+    fx.className = "rupture-shutdown-fx";
+    fx.style.left = `${tile.cx.toFixed(1)}px`;
+    fx.style.top = `${tile.cy.toFixed(1)}px`;
+    fx.innerHTML = `
+      <div class="rs-powerdown-disc"></div>
+      <div class="rs-shock-ring"></div>
+      <svg class="rs-bolts" viewBox="-70 -70 140 140" aria-hidden="true">
+        <polyline class="rs-bolt b1" points="0,0 -16,-20 -6,-34 -26,-56" />
+        <polyline class="rs-bolt b2" points="0,0 18,-16 8,-30 34,-50" />
+        <polyline class="rs-bolt b3" points="0,0 26,8 38,-4 58,14" />
+        <polyline class="rs-bolt b4" points="0,0 -26,10 -40,-2 -58,20" />
+      </svg>
+    `;
+    els.standeesLayer.appendChild(fx);
+    // Animação puramente visual: desliga momentaneamente e depois o Ponto de Ruptura volta ao normal
+    setTimeout(() => fx.classList.add("is-powering-up"), 1350);
+    setTimeout(() => fx.remove(), 2050);
+  }
+
+  function playOrionNexusShutdown(el, tileId) {
+    if (!el) return;
+    if (el._animConfig && el._animConfig.states?.nexus) {
+      el.classList.add("is-teleporting");
+      setStandeeAnimState(
+        el,
+        "nexus",
+        () => {
+          el.classList.remove("is-teleporting", "anim-fx-lightning");
+          setStandeeAnimState(el, "idle", null, true);
+        },
+        true
+      );
+      // Dispara o choque/desligamento no ponto de ruptura no exato instante da mão no chão
+      setTimeout(() => playRuptureShutdownVisual(tileId), 420);
+    } else {
+      playRuptureShutdownVisual(tileId);
+    }
+  }
+
+  function dashStandeePath(el, fromTile, toTile, finalLeftPx, finalTopPx) {
+    cancelStandeeWalk(el);
+    const startX = parseFloat(el.style.left) || (TILES[fromTile]?.cx || 0);
+    if (Math.abs(finalLeftPx - startX) > 1.5) {
+      el.classList.toggle("facing-left", finalLeftPx < startX);
+    }
+    el._walking = true;
+    el._walkTarget = toTile;
+    el.classList.add("is-running", "is-dashing");
+    el.style.transition = "none";
+
+    // Pequena antecipação (frames iniciais de agachar/ligar propulsores) antes de deslizar rapidamente até o destino
+    if (el._animConfig && el._animConfig.states?.dash) {
+      setStandeeAnimState(el, "dash", null, true);
+    }
+
+    el._walkTimer = setTimeout(() => {
+      if (!el._walking) return;
+      el.style.transition = "left 460ms cubic-bezier(0.22, 1, 0.36, 1), top 460ms cubic-bezier(0.22, 1, 0.36, 1)";
+      el.style.left = `${finalLeftPx.toFixed(1)}px`;
+      el.style.top = `${finalTopPx.toFixed(1)}px`;
+      updateDepth();
+
+      el._walkTimer = setTimeout(() => {
+        el._walking = false;
+        el._walkTarget = null;
+        el._walkTimer = null;
+        el.style.transition = "";
+        el.classList.remove("is-running", "is-dashing");
+        updateDepth();
+      }, 620);
+    }, 260);
+  }
+
   function walkStandeePath(el, fromTile, toTile, finalLeftPx, finalTopPx) {
     cancelStandeeWalk(el);
     const dir = toTile > fromTile ? 1 : -1;
@@ -4672,6 +4783,7 @@
     if (!els.standeesLayer || !app.room || !app.table) return;
     if (!app.pawnRenderedTile) app.pawnRenderedTile = {};
     if (!app.pawnSkipWalk) app.pawnSkipWalk = {};
+    if (!app.lastMoveActionSeq) app.lastMoveActionSeq = {};
     const adrState = getLastSurvivorAdrenalineState();
 
     const playersByTile = {};
@@ -4751,6 +4863,15 @@
       const skipWalk = app.pawnSkipWalk[p.id] === p.position;
       if (skipWalk) delete app.pawnSkipWalk[p.id];
 
+      const moveMeta = app.table.lastMoveActions && app.table.lastMoveActions[p.id];
+      const hasNewMoveMeta = Boolean(moveMeta && moveMeta.seq > (app.lastMoveActionSeq[p.id] || 0));
+      if (hasNewMoveMeta) {
+        app.lastMoveActionSeq[p.id] = moveMeta.seq;
+      }
+      const isEffectAdvanceOrRetreat = Boolean(
+        hasNewMoveMeta && (moveMeta.actionType === "AVANCO" || moveMeta.actionType === "RECUO")
+      );
+
       const isAdrenalineReady = Boolean(adrState && adrState.survivor.id === p.id && adrState.zombieWithin5);
       el.classList.toggle("active-turn", isCurrent);
       el.classList.toggle("is-zombie", Boolean(p.isZombie));
@@ -4769,7 +4890,13 @@
         triggerHexTrailGlow(prevTile, p.position, pawnColor);
         triggerHexRipple(p.position, pawnColor);
         if (app.pendingQuakeLaunch) {
-          launchStandeeByQuake(el, prevTile, p.position, leftPx, topPx, pawnColor);
+          if (el._animConfig && el._animConfig.states?.dash) {
+            dashStandeePath(el, prevTile, p.position, leftPx, topPx);
+          } else {
+            launchStandeeByQuake(el, prevTile, p.position, leftPx, topPx, pawnColor);
+          }
+        } else if (isEffectAdvanceOrRetreat && el._animConfig && el._animConfig.states?.dash) {
+          dashStandeePath(el, prevTile, p.position, leftPx, topPx);
         } else if (Math.abs(p.position - prevTile) > 10) {
           glitchTeleportStandee(el, prevTile, p.position, leftPx, topPx, pawnColor);
         } else {
@@ -4794,7 +4921,7 @@
       }
 
       const fig = el.querySelector(".standee-figure");
-      if (fig) {
+      if (fig && (!el._animConfig || !fig.dataset.animSheet)) {
         fig.style.backgroundImage = `url("${artSrc}")`;
       }
 
@@ -4803,6 +4930,15 @@
         badge.textContent = p.name.slice(0, 10);
       }
     });
+
+    const nexusFx = app.table.lastOrionNexusFx;
+    if (!nexusFx) {
+      app.lastOrionNexusFxSeqSeen = 0;
+    } else if (nexusFx.seq > (app.lastOrionNexusFxSeqSeen || 0)) {
+      app.lastOrionNexusFxSeqSeen = nexusFx.seq;
+      const fxEl = document.getElementById(`standee_${nexusFx.playerId}`);
+      playOrionNexusShutdown(fxEl, nexusFx.tileId);
+    }
 
     app.pendingQuakeLaunch = null;
     updateDepth();

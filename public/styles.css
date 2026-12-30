@@ -15079,3 +15079,98 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
     max-height: 210px !important;
   }
 }
+
+/* ===== Efeito visual de choque/desligamento momentâneo do Ponto de Ruptura (Habilidade Orion) ===== */
+.rupture-shutdown-fx {
+  position: absolute;
+  width: 112px;
+  height: 98px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.rs-powerdown-disc {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(25% 4%, 75% 4%, 98% 50%, 75% 96%, 25% 96%, 2% 50%);
+  background: radial-gradient(circle at 50% 50%, rgba(2, 6, 23, 0.92) 0%, rgba(15, 23, 42, 0.86) 68%, rgba(56, 189, 248, 0.25) 100%);
+  box-shadow: inset 0 0 18px rgba(56, 189, 248, 0.45), 0 0 14px rgba(2, 6, 23, 0.85);
+  animation: rsPowerDownFlicker 0.55s steps(4, end) forwards;
+}
+
+.rupture-shutdown-fx.is-powering-up .rs-powerdown-disc {
+  animation: rsPowerUpFade 0.68s ease-out forwards;
+}
+
+.rs-shock-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2.5px solid #38bdf8;
+  box-shadow: 0 0 14px #38bdf8, inset 0 0 10px #7dd3fc;
+  transform: translate(-50%, -50%) scale(0.4);
+  opacity: 1;
+  animation: rsShockExpand 0.65s ease-out forwards;
+}
+
+.rs-bolts {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 128px;
+  height: 128px;
+  transform: translate(-50%, -50%);
+  overflow: visible;
+}
+
+.rs-bolt {
+  fill: none;
+  stroke: #7dd3fc;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 6px #38bdf8);
+  opacity: 0;
+  animation: rsBoltFlash 0.48s ease-out forwards;
+}
+
+.rs-bolt.b2 { animation-delay: 0.06s; }
+.rs-bolt.b3 { animation-delay: 0.12s; }
+.rs-bolt.b4 { animation-delay: 0.16s; }
+
+@keyframes rsPowerDownFlicker {
+  0%   { opacity: 0; }
+  20%  { opacity: 0.92; }
+  38%  { opacity: 0.25; }
+  60%  { opacity: 0.95; }
+  78%  { opacity: 0.5; }
+  100% { opacity: 0.88; }
+}
+
+@keyframes rsPowerUpFade {
+  0%   { opacity: 0.88; }
+  35%  { opacity: 0.2; }
+  65%  { opacity: 0.5; }
+  100% { opacity: 0; }
+}
+
+@keyframes rsShockExpand {
+  0%   { transform: translate(-50%, -50%) scale(0.35); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(3.1); opacity: 0; }
+}
+
+@keyframes rsBoltFlash {
+  0%   { opacity: 0; }
+  25%  { opacity: 1; }
+  60%  { opacity: 0.35; }
+  85%  { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+
+.peca-standee.has-custom-anim.is-dashing {
+  z-index: 950 !important;
+}

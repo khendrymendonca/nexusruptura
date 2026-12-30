@@ -1415,6 +1415,7 @@ function executeAutomaticTurnMovement(room, roller, d1, d2, diceCount) {
     roller.zombieReverse = false;
   }
 
+  recordMoveAction(room, roller, POSITION_ACTIONS.MOVIMENTO, oldPos, roller.position);
   const noteSuffix = notes.length ? ` (${notes.join(" · ")})` : "";
   addHistory(
     room,
@@ -2873,6 +2874,21 @@ function isPlayerImmuneToEventMovement(room, p) {
   return Boolean(hasNexusAwakened && effectiveAwakening === "nebula");
 }
 
+function recordMoveAction(room, targetP, actionType, fromTile, toTile) {
+  if (!room || !room.table || !targetP) return;
+  const t = room.table;
+  t.moveActionSeq = (t.moveActionSeq || 0) + 1;
+  if (!t.lastMoveActions || typeof t.lastMoveActions !== "object") {
+    t.lastMoveActions = {};
+  }
+  t.lastMoveActions[targetP.id] = {
+    seq: t.moveActionSeq,
+    actionType,
+    fromTile: Number(fromTile) || 0,
+    toTile: Number(toTile) || 0,
+  };
+}
+
 function applyEventPositionDelta(room, targetP, delta, reasonLabel = "Evento Nexus") {
   if (!room || !targetP || !delta) return false;
   if (isPlayerImmuneToEventMovement(room, targetP)) {
@@ -2885,6 +2901,7 @@ function applyEventPositionDelta(room, targetP, delta, reasonLabel = "Evento Nex
   targetP.position = nextPos;
   targetP.offsetX = 0;
   targetP.offsetY = 0;
+  recordMoveAction(room, targetP, actionType, oldPos, targetP.position);
   checkTokenPickup(room, targetP);
   applyAblonMeteorElimination(room);
   addHistory(
@@ -3885,8 +3902,14 @@ function handleCommand(room, player, cmd) {
           universeId: choice.universeId || t.activeUniverseId,
         });
       } else {
+        t.orionNexusFxSeq = (t.orionNexusFxSeq || 0) + 1;
+        t.lastOrionNexusFx = {
+          seq: t.orionNexusFxSeq,
+          playerId: targetP ? targetP.id : choice.playerId,
+          tileId: choice.tileId,
+        };
         addHistory(room, `🛡️ ${choice.playerName} (Orion) escolheu NÃO ativar o Evento Nexus na Casa ${choice.tileId}.`, "highlight");
-        scheduleAutoPassTurn(room, 550);
+        scheduleAutoPassTurn(room, 1850);
       }
       break;
     }
@@ -3917,12 +3940,18 @@ function handleCommand(room, player, cmd) {
 
     case "table.dismissRupturePrompt": {
       if (cmd.reason === "orion_ignore") {
+        t.orionNexusFxSeq = (t.orionNexusFxSeq || 0) + 1;
+        t.lastOrionNexusFx = {
+          seq: t.orionNexusFxSeq,
+          playerId: player.id,
+          tileId: player.position,
+        };
         addHistory(room, `🛡️ ${player.name} (Orion) escolheu ignorar o Ponto de Ruptura!`, "highlight");
         t.pendingRupturePrompt = null;
         t.pendingOrionEventChoice = null;
         t.activeRuptureAlert = null;
         if (!hasPendingTurnBlockingState(room)) {
-          scheduleAutoPassTurn(room, 550);
+          scheduleAutoPassTurn(room, 1850);
         }
         break;
       }
@@ -4372,6 +4401,7 @@ function handleCommand(room, player, cmd) {
             notes.push("Despertar Orion (+1 casa extra por ultrapassar)");
           }
         }
+        recordMoveAction(room, targetP, actionType, oldPos, targetP.position);
         const moverLabel =
           targetP.id === player.id
             ? `${targetP.name} moveu`
