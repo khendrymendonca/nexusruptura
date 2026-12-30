@@ -1025,11 +1025,17 @@ function resolveOverdriveCollisionAndVenus(room, mover) {
         other.position = Math.max(0, (other.position || 0) - 1);
         other.offsetX = 0;
         other.offsetY = 0;
+        recordMoveAction(room, other, POSITION_ACTIONS.RECUO, (other.position || 0) + 1, other.position);
+        room.table.venusComumFxSeq = (room.table.venusComumFxSeq || 0) + 1;
+        room.table.lastVenusComumFx = { seq: room.table.venusComumFxSeq, venusId: mover.id, targetId: other.id };
         addHistory(room, `💗 Passiva Venus: ${other.name} voltou 1 casa (→ Casa ${other.position}).`, "info");
       } else if (other.charId === "venus") {
         mover.position = Math.max(0, (mover.position || 0) - 1);
         mover.offsetX = 0;
         mover.offsetY = 0;
+        recordMoveAction(room, mover, POSITION_ACTIONS.RECUO, (mover.position || 0) + 1, mover.position);
+        room.table.venusComumFxSeq = (room.table.venusComumFxSeq || 0) + 1;
+        room.table.lastVenusComumFx = { seq: room.table.venusComumFxSeq, venusId: other.id, targetId: mover.id };
         addHistory(room, `💗 Passiva de ${other.name} (Venus): ${mover.name} voltou 1 casa (→ Casa ${mover.position}).`, "info");
         break;
       }
@@ -4600,6 +4606,8 @@ function handleCommand(room, player, cmd) {
           if (!targetP) throw new Error("Escolha outro jogador válido como alvo.");
 
           // Só consome o Despertar e move os peões quando a rolagem for efetivamente realizada!
+          t.venusNexusFxSeq = (t.venusNexusFxSeq || 0) + 1;
+          t.lastVenusNexusFx = { seq: t.venusNexusFxSeq, venusId: actor.id, phase: "start" };
           t.eventRollChallenge = {
             kind: "venus_awakening",
             sum: "⚡",
@@ -5140,6 +5148,8 @@ function handleCommand(room, player, cmd) {
         const gain = sum <= 3 ? 3 : sum + 2;
         const caster = room.players.find((p) => p.id === ch.venusCasterId);
         if (caster) {
+          room.table.venusNexusFxSeq = (room.table.venusNexusFxSeq || 0) + 1;
+          room.table.lastVenusNexusFx = { seq: room.table.venusNexusFxSeq, venusId: caster.id, phase: "end" };
           caster.awakeningUsed = true;
           let oldRollerPos = roller ? roller.position : 0;
           if (roller) {

@@ -1006,7 +1006,7 @@
       squadGrid.innerHTML = orderedPlayers
         .map((p, idx) => {
           const ch = CHARACTERS.find((c) => c.id === p.charId);
-          const art = ch ? (ch.art || tableArtSrc(ch) || ch.avatar) : "";
+          const art = ch ? (ch.portrait || tableArtSrc(ch) || ch.art || ch.avatar) : "";
           const col = ch ? ch.color : "#38bdf8";
           const charTitle = ch ? ch.name : "Agente";
           return `
@@ -1939,7 +1939,7 @@
         item.innerHTML = `
           <div class="fs-char-top">
             <div class="fs-char-avatar-wrap">
-              <img src="${ch.avatar || ch.art}" alt="${ch.name}" class="fs-char-avatar" />
+              <img src="${ch.portrait || ch.avatar || ch.art}" alt="${ch.name}" class="fs-char-avatar" />
               <span class="fs-turn-num">${idx + 1}º</span>
               ${p.isZombie ? `<span class="fs-zombie-dot" title="Zumbi">Z</span>` : ""}
             </div>
@@ -2992,12 +2992,7 @@
       li.className = `${li.className} lobby-slot-filled${isMe ? " is-current-user" : ""}`;
       li.innerHTML = `
         <div class="lobby-player-left">
-          <span class="lobby-shield-badge ${idx === 0 ? "is-first" : ""}" title="${isStarted ? "Ordem" : "Slot"}">
-            <svg viewBox="0 0 28 32" fill="none" aria-hidden="true">
-              <path d="M14 1.5L26 6.2V16.8C26 23.6 20.6 28.4 14 30.5C7.4 28.4 2 23.6 2 16.8V6.2L14 1.5Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2"/>
-            </svg>
-            <span>${idx + 1}</span>
-          </span>
+          <span class="lobby-rank-num ${idx === 0 ? "is-first" : ""}" title="${isStarted ? "Ordem" : "Slot"}">${idx + 1}</span>
           <div class="lobby-player-meta">
             <div class="lobby-player-name-row">
               <strong class="lobby-player-name-txt">${escapeHtml(p.name)}</strong>
@@ -3234,12 +3229,6 @@
       </div>
       <div class="lobby-stage-info-card">
         <div class="lobby-stage-header">
-          <span class="lobby-stage-emblem" style="color:${ch.color}" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/>
-              <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
-            </svg>
-          </span>
           <h3 class="lobby-stage-name" style="color:${ch.color}">${escapeHtml(ch.name).toUpperCase()}</h3>
         </div>
 
@@ -4183,8 +4172,15 @@
     nexus: "spritesheets/Orion/Orion_nexus.png?v=20261229a",
   };
 
-  // Precarrega todas as spritesheets do Orion para evitar piscadas ao trocar de estado
-  Object.values(ORION_SHEETS).forEach((url) => {
+  const VENUS_SHEETS = {
+    idle: "spritesheets/Venus/Venus_aguardand.png?v=20261229a",
+    run: "spritesheets/Venus/Venus_correndo.png?v=20261229a",
+    comum: "spritesheets/Venus/Venus_comum.png?v=20261229a",
+    nexus: "spritesheets/Venus/Venus_nexus.png?v=20261229a",
+  };
+
+  // Precarrega todas as spritesheets para evitar piscadas ao trocar de estado
+  [...Object.values(ORION_SHEETS), ...Object.values(VENUS_SHEETS)].forEach((url) => {
     const img = new Image();
     img.src = url;
   });
@@ -4199,8 +4195,8 @@
       // Cada spritesheet do Orion é 2172x724 (8x2 = 16 frames, proporção 3:4 -> 72x96px no tabuleiro)
       width: 72,
       height: 96,
-      topOffset: -78,
-      flipLeft: true,  // Corrida e avanço apontam para a direita; espelha ao mover para a esquerda
+      topOffset: -62,
+      flipLeft: true,
       flipRight: false,
       teleportGlow: "#38bdf8",
       states: {
@@ -4243,6 +4239,68 @@
             ...framesFromIndices([6, 7, 8, 9, 10], 8, 9, { fx: "lightning" }),
             ...framesFromIndices([11, 12, 13, 14, 15], 8, 10),
           ],
+          loop: false,
+          next: "idle",
+        },
+      },
+    },
+    venus: {
+      mode: "grid",
+      mediaKey: "venus_spritesheets",
+      fallbackUrl: VENUS_SHEETS.idle,
+      cols: 8,
+      rows: 2,
+      // Cada spritesheet da Venus é 2172x724 (8x2 = 16 frames, proporção 3:4 -> 72x96px no tabuleiro)
+      width: 72,
+      height: 96,
+      topOffset: -62,
+      flipLeft: true,
+      flipRight: false,
+      teleportGlow: "#ec4899",
+      states: {
+        idle: {
+          sheet: VENUS_SHEETS.idle,
+          cols: 8,
+          rows: 2,
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 6),
+          loop: true,
+        },
+        runRight: {
+          sheet: VENUS_SHEETS.run,
+          cols: 8,
+          rows: 2,
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 16),
+          loop: true,
+        },
+        stop: {
+          sheet: VENUS_SHEETS.idle,
+          cols: 8,
+          rows: 2,
+          frames: [{ col: 0, row: 0, duration: 100 }],
+          loop: false,
+          next: "idle",
+        },
+        comum: {
+          sheet: VENUS_SHEETS.comum,
+          cols: 8,
+          rows: 2,
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 11),
+          loop: false,
+          next: "idle",
+        },
+        nexusStart: {
+          sheet: VENUS_SHEETS.nexus,
+          cols: 8,
+          rows: 2,
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7], 8, 10),
+          loop: false,
+          holdLast: true,
+        },
+        nexusEnd: {
+          sheet: VENUS_SHEETS.nexus,
+          cols: 8,
+          rows: 2,
+          frames: framesFromIndices([8, 9, 10, 11, 12, 13, 14, 15], 8, 10),
           loop: false,
           next: "idle",
         },
@@ -4329,6 +4387,8 @@
           if (stateDef.loop) {
             frameIdx = 0;
             playNext();
+          } else if (stateDef.holdLast) {
+            el._animTimer = null;
           } else {
             el._animTimer = null;
             el.classList.remove("anim-fx-lightning");
@@ -4938,6 +4998,50 @@
       app.lastOrionNexusFxSeqSeen = nexusFx.seq;
       const fxEl = document.getElementById(`standee_${nexusFx.playerId}`);
       playOrionNexusShutdown(fxEl, nexusFx.tileId);
+    }
+
+    const venusComumFx = app.table.lastVenusComumFx;
+    if (!venusComumFx) {
+      app.lastVenusComumFxSeqSeen = 0;
+    } else if (venusComumFx.seq > (app.lastVenusComumFxSeqSeen || 0)) {
+      app.lastVenusComumFxSeqSeen = venusComumFx.seq;
+      const vEl = document.getElementById(`standee_${venusComumFx.venusId}`);
+      if (vEl && vEl._animConfig?.states?.comum) {
+        vEl.classList.add("is-teleporting");
+        setStandeeAnimState(
+          vEl,
+          "comum",
+          () => {
+            vEl.classList.remove("is-teleporting");
+            setStandeeAnimState(vEl, "idle", null, true);
+          },
+          true
+        );
+      }
+    }
+
+    const venusNexusFx = app.table.lastVenusNexusFx;
+    if (!venusNexusFx) {
+      app.lastVenusNexusFxSeqSeen = 0;
+    } else if (venusNexusFx.seq > (app.lastVenusNexusFxSeqSeen || 0)) {
+      app.lastVenusNexusFxSeqSeen = venusNexusFx.seq;
+      const vEl = document.getElementById(`standee_${venusNexusFx.venusId}`);
+      if (vEl && vEl._animConfig?.states) {
+        if (venusNexusFx.phase === "start" && vEl._animConfig.states.nexusStart) {
+          vEl.classList.add("is-teleporting");
+          setStandeeAnimState(vEl, "nexusStart", null, true);
+        } else if (venusNexusFx.phase === "end" && vEl._animConfig.states.nexusEnd) {
+          setStandeeAnimState(
+            vEl,
+            "nexusEnd",
+            () => {
+              vEl.classList.remove("is-teleporting");
+              setStandeeAnimState(vEl, "idle", null, true);
+            },
+            true
+          );
+        }
+      }
     }
 
     app.pendingQuakeLaunch = null;
@@ -6097,7 +6201,7 @@
       const isMe = p.id === app.youId;
       const isMine = canControlPlayer(p);
       const ch = CHARACTERS.find((c) => c.id === p.charId) || CHARACTERS[0];
-      const avatarSrc = ch.avatar || ch.art;
+      const avatarSrc = ch.portrait || ch.avatar || ch.art;
       const posLabel = p.position === 0 ? "Início" : p.position === 80 ? "FIM" : `Casa ${p.position}`;
 
       if (els.topTurnOrderBar) {
@@ -6327,7 +6431,7 @@
     const ch = CHARACTERS.find((c) => c.id === charId) || CHARACTERS[0];
     if (!els.cardPreviewModal) return;
     els.cardPreviewTitle.textContent = `${ch.name} · Cor ${ch.colorName}`;
-    els.cardPreviewImg.src = ch.art || ch.avatar;
+    els.cardPreviewImg.src = ch.portrait || ch.art || ch.avatar;
     els.cardPreviewImg.style.borderColor = ch.color;
     if (els.cardPreviewAbilityUsage) {
       els.cardPreviewAbilityUsage.innerHTML = formatUsageWithTooltip(ch.abilityUsage || "Constante");
@@ -7278,7 +7382,7 @@
         .map((p) => {
           const ch = CHARACTERS.find((c) => c.id === p.charId);
           const col = ch ? ch.color : "#38bdf8";
-          const avatarSrc = ch && ch.avatar ? ch.avatar : "assets/avatar_orion.jpg";
+          const avatarSrc = ch && (ch.portrait || ch.avatar) ? (ch.portrait || ch.avatar) : "assets/portraits/portrait_orion.png?v=3";
           return `
             <button type="button" class="event-target-row" data-event-target-id="${p.id}" style="--et-col:${col}">
               <img src="${avatarSrc}" alt="${escapeHtml(p.name)}" class="event-target-avatar" />
