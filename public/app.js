@@ -5007,18 +5007,40 @@
       app.lastVenusComumFxSeqSeen = 0;
     } else if (venusComumFx.seq > (app.lastVenusComumFxSeqSeen || 0)) {
       app.lastVenusComumFxSeqSeen = venusComumFx.seq;
-      const vEl = document.getElementById(`standee_${venusComumFx.venusId}`);
-      if (vEl && vEl._animConfig?.states?.comum) {
-        vEl.classList.add("is-teleporting");
-        setStandeeAnimState(
-          vEl,
-          "comum",
-          () => {
-            vEl.classList.remove("is-teleporting");
-            setStandeeAnimState(vEl, "idle", null, true);
-          },
-          true
-        );
+      const venusP = app.room.players.find((pl) => pl.id === venusComumFx.venusId);
+      const targetP = app.room.players.find((pl) => pl.id === venusComumFx.targetId);
+      const tileId = venusP ? venusP.position : null;
+      const tile = tileId !== null ? TILES[tileId] : null;
+      if (tile && els.standeesLayer) {
+        const oldFx = els.standeesLayer.querySelector(`#venusPinkHexFx_${tileId}`);
+        if (oldFx) oldFx.remove();
+        const fx = document.createElement("div");
+        fx.id = `venusPinkHexFx_${tileId}`;
+        fx.className = "venus-pink-hex-fx";
+        fx.style.left = `${tile.cx.toFixed(1)}px`;
+        fx.style.top = `${tile.cy.toFixed(1)}px`;
+        fx.innerHTML = `<div class="venus-hex-glow"></div><div class="venus-hex-ring"></div>`;
+        els.standeesLayer.appendChild(fx);
+        setTimeout(() => fx.classList.add("is-fading"), 1350);
+        setTimeout(() => fx.remove(), 1950);
+      }
+      // Pausa legível no alvo empurrado: segura visualmente 480ms na casa da Venus e depois recua suavemente
+      const tEl = targetP ? document.getElementById(`standee_${targetP.id}`) : null;
+      if (tEl && tile && targetP) {
+        const destTile = TILES[targetP.position] || tile;
+        tEl.style.transition = "none";
+        tEl.style.left = `${tile.cx.toFixed(1)}px`;
+        tEl.style.top = `${tile.cy.toFixed(1)}px`;
+        setTimeout(() => {
+          if (!tEl.isConnected) return;
+          tEl.style.transition = "left 640ms cubic-bezier(0.22, 1, 0.36, 1), top 640ms cubic-bezier(0.22, 1, 0.36, 1)";
+          tEl.style.left = `${destTile.cx.toFixed(1)}px`;
+          tEl.style.top = `${destTile.cy.toFixed(1)}px`;
+          setTimeout(() => { if (tEl.isConnected) tEl.style.transition = ""; }, 680);
+        }, 480);
+      }
+      if (targetP) {
+        toast(`💗 Venus: ${targetP.name} voltou 1 casa!`);
       }
     }
 
@@ -8100,7 +8122,7 @@
       els.universeTransitionTitle.style.fontSize = trans.universeChanged ? "" : "clamp(1.15rem, 2.5vw, 1.45rem)";
     }
     if (els.universeTransitionSubtitle) {
-      els.universeTransitionSubtitle.textContent = trans.universeChanged ? u.description || "" : "";
+      els.universeTransitionSubtitle.textContent = "";
     }
 
     if (els.universeQuakeBanner) {
@@ -8121,15 +8143,20 @@
     }
 
     if (els.universeTransitionRulesBox) {
-      const modsHtml = (u.modulators || []).map((m) => `<li>${escapeHtml(m)}</li>`).join("");
       els.universeTransitionRulesBox.innerHTML = `
-        <div class="u-info-block" style="border-left:4px solid ${u.color}">
-          <h4>🎯 Objetivo deste Universo</h4>
-          <p><strong>${escapeHtml(u.objective || "")}</strong></p>
-        </div>
-        <div class="u-info-block">
-          <h4>📜 Regras & Modificadores Ativos (${escapeHtml(u.name)})</h4>
-          <ul class="u-info-list">${modsHtml}</ul>
+        <div class="u-info-block u-summary-card" style="border-left:4px solid ${u.color}">
+          <div class="u-summary-row">
+            <span class="u-summary-label">UNIVERSO</span>
+            <strong class="u-summary-val" style="color:${u.color}">${escapeHtml(u.name)}</strong>
+          </div>
+          <div class="u-summary-row">
+            <span class="u-summary-label">MISSÃO</span>
+            <span class="u-summary-val">${escapeHtml(u.mission || u.description || "")}</span>
+          </div>
+          <div class="u-summary-row">
+            <span class="u-summary-label">OBJETIVO</span>
+            <strong class="u-summary-val">${escapeHtml(u.shortObjective || u.objective || "")}</strong>
+          </div>
         </div>
       `;
     }
@@ -8182,6 +8209,156 @@
       els.universeTransitionModal.classList.add("hidden");
     }
   }
+
+  /* ==========================================================================
+     CÂMARA UNIVERSAL (DETALHES COMPLETOS & ESTATÍSTICAS)
+     ========================================================================== */
+  let ucSelectedUniverseId = "ablon-13";
+  let ucStatsCache = {};
+
+  async function fetchUniverseStats() {
+    try {
+      const res = await fetch("/api/universe-stats", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.stats && typeof data.stats === "object") {
+          ucStatsCache = data.stats;
+        }
+      }
+    } catch {}
+  }
+
+  function renderUniverseChamberDetail(uId) {
+    const detail = document.getElementById("ucUniverseDetail");
+    if (!detail) return;
+    const u = UNIVERSES.find((item) => item.id === uId) || UNIVERSES[0];
+    if (!u) return;
+    ucSelectedUniverseId = u.id;
+
+    const theme = THEMES[u.themeId] || THEMES[u.id] || null;
+    const bgImg = theme && theme.bgImage ? theme.bgImage : "";
+    const appearances = Number(ucStatsCache[u.id]) || 0;
+    const modsHtml = (u.modulators || []).map((m) => `<li>${escapeHtml(m)}</li>`).join("");
+    const meteorRows = Array.isArray(u.meteorDestructionTable) && u.meteorDestructionTable.length
+      ? `
+        <div class="uc-section">
+          <h4>TABELA DA ZONA DE IMPACTO</h4>
+          <div class="uc-table-wrap">
+            <table class="uc-meteor-table">
+              <thead><tr><th>Rodada</th><th>Casas Destruídas</th><th>Efeito</th></tr></thead>
+              <tbody>
+                ${u.meteorDestructionTable
+                  .map(
+                    (r) => `<tr><td>${escapeHtml(r.step)}</td><td>${escapeHtml(r.destroyed)}</td><td>${escapeHtml(r.note || "—")}</td></tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `
+      : "";
+
+    detail.style.setProperty("--uc-col", u.color || "#38bdf8");
+    detail.innerHTML = `
+      <div class="uc-hero" ${bgImg ? `style="background-image:linear-gradient(180deg, rgba(6,12,24,0.45), rgba(6,12,24,0.96)), url('${bgImg}')"` : ""}>
+        <div class="uc-hero-top">
+          <span class="uc-uni-icon" style="color:${u.color}">${getUniverseTechIcon(u.id)}</span>
+          <div>
+            <h3 class="uc-detail-name" style="color:${u.color}">${escapeHtml(u.name.toUpperCase())}</h3>
+            <span class="uc-detail-sub">${escapeHtml(u.playersLabel || "")}</span>
+          </div>
+        </div>
+        <div class="uc-stats-strip">
+          <div class="uc-stat-pill">
+            <span>Jogadores</span>
+            <strong>${escapeHtml(u.players || "2 a 8 jogadores")}</strong>
+          </div>
+          <div class="uc-stat-pill is-highlight">
+            <span>Partidas registradas</span>
+            <strong>${appearances}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="uc-body">
+        <div class="uc-section">
+          <h4>HISTÓRIA</h4>
+          <p>${escapeHtml(u.description || "")}</p>
+        </div>
+        <div class="uc-section uc-mission-grid">
+          <div class="uc-mini-card" style="border-left:3px solid ${u.color}">
+            <span>MISSÃO</span>
+            <p>${escapeHtml(u.mission || u.description || "")}</p>
+          </div>
+          <div class="uc-mini-card" style="border-left:3px solid ${u.color}">
+            <span>OBJETIVO</span>
+            <p>${escapeHtml(u.objective || "")}</p>
+          </div>
+        </div>
+        <div class="uc-section">
+          <h4>REGRAS &amp; MODIFICADORES COMPLETOS</h4>
+          <ul class="uc-mods-list">${modsHtml}</ul>
+        </div>
+        ${meteorRows}
+      </div>
+    `;
+  }
+
+  function renderUniverseChamberList() {
+    const list = document.getElementById("ucUniverseList");
+    if (!list) return;
+    list.innerHTML = "";
+    UNIVERSES.forEach((u) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `uc-uni-tab ${u.id === ucSelectedUniverseId ? "active" : ""}`;
+      btn.style.setProperty("--uc-col", u.color || "#38bdf8");
+      const count = Number(ucStatsCache[u.id]) || 0;
+      btn.innerHTML = `
+        <span class="uc-tab-ico">${getUniverseTechIcon(u.id)}</span>
+        <span class="uc-tab-meta">
+          <strong>${escapeHtml(u.name)}</strong>
+          <small>${escapeHtml(u.players || "2 a 8")} · ${count} ${count === 1 ? "partida" : "partidas"}</small>
+        </span>
+      `;
+      btn.addEventListener("click", () => {
+        ucSelectedUniverseId = u.id;
+        renderUniverseChamberList();
+        renderUniverseChamberDetail(u.id);
+      });
+      list.appendChild(btn);
+    });
+  }
+
+  async function openUniverseChamberModal(initialUniverseId = null) {
+    const modal = document.getElementById("universeChamberModal");
+    if (!modal) return;
+    if (initialUniverseId && UNIVERSES.some((u) => u.id === initialUniverseId)) {
+      ucSelectedUniverseId = initialUniverseId;
+    } else if (!UNIVERSES.some((u) => u.id === ucSelectedUniverseId)) {
+      ucSelectedUniverseId = UNIVERSES[0]?.id || "o-alerta";
+    }
+    renderUniverseChamberList();
+    renderUniverseChamberDetail(ucSelectedUniverseId);
+    modal.classList.remove("hidden");
+    await fetchUniverseStats();
+    renderUniverseChamberList();
+    renderUniverseChamberDetail(ucSelectedUniverseId);
+  }
+
+  function closeUniverseChamberModal() {
+    const modal = document.getElementById("universeChamberModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  document.getElementById("btnOpenUniverseChamberEntry")?.addEventListener("click", () => openUniverseChamberModal());
+  document.getElementById("btnOpenChamberFromTransition")?.addEventListener("click", () => {
+    const activeId = app.table?.activeUniverseId || null;
+    openUniverseChamberModal(activeId);
+  });
+  document.getElementById("btnCloseUniverseChamber")?.addEventListener("click", closeUniverseChamberModal);
+  document.getElementById("ucBackdrop")?.addEventListener("click", closeUniverseChamberModal);
 
   function renderRuptureModalContent(isAnimating = false) {
     if (!els.ruptureEventsGrid || !app.table || !app.room) return;

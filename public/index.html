@@ -204,6 +204,13 @@
                 </svg>
                 <span>Abrir Guia</span>
               </button>
+              <button id="btnOpenUniverseChamberEntry" type="button" class="btn-ghost door-submit-btn btn-holo-inline">
+                <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4"/>
+                  <ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-22 12 12)"/>
+                </svg>
+                <span>Câmara Universal</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1300,6 +1307,14 @@
 
         <div id="universeTransitionRulesBox" class="universe-transition-rules"></div>
 
+        <button id="btnOpenChamberFromTransition" type="button" class="btn-ghost btn-xs uc-transition-link btn-holo-inline">
+          <svg class="holo-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-22 12 12)"/>
+          </svg>
+          <span>Ver detalhes completos na Câmara Universal</span>
+        </button>
+
         <!-- Painel de Confirmação Coletiva (Todos confirmam -> dispara Abalo Dimensional) -->
         <div id="universeConfirmSection" class="universe-confirm-section hidden">
           <div class="universe-confirm-head">
@@ -1325,6 +1340,35 @@
             Entendido · Continuar Partida
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================
+       TELA: CÂMARA UNIVERSAL (INFORMAÇÕES COMPLETAS & ESTATÍSTICAS)
+       ==================================================================== -->
+  <div id="universeChamberModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ucTitle">
+    <div class="modal-backdrop" id="ucBackdrop"></div>
+    <div class="modal-dialog uc-dialog">
+      <div class="uc-header">
+        <div class="uc-title-group">
+          <span class="uc-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/>
+              <ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-22 12 12)"/>
+            </svg>
+          </span>
+          <div>
+            <h2 id="ucTitle" class="uc-title">CÂMARA UNIVERSAL</h2>
+            <p class="uc-subtitle">Arquivo completo de todos os universos disponíveis no Projeto Escathon</p>
+          </div>
+        </div>
+        <button id="btnCloseUniverseChamber" type="button" class="btn-ghost btn-xs uc-close-btn" title="Fechar Câmara Universal">✕</button>
+      </div>
+
+      <div class="uc-layout">
+        <div id="ucUniverseList" class="uc-universe-list" role="tablist" aria-label="Universos disponíveis"></div>
+        <div id="ucUniverseDetail" class="uc-universe-detail"></div>
       </div>
     </div>
   </div>

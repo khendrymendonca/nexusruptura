@@ -20,6 +20,28 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "070812";
 const PUBLIC_DIR = path.join(__dirname, "public");
 const ROOMS_DIR = path.join(__dirname, "data", "rooms");
 const LOGS_DIR = path.join(__dirname, "data", "match_logs");
+const UNIVERSE_STATS_FILE = path.join(__dirname, "data", "universe_stats.json");
+
+function loadUniverseStats() {
+  try {
+    if (fs.existsSync(UNIVERSE_STATS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(UNIVERSE_STATS_FILE, "utf8"));
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+  } catch {}
+  return {};
+}
+
+function recordUniverseAppearance(universeId) {
+  if (!universeId) return;
+  try {
+    const dir = path.dirname(UNIVERSE_STATS_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const stats = loadUniverseStats();
+    stats[universeId] = (Number(stats[universeId]) || 0) + 1;
+    fs.writeFileSync(UNIVERSE_STATS_FILE, JSON.stringify(stats, null, 2), "utf8");
+  } catch {}
+}
 const CLOSED_ROOMS_FILE = path.join(__dirname, "data", "closed_rooms.json");
 const TUNNEL_URL_FILE = path.join(__dirname, "data", "tunnel_url.txt");
 const { spawn } = require("child_process");
@@ -1950,6 +1972,7 @@ function resetBoardForNewMatch(room, { keepCharacters = true, startImmediately =
   t.activePlayerIndex = 0;
   t.activeUniverseId = "o-alerta";
   t.currentThemeId = "o-alerta";
+  recordUniverseAppearance("o-alerta");
   t.universeChangesCount = 0;
   t.universeDeck = buildShuffledUniverseDeck(room.players.length, room.allowedUniverses);
   t.convergence30Used = false;
@@ -2223,6 +2246,7 @@ function activateNextUniverse(room, triggerSource, actorName, options = {}) {
   t.universeChangesCount = (t.universeChangesCount || 0) + 1;
   t.activeUniverseId = nextU;
   t.currentThemeId = UNIVERSE_THEMES[nextU] || "multiverso-original";
+  recordUniverseAppearance(nextU);
 
   resetUniverseState(room, nextU);
 
@@ -5664,6 +5688,10 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === "/api/media" && req.method === "GET") {
       return sendJson(res, 200, listMediaFiles());
+    }
+
+    if (pathname === "/api/universe-stats" && req.method === "GET") {
+      return sendJson(res, 200, { ok: true, stats: loadUniverseStats() });
     }
 
     // 1. Listar salas abertas ou criar nova sala

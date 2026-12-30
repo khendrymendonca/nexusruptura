@@ -415,6 +415,8 @@ window.NEXUS_UNIVERSES = [
     description:
       "Um alerta do Governo foi emitido, todos precisam correr para os abrigos pois há uma ameaça iminente não divulgada. O que sabemos é que corremos risco de extinção e existe apenas 1 vaga no abrigo mais próximo, quem chegará primeiro?",
     objective: "Ser o primeiro a chegar na casa 80.",
+    mission: "Evacuar para o abrigo antes que a ameaça alcance a cidade.",
+    shortObjective: "Ser o primeiro a chegar na casa 80 (1 dado).",
     modulators: ["Nenhum."],
   },
   {
@@ -429,6 +431,8 @@ window.NEXUS_UNIVERSES = [
       "Um projeto secreto chamado Escathon estava realizando experimentos em um certo tipo de animal ainda desconhecido, porém, um dos espécimes contaminou um dos responsáveis pela pesquisa, que na hora do lanche, resolveu que havia algo mais macio do que pão para comer.",
     objective:
       "Sobreviventes: Vencem juntos se pelo menos 1 jogador não infectado alcançar a casa 80. Zumbis: Vencem juntos se transformarem todos os jogadores em Zumbis.",
+    mission: "Escapar da infecção ou transformar todos os sobreviventes em zumbis.",
+    shortObjective: "Sobreviventes: chegar na casa 80. Zumbis: infectar todos (2 dados, escolhe 1).",
     modulators: [
       "Paciente Zero: Assim que A Praga ativa, o último jogador da trilha (empate: o último na ordem de turno) vira o Paciente Zero e vai para 1 casa atrás do pelotão (sem ativar efeito de casa).",
       "Zumbi Caçador: O Zumbi ignora efeitos de casas, rola 2 dados e escolhe qual resultado andar. Ao atingir a casa 80 (ou o Início), inverte a direção. Se um Zumbi cair na casa de qualquer sobrevivente (inclusive Venus), o sobrevivente é infectado!",
@@ -449,6 +453,8 @@ window.NEXUS_UNIVERSES = [
       "Movido pela ganância de minerar um metal de valor inestimável no espaço profundo, um magnata desviou a rota do colossal meteoro Ablon-13 diretamente contra a Terra. Agora, a contagem regressiva começou. Colete os fragmentos do Canhão de Antimatéria ou encontre abrigo antes que o solo sob seus pés seja varrido do mapa.",
     objective:
       "Os jogadores precisarão coletar os 6 componentes do Canhão de Antimatéria e chegar na casa 80 antes que o tempo acabe.",
+    mission: "Construir o canhão de antimatéria antes do impacto do meteoro.",
+    shortObjective: "Coletar as peças ao rolar os dados (2 dados) e chegar na casa 80.",
     modulators: [
       "Ao ativar este universo, o jogador que o fez, rola 2 dados por 6 vezes, escolhendo o menor número como dezena e o maior como unidade, posicione 6 fichas pretas nestes locais. Não pode ter mais de uma ficha em uma mesma casa.",
       "O Avanço do Meteoro: O marcador de Ablon-13 avança 1 casa ao fim de cada rodada, destruindo os setores da trilha conforme a Tabela da Zona de Impacto.",
@@ -477,6 +483,8 @@ window.NEXUS_UNIVERSES = [
     description:
       "A criação dominou o criador. Em um mundo controlado pelas máquinas, um analista descobriu que a única saída é uma senha fragmentada que muda constantemente. Colete os códigos, cruze o portal e descubra se isso é real ou apenas mais uma simulação.",
     objective: "Ser o primeiro a cruzar a casa 80 com pelo menos 2 peças coletadas.",
+    mission: "Recuperar os fragmentos da senha antes que as máquinas fechem o portal.",
+    shortObjective: "Coletar 2 peças no tabuleiro e cruzar a casa 80.",
     modulators: [
       "Geração da Senha: Role 2d6 seis vezes (menor = dezena; maior = unidade) para posicionar 6 peças sem repetir casa e nunca onde há jogador. No máximo 2 fichas podem ficar atrás do último jogador — se atingir 2, use o maior número como dezena e resorteie até que as outras 4 fiquem à frente do último jogador.",
       "Limite e Coleta: Cada jogador pode carregar no máximo 2 peças. Ao passar por cima ou parar em uma peça, coleta automaticamente (se já estiver com 2, passa direto).",
@@ -494,6 +502,8 @@ window.NEXUS_UNIVERSES = [
     description:
       "Vocês foram arremessados através de uma fenda diretamente no centro do deserto de Shar'eem, onde repousa o Olho de Ei'khten, um artefato ancestral. Sua missão será alcançar o artefato mas, para isso, vocês precisarão lutar uns contra os outros.",
     objective: "O jogador vence se chegar antes de todos os outros.",
+    mission: "Atravessar o deserto de Shar'eem e conquistar o Olho de Ei'khten.",
+    shortObjective: "Vencer duelos ao ultrapassar rivais e chegar primeiro na casa 80.",
     modulators: [
       "1 - Pode ser jogado apenas a partir de 5 jogadores.",
       "2 - Ao ultrapassar um jogador, pode desafiá-lo. Ambos rolam 1d6 e quem tirar o maior número vence.",
@@ -510,6 +520,8 @@ window.NEXUS_UNIVERSES = [
     description:
       "O planeta Terra finalmente revidou contra séculos de devastação. A biosfera entrou em colapso total e forças primordiais foram desencadeadas em escala catastrófica: o solo racha em terremotos violentos, tsunamis colossais varrem continentes, vulcões cobrem a pista com rios de magma e tornados anômalos invertem a própria gravidade. A única esperança de sobrevivência para a espécie humana é a nave espacial de evacuação Arca, posicionada na plataforma de lançamento. No entanto, os sistemas de suporte de vida confirmam: resta exatamente 1 vaga.",
     objective: "O jogador vence se chegar antes de todos os outros.",
+    mission: "Chegar à nave Arca sobrevivendo aos cataclismas da Terra.",
+    shortObjective: "Superar Terremoto, Erupção, Tsunami e Tornado e chegar primeiro na casa 80.",
     modulators: [
       "1 - A cada fim de Rodada, o último jogador rola 1d6 e ativa 1 dos 4 Cataclismas (sem repetição: se cair no mesmo da rodada anterior, o dado é rerolado automaticamente até sair um diferente):",
       "• 1 - Terremoto: Aplica -1 no dado de movimento (mínimo 1). Quem rolar 6 escapa da penalidade e avança normalmente;",
