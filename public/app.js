@@ -2980,41 +2980,43 @@
       li.style.borderLeftColor = ch ? ch.color : isRandomChars ? "#38bdf8" : "#64748b";
 
       const canShowReadyState = isRandomChars || Boolean(ch) || Boolean(p.wantsRandom);
-      const readyBadgeHtml = !isStarted
-        ? p.ready && canShowReadyState
-          ? `<span class="lobby-ready-pill ready">✓</span>`
-          : canShowReadyState
-            ? `<span class="lobby-ready-pill waiting">⏳</span>`
-            : ""
+      const readyIconSvg = !isStarted && canShowReadyState
+        ? p.ready
+          ? `<span class="lobby-status-ico is-ready" title="Pronto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>`
+          : `<span class="lobby-status-ico is-waiting" title="Aguardando confirmação"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg></span>`
+        : "";
+      const miniPortraitHtml = ch
+        ? `<img src="${ch.portrait || ch.avatar || ch.art}" alt="${escapeHtml(ch.name)}" class="lobby-player-mini-portrait" style="--mini-col:${ch.color}" />`
         : "";
 
+      li.className = `${li.className} lobby-slot-filled${isMe ? " is-current-user" : ""}`;
       li.innerHTML = `
         <div class="lobby-player-left">
-          <span class="lobby-turn-order-badge" title="${isStarted ? "Ordem" : "Aguardando"}">${isStarted ? `${idx + 1}º` : "🎲"}</span>
-          ${
-            ch
-              ? `<img src="${ch.art || ch.avatar}" alt="${ch.name}" class="lobby-player-avatar" style="border-color:${ch.color}" />`
-              : `<div class="lobby-player-avatar" style="display:flex;align-items:center;justify-content:center;background:#1e293b;border-color:${isRandomChars || p.wantsRandom ? "#38bdf8" : "#64748b"};font-weight:700;color:#94a3b8">${isRandomChars || p.wantsRandom ? "🎲" : "?"}</div>`
-          }
+          <span class="lobby-shield-badge ${idx === 0 ? "is-first" : ""}" title="${isStarted ? "Ordem" : "Slot"}">
+            <svg viewBox="0 0 28 32" fill="none" aria-hidden="true">
+              <path d="M14 1.5L26 6.2V16.8C26 23.6 20.6 28.4 14 30.5C7.4 28.4 2 23.6 2 16.8V6.2L14 1.5Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2"/>
+            </svg>
+            <span>${idx + 1}</span>
+          </span>
           <div class="lobby-player-meta">
             <div class="lobby-player-name-row">
               <strong class="lobby-player-name-txt">${escapeHtml(p.name)}</strong>
-              ${isMe ? `<span class="you-badge-pill">Você</span>` : ""}
-              ${readyBadgeHtml}
+              ${isMe ? `<span class="you-badge-pill">VOCÊ</span>` : ""}
             </div>
-            <div style="font-size:0.82rem;color:var(--text-muted)">
+            <div class="lobby-player-char-sub">
               ${
                 ch
-                  ? `<strong style="color:${ch.color}">${ch.name}</strong>`
+                  ? `<span style="color:${ch.color}">${ch.name}</span>`
                   : isRandomChars || p.wantsRandom
-                    ? `<span style="color:#38bdf8">🎲 Na Sorte (ao iniciar)</span>`
+                    ? `<span style="color:#38bdf8">Na Sorte (ao iniciar)</span>`
                     : `<span style="color:#facc15">Escolhendo...</span>`
               }
             </div>
           </div>
         </div>
-        <div class="lobby-player-actions" style="display:flex;align-items:center;gap:4px">
-          ${ch ? `<button type="button" class="btn-ghost btn-xs btn-view-abilities">Ficha</button>` : ""}
+        <div class="lobby-player-actions">
+          ${miniPortraitHtml}
+          ${readyIconSvg}
           ${
             app.isHost && !p.isHost
               ? `<button type="button" class="btn-ghost btn-xs btn-kick" title="Remover jogador">✕</button>`
@@ -3023,16 +3025,25 @@
         </div>
       `;
 
-      const viewBtn = li.querySelector(".btn-view-abilities");
-      if (viewBtn && ch) {
-        viewBtn.addEventListener("click", () => openCardPreview(ch.id));
-      }
       const kickBtn = li.querySelector(".btn-kick");
       if (kickBtn) {
         kickBtn.addEventListener("click", () => sendCommand("lobby.removePlayer", { playerId: p.id }));
       }
       els.lobbyPlayersList.appendChild(li);
     });
+
+    // Renderiza slots vazios "Aguardando..." até o limite de jogadores da sala
+    const maxSlots = Math.max(2, Math.min(8, Number(app.room.maxPlayers) || 8));
+    for (let s = app.room.players.length; s < maxSlots; s += 1) {
+      const emptyLi = document.createElement("li");
+      emptyLi.className = "lobby-slot-empty";
+      emptyLi.innerHTML = `
+        <span class="lobby-empty-num">${s + 1}</span>
+        <span class="lobby-empty-label">Aguardando...</span>
+        <span class="lobby-empty-tech-lines" aria-hidden="true"></span>
+      `;
+      els.lobbyPlayersList.appendChild(emptyLi);
+    }
 
     const mobCode = document.getElementById("mobDrawerCodeLbl");
     if (mobCode) mobCode.textContent = app.room.code;
@@ -3081,8 +3092,11 @@
       card.innerHTML = `
         <div class="char-card-flip-inner">
           <div class="char-card-face char-card-front">
-            <img src="${ch.avatar || ch.art}" alt="${ch.name}" class="char-tile-avatar" />
-            <strong class="char-tile-name" style="color:${ch.color}">${ch.name}</strong>
+            <img src="${ch.portrait || ch.avatar || ch.art}" alt="${ch.name}" class="char-tile-avatar" />
+            <div class="char-tile-footer">
+              ${isMine ? `<span class="char-selected-pill">SELECIONADO</span>` : ""}
+              <strong class="char-tile-name" style="color:${ch.color}">${ch.name}</strong>
+            </div>
           </div>
           <div class="char-card-face char-card-back">
             <img src="assets/logo.png" alt="Nexus" class="char-back-logo" />
@@ -3108,7 +3122,16 @@
       randCard.type = "button";
       randCard.className = `char-icon-tile char-tile-random ${isMyRandom ? "selected-by-me" : ""}`;
       randCard.innerHTML = `
-        <div class="char-tile-random-ico">🎲</div>
+        <div class="char-tile-random-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3"/>
+            <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/>
+            <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/>
+            <circle cx="12" cy="12" r="1.2" fill="currentColor"/>
+            <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/>
+            <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/>
+          </svg>
+        </div>
         <strong class="char-tile-name" style="color:#38bdf8">Na Sorte</strong>
       `;
       randCard.addEventListener("click", () => {
@@ -3148,41 +3171,124 @@
   function renderLobbyCharacterDetail(charId) {
     if (!els.lobbyCharDetail) return;
     const me = lobbyTargetPlayer();
+    const isStarted = app.room && app.room.status === "started";
+    const isReady = Boolean(me && me.ready);
+    const canConfirm = Boolean(me && (me.charId || me.wantsRandom || (app.room && app.room.characterMode === "random")));
+
     if (!charId && me && me.wantsRandom) {
+      els.lobbyCharDetail.style.setProperty("--hero-col", "#38bdf8");
       els.lobbyCharDetail.innerHTML = `
-        <div class="char-detail-texts" style="padding:12px 4px">
-          <div class="char-detail-title">
-            <span style="color:#38bdf8">Na Sorte · Agente Confidencial</span>
+        <div class="lobby-stage-showcase lobby-stage-random">
+          <div class="lobby-stage-spotlight" aria-hidden="true"></div>
+          <div class="lobby-stage-orbit" aria-hidden="true"></div>
+          <div class="lobby-stage-random-emblem" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3"/>
+              <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/>
+              <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/>
+              <circle cx="12" cy="12" r="1.2" fill="currentColor"/>
+              <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/>
+              <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/>
+            </svg>
           </div>
-          <div class="char-ability-line" style="border-left-color:#38bdf8">
-            <strong>Sorteio Exclusivo</strong>
-            <div style="margin-top:4px">Seu agente permanece oculto no Lobby e será sorteado automaticamente entre os personagens disponíveis assim que a partida iniciar.</div>
+          <div class="lobby-stage-pedestal" aria-hidden="true"></div>
+        </div>
+        <div class="lobby-stage-info-card">
+          <div class="lobby-stage-header">
+            <span class="lobby-stage-emblem" style="color:#38bdf8" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9 12 2"/></svg>
+            </span>
+            <h3 class="lobby-stage-name" style="color:#38bdf8">NA SORTE</h3>
           </div>
+          <div class="lobby-stage-ability">
+            <div class="lobby-stage-ab-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.1" fill="currentColor"/><circle cx="12" cy="12" r="1.1" fill="currentColor"/></svg>
+            </div>
+            <div class="lobby-stage-ab-body">
+              <strong class="lobby-stage-ab-title">SORTEIO EXCLUSIVO</strong>
+              <span class="lobby-stage-ab-usage">Automático</span>
+              <p class="lobby-stage-ab-desc">Seu agente permanece oculto no Lobby e será sorteado automaticamente entre os personagens disponíveis assim que a partida iniciar.</p>
+            </div>
+          </div>
+          ${!isStarted ? `<button type="button" id="btnStageConfirmReady" class="lobby-stage-confirm-btn ${isReady ? "is-ready" : ""}">${isReady ? "PRONTO ✓ (CANCELAR)" : "CONFIRMAR / PRONTO"}</button>` : ""}
         </div>
       `;
+      const btnConf = document.getElementById("btnStageConfirmReady");
+      if (btnConf) btnConf.addEventListener("click", () => sendCommand("lobby.toggleReady", {}));
       return;
     }
+
     const ch = CHARACTERS.find((c) => c.id === charId) || CHARACTERS[0];
     if (!ch) return;
 
+    els.lobbyCharDetail.style.setProperty("--hero-col", ch.color);
     els.lobbyCharDetail.innerHTML = `
-      <img class="lobby-big-art" src="${lobbyArtSrc(ch)}" alt="${ch.name}" style="--glow:${ch.color};border-color:${ch.color}" />
-      <div class="char-detail-texts">
-        <div class="char-detail-title">
-          <span style="color:${ch.color}">${ch.name}</span>
+      <div class="lobby-stage-showcase">
+        <div class="lobby-stage-spotlight" aria-hidden="true"></div>
+        <div class="lobby-stage-orbit" aria-hidden="true"></div>
+        <img class="lobby-big-art lobby-stage-art" src="${lobbyArtSrc(ch)}" alt="${escapeHtml(ch.name)}" />
+        <div class="lobby-stage-pedestal" aria-hidden="true"></div>
+      </div>
+      <div class="lobby-stage-info-card">
+        <div class="lobby-stage-header">
+          <span class="lobby-stage-emblem" style="color:${ch.color}" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/>
+              <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
+            </svg>
+          </span>
+          <h3 class="lobby-stage-name" style="color:${ch.color}">${escapeHtml(ch.name).toUpperCase()}</h3>
         </div>
-        <div class="char-ability-line" style="border-left-color:${ch.color}">
-          <strong>Habilidade</strong>
-          ${formatUsageWithTooltip(ch.abilityUsage || "Constante")}
-          <div style="margin-top:3px">${formatAbilityWithTooltips(ch.ability)}</div>
+
+        <div class="lobby-stage-ability">
+          <div class="lobby-stage-ab-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3"/>
+              <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/>
+              <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/>
+              <circle cx="12" cy="12" r="1.2" fill="currentColor"/>
+              <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/>
+              <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/>
+            </svg>
+          </div>
+          <div class="lobby-stage-ab-body">
+            <strong class="lobby-stage-ab-title">HABILIDADE</strong>
+            <div class="lobby-stage-ab-usage">${formatUsageWithTooltip(ch.abilityUsage || "Constante")}</div>
+            <div class="lobby-stage-ab-desc">${formatAbilityWithTooltips(ch.ability)}</div>
+          </div>
         </div>
-        <div class="char-ability-line awakening">
-          <strong style="color:var(--gold)">⚡ <span class="nexus-term-tip" tabindex="0" data-tip="Poder especial liberado quando a partida sai do universo inicial (O Alerta).">Despertar Nexus</span></strong>
-          ${formatUsageWithTooltip(ch.awakeningUsage || "Constante")}
-          <div style="margin-top:3px">${formatAbilityWithTooltips(ch.awakening)}</div>
+
+        <div class="lobby-stage-ability is-awakening">
+          <div class="lobby-stage-ab-icon is-gold">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="currentColor" fill-opacity="0.22"/>
+            </svg>
+          </div>
+          <div class="lobby-stage-ab-body">
+            <strong class="lobby-stage-ab-title"><span class="nexus-term-tip" tabindex="0" data-tip="Poder especial liberado quando a partida sai do universo inicial (O Alerta).">DESPERTAR NEXUS</span></strong>
+            <div class="lobby-stage-ab-usage">${formatUsageWithTooltip(ch.awakeningUsage || "Constante")}</div>
+            <div class="lobby-stage-ab-desc">${formatAbilityWithTooltips(ch.awakening)}</div>
+          </div>
         </div>
+
+        ${
+          !isStarted
+            ? `<button type="button" id="btnStageConfirmReady" class="lobby-stage-confirm-btn ${isReady ? "is-ready" : ""}" ${!canConfirm ? "disabled" : ""}>${
+                !canConfirm
+                  ? "ESCOLHA UM AGENTE"
+                  : isReady
+                    ? "PRONTO ✓ (CANCELAR)"
+                    : "CONFIRMAR / PRONTO"
+              }</button>`
+            : ""
+        }
       </div>
     `;
+
+    const btnConf = document.getElementById("btnStageConfirmReady");
+    if (btnConf && canConfirm) {
+      btnConf.addEventListener("click", () => sendCommand("lobby.toggleReady", {}));
+    }
   }
 
   /* ==========================================================================
@@ -5471,7 +5577,7 @@
   }
 
   const TRANSPARENT_CHAR_ARTS = {
-    orion: "assets/orion_semfundo.png",
+    orion: "assets/orion_semfundo.png?v=2",
     venus: "assets/venus_semfundo.png",
     paradox: "assets/paradoxo_semfundo.png",
     nebula: "assets/nebula_semfundo.png",
@@ -10317,7 +10423,7 @@
     if (!modal || !grid) return;
     grid.innerHTML = CHARACTERS.map((ch) => `
       <button type="button" class="training-char-card" data-train-char="${escapeHtml(ch.id)}" style="--tc-col:${ch.color}">
-        <img src="${escapeHtml(ch.avatar || ch.art)}" alt="${escapeHtml(ch.name)}" loading="lazy" />
+        <img src="${escapeHtml(ch.portrait || ch.avatar || ch.art)}" alt="${escapeHtml(ch.name)}" loading="lazy" />
         <span class="tcc-label" style="color:${ch.color}">Treinar com ${escapeHtml(ch.name)}</span>
       </button>
     `).join("");

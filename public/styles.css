@@ -11505,7 +11505,8 @@ body.tv-mode #fsDock {
 /* Cartas 3D que viram ao serem escolhidas por outros + Tooltips explicativos */
 .char-flip-card {
   perspective: 700px;
-  min-height: 82px;
+  aspect-ratio: 4 / 5;
+  min-height: 112px;
   padding: 0 !important;
   background: transparent !important;
   border-color: transparent !important;
@@ -11515,7 +11516,7 @@ body.tv-mode #fsDock {
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 82px;
+  min-height: 112px;
   transform-style: preserve-3d;
   transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -11544,19 +11545,35 @@ body.tv-mode #fsDock {
 }
 
 .char-card-front {
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  padding: 0;
+  overflow: hidden;
+  background: radial-gradient(
+    circle at 50% 24%,
+    color-mix(in srgb, var(--row-col, #38bdf8) 42%, #0f172a),
+    #030712 86%
+  );
+  border: 1.5px solid color-mix(in srgb, var(--row-col, #38bdf8) 42%, rgba(148, 163, 184, 0.25));
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.char-flip-card:not(.taken-by-other):hover .char-card-front {
+  border-color: var(--row-col, #38bdf8);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--row-col, #38bdf8) 32%, rgba(0, 0, 0, 0.6));
 }
 
 .char-flip-card.inspected .char-card-front {
-  border-color: rgba(148, 163, 184, 0.28);
-  box-shadow: none;
+  border-color: color-mix(in srgb, var(--row-col, #38bdf8) 70%, #ffffff);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--row-col, #38bdf8) 28%, transparent);
 }
 
 .char-flip-card.selected-by-me .char-card-front {
-  background: color-mix(in srgb, var(--row-col, #38bdf8) 20%, rgba(15, 23, 42, 0.94));
-  border-color: #facc15;
-  box-shadow: 0 0 14px rgba(250, 204, 21, 0.35);
+  background: radial-gradient(
+    circle at 50% 24%,
+    color-mix(in srgb, var(--row-col, #38bdf8) 54%, #0f172a),
+    #020617 88%
+  );
+  border: 2px solid #facc15;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.45), inset 0 0 14px color-mix(in srgb, var(--row-col, #38bdf8) 35%, transparent);
 }
 
 .char-card-back {
@@ -11795,28 +11812,92 @@ body.tv-mode #fsDock {
 }
 
 .char-tile-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  border: none !important;
   object-fit: cover;
-  border: 2px solid var(--row-col, #38bdf8);
+  object-position: center 12%;
+  background: transparent;
+  transition: transform 0.22s ease;
+}
+
+.char-flip-card:not(.taken-by-other):hover .char-tile-avatar {
+  transform: scale(1.07);
+}
+
+.char-tile-random {
+  aspect-ratio: 4 / 5;
+  min-height: 112px;
+  position: relative;
+  overflow: hidden;
+  padding: 0 !important;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 35%, rgba(56, 189, 248, 0.2), rgba(7, 13, 27, 0.92));
+  border: 1.5px dashed rgba(56, 189, 248, 0.55);
 }
 
 .char-tile-random-ico {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 18px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.5rem;
-  background: rgba(56, 189, 248, 0.16);
-  border: 2px dashed rgba(56, 189, 248, 0.65);
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+}
+
+.char-tile-random-ico svg {
+  width: 24px;
+  height: 24px;
+}
+
+.char-tile-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 20px 6px 6px;
+  background: linear-gradient(
+    to top,
+    rgba(2, 6, 23, 0.96) 36%,
+    rgba(2, 6, 23, 0.65) 74%,
+    transparent
+  );
+}
+
+.char-selected-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fde047;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.7);
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.35);
 }
 
 .char-tile-name {
-  font-size: 0.8rem;
+  width: 100%;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   line-height: 1.1;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
 }
 
 .char-tile-status {
@@ -11887,8 +11968,8 @@ body.mobile-horizon-lobby .lobby-players-card.drawer-open #btnCloseLobbyPlayersD
     gap: 14px;
   }
   body:not(.mobile-horizon-lobby) .lobby-grid {
-    grid-template-columns: minmax(230px, 0.75fr) minmax(350px, 1.05fr) minmax(0, 1.4fr);
-    align-items: start;
+    grid-template-columns: minmax(250px, 0.82fr) minmax(360px, 1.08fr) minmax(0, 1.55fr);
+    align-items: stretch;
     gap: 14px;
   }
   .char-icon-grid {
@@ -11896,9 +11977,8 @@ body.mobile-horizon-lobby .lobby-players-card.drawer-open #btnCloseLobbyPlayersD
     gap: 8px;
   }
   .char-icon-tile {
-    padding: 6px 4px;
+    padding: 0;
   }
-  .char-tile-avatar,
   .char-tile-random-ico {
     width: 42px;
     height: 42px;
@@ -12216,11 +12296,11 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
   }
 
   .char-flip-card,
-  .char-card-flip-inner {
-    min-height: 62px !important;
+  .char-card-flip-inner,
+  .char-tile-random {
+    min-height: 86px !important;
   }
 
-  .char-tile-avatar,
   .char-tile-random-ico {
     width: 32px !important;
     height: 32px !important;
@@ -12657,6 +12737,7 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
   border-radius: 10px;
   border: 1.5px solid color-mix(in srgb, var(--tc-col, #38bdf8) 55%, transparent);
   background: rgba(8, 13, 25, 0.85);
+  overflow: hidden;
   cursor: pointer;
   transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
@@ -12669,10 +12750,16 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
 
 .training-char-card img {
   width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 4 / 5;
   object-fit: cover;
+  object-position: center 12%;
   border-radius: 7px;
-  background: #020617;
+  background: radial-gradient(circle at 50% 24%, color-mix(in srgb, var(--tc-col, #38bdf8) 38%, #0a1428), #020617 88%);
+  transition: transform 0.22s ease;
+}
+
+.training-char-card:hover img {
+  transform: scale(1.04);
 }
 
 .training-char-card .tcc-label {
@@ -14491,4 +14578,455 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 4px;
+}
+
+
+/* ============================================================================
+   LOBBY AAA HOLOGRÁFICO (SLOTS + GRID 4:5 + PALCO COM HOLOGRAMA E GLASS CARD)
+   ============================================================================ */
+
+.lobby-players-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lobby-players-list li.lobby-slot-filled {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(14, 30, 52, 0.92), rgba(7, 15, 29, 0.94));
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-left: 3px solid var(--row-col, #38bdf8);
+  box-shadow: 0 4px 16px rgba(2, 6, 23, 0.45);
+}
+
+.lobby-players-list li.lobby-slot-filled.is-current-user {
+  border-color: rgba(56, 189, 248, 0.78);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.24), inset 0 0 12px rgba(56, 189, 248, 0.08);
+}
+
+.lobby-shield-badge {
+  position: relative;
+  width: 30px;
+  height: 34px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+}
+
+.lobby-shield-badge.is-first {
+  color: #facc15;
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.4));
+}
+
+.lobby-shield-badge svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lobby-shield-badge span {
+  position: relative;
+  z-index: 1;
+  font-family: "Orbitron", "Rajdhani", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.lobby-player-char-sub {
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.lobby-player-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.lobby-player-mini-portrait {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  object-fit: cover;
+  object-position: center 12%;
+  border: 1.5px solid color-mix(in srgb, var(--mini-col, #38bdf8) 70%, #ffffff);
+  background: radial-gradient(circle at 50% 25%, color-mix(in srgb, var(--mini-col, #38bdf8) 38%, #0f172a), #020617);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--mini-col, #38bdf8) 28%, transparent);
+}
+
+.lobby-status-ico {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+}
+
+.lobby-status-ico svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lobby-status-ico.is-waiting {
+  color: #94a3b8;
+}
+
+.lobby-status-ico.is-ready {
+  color: #4ade80;
+  filter: drop-shadow(0 0 6px rgba(74, 222, 128, 0.55));
+}
+
+.lobby-players-list li.lobby-slot-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(8, 15, 29, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  color: rgba(148, 163, 184, 0.55);
+  position: relative;
+  overflow: hidden;
+}
+
+.lobby-empty-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: rgba(148, 163, 184, 0.65);
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  flex-shrink: 0;
+}
+
+.lobby-empty-label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.lobby-empty-tech-lines {
+  margin-left: auto;
+  width: 58px;
+  height: 14px;
+  opacity: 0.22;
+  background:
+    linear-gradient(90deg, transparent 0, #38bdf8 20%, transparent 100%) 0 2px / 100% 1px no-repeat,
+    linear-gradient(90deg, #94a3b8 0 32%, transparent 32% 45%, #38bdf8 45% 80%, transparent 80%) 0 8px / 100% 2px no-repeat;
+}
+
+/* Palco Holográfico da Coluna Direita (#lobbyDetailCard) */
+#lobbyDetailCard.lobby-detail-card {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 30% 18%, rgba(56, 189, 248, 0.14), transparent 55%),
+    linear-gradient(180deg, rgba(8, 17, 33, 0.96), rgba(4, 9, 20, 0.98));
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  display: flex;
+}
+
+#lobbyCharDetail.char-detail-banner {
+  --hero-col: #38bdf8;
+  position: relative;
+  width: 100%;
+  min-height: 440px;
+  display: grid !important;
+  grid-template-columns: minmax(190px, 0.95fr) minmax(240px, 1.05fr) !important;
+  align-items: center;
+  gap: 12px !important;
+  padding: 18px 20px;
+  background:
+    linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(0deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px) 0 0 / 32px 32px;
+}
+
+.lobby-stage-showcase {
+  position: relative;
+  height: 100%;
+  min-height: 390px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 24px;
+  isolation: isolate;
+}
+
+.lobby-stage-spotlight {
+  position: absolute;
+  inset: -18px 8% 18px 8%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--hero-col) 34%, rgba(255, 255, 255, 0.2)) 0%,
+      color-mix(in srgb, var(--hero-col) 12%, transparent) 55%,
+      color-mix(in srgb, var(--hero-col) 24%, transparent) 100%
+    );
+  clip-path: polygon(24% 0%, 76% 0%, 100% 100%, 0% 100%);
+  filter: blur(10px);
+  opacity: 0.72;
+}
+
+.lobby-stage-orbit {
+  position: absolute;
+  width: 240px;
+  height: 110px;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-18deg);
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--hero-col) 48%, rgba(255, 255, 255, 0.25));
+  box-shadow:
+    0 0 24px color-mix(in srgb, var(--hero-col) 38%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--hero-col) 22%, transparent);
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.65;
+}
+
+.lobby-stage-pedestal {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 82%;
+  max-width: 250px;
+  height: 34px;
+  border-radius: 50%;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--hero-col) 55%, rgba(255, 255, 255, 0.45)) 0%,
+    color-mix(in srgb, var(--hero-col) 25%, transparent) 55%,
+    transparent 75%
+  );
+  border: 1.5px solid color-mix(in srgb, var(--hero-col) 65%, rgba(255, 255, 255, 0.35));
+  box-shadow:
+    0 0 26px color-mix(in srgb, var(--hero-col) 55%, transparent),
+    0 0 8px rgba(255, 255, 255, 0.25);
+}
+
+.lobby-stage-art {
+  position: relative;
+  z-index: 2;
+  max-height: 365px !important;
+  width: auto !important;
+  max-width: 100%;
+  object-fit: contain !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.72)) drop-shadow(0 0 18px color-mix(in srgb, var(--hero-col) 30%, transparent));
+}
+
+.lobby-stage-random-emblem {
+  position: relative;
+  z-index: 2;
+  width: 120px;
+  height: 120px;
+  margin-bottom: 95px;
+  border-radius: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #38bdf8;
+  background: rgba(14, 116, 144, 0.2);
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 0 32px rgba(56, 189, 248, 0.35);
+}
+
+.lobby-stage-random-emblem svg {
+  width: 64px;
+  height: 64px;
+}
+
+/* Card Glassmorphism de Habilidades à Direita */
+.lobby-stage-info-card {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 18px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(13, 25, 45, 0.84), rgba(7, 14, 27, 0.9));
+  border: 1px solid color-mix(in srgb, var(--hero-col) 38%, rgba(148, 163, 184, 0.28));
+  box-shadow:
+    0 14px 34px rgba(2, 6, 23, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.lobby-stage-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.lobby-stage-emblem {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 0 8px currentColor);
+}
+
+.lobby-stage-emblem svg {
+  width: 26px;
+  height: 26px;
+}
+
+.lobby-stage-name {
+  margin: 0;
+  font-family: "Orbitron", "Rajdhani", sans-serif;
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-shadow: 0 0 18px color-mix(in srgb, var(--hero-col) 40%, transparent);
+}
+
+.lobby-stage-ability {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.lobby-stage-ab-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  box-shadow: inset 0 0 10px rgba(56, 189, 248, 0.14);
+}
+
+.lobby-stage-ab-icon.is-gold {
+  color: #facc15;
+  border-color: rgba(250, 204, 21, 0.5);
+  box-shadow: inset 0 0 12px rgba(250, 204, 21, 0.18), 0 0 12px rgba(250, 204, 21, 0.15);
+}
+
+.lobby-stage-ab-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.lobby-stage-ab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lobby-stage-ab-title {
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.98rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #f8fafc;
+}
+
+.lobby-stage-ab-usage {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.lobby-stage-ab-usage .usage-badge,
+.lobby-stage-ab-usage .nexus-term-tip {
+  color: #fbbf24 !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  font-weight: 700;
+}
+
+.lobby-stage-ab-desc {
+  margin: 2px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.42;
+  color: #cbd5e1;
+}
+
+.lobby-stage-confirm-btn {
+  margin-top: 6px;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1.5px solid #38bdf8;
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0.72), rgba(12, 74, 110, 0.88));
+  color: #f0f9ff;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.lobby-stage-confirm-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 0 28px rgba(56, 189, 248, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.lobby-stage-confirm-btn.is-ready {
+  border-color: #4ade80;
+  background: linear-gradient(180deg, rgba(21, 128, 61, 0.78), rgba(20, 83, 45, 0.92));
+  color: #dcfce7;
+  box-shadow: 0 0 20px rgba(74, 222, 128, 0.35);
+}
+
+.lobby-stage-confirm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Responsivo Mobile / Telas menores para o Palco */
+@media (max-width: 960px) {
+  #lobbyCharDetail.char-detail-banner {
+    grid-template-columns: 1fr !important;
+    min-height: 0;
+    padding: 14px;
+  }
+  .lobby-stage-showcase {
+    min-height: 220px;
+    padding-bottom: 14px;
+  }
+  .lobby-stage-art {
+    max-height: 210px !important;
+  }
 }
