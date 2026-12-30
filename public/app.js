@@ -4166,17 +4166,17 @@
   }
 
   const ORION_SHEETS = {
-    idle: "spritesheets/Orion/Orion_aguardando.png?v=20261229a",
-    run: "spritesheets/Orion/Orion_correndo.png?v=20261229a",
-    dash: encodeURI("spritesheets/Orion/Orion_Avança.png?v=20261229a"),
-    nexus: "spritesheets/Orion/Orion_nexus.png?v=20261229a",
+    idle: "spritesheets/Orion/Orion_aguardando.png?v=20261230a",
+    run: "spritesheets/Orion/Orion_correndo.png?v=20261230a",
+    dash: encodeURI("spritesheets/Orion/Orion_Avança.png?v=20261230a"),
+    nexus: "spritesheets/Orion/Orion_nexus.png?v=20261230a",
   };
 
   const VENUS_SHEETS = {
-    idle: "spritesheets/Venus/Venus_aguardand.png?v=20261229a",
-    run: "spritesheets/Venus/Venus_correndo.png?v=20261229a",
-    comum: "spritesheets/Venus/Venus_comum.png?v=20261229a",
-    nexus: "spritesheets/Venus/Venus_nexus.png?v=20261229a",
+    idle: "spritesheets/Venus/Venus_aguardand.png?v=20261230a",
+    run: "spritesheets/Venus/Venus_correndo.png?v=20261230a",
+    comum: "spritesheets/Venus/Venus_comum.png?v=20261230a",
+    nexus: "spritesheets/Venus/Venus_nexus.png?v=20261230a",
   };
 
   // Precarrega todas as spritesheets para evitar piscadas ao trocar de estado
@@ -4204,14 +4204,15 @@
           sheet: ORION_SHEETS.idle,
           cols: 8,
           rows: 2,
-          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 7),
+          // Pose estática limpa enquanto aguarda (sem efeito slideshow/tremido)
+          frames: [{ col: 0, row: 0, duration: 1000 }],
           loop: true,
         },
         runRight: {
           sheet: ORION_SHEETS.run,
           cols: 8,
           rows: 2,
-          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 16),
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 12),
           loop: true,
         },
         stop: {
@@ -4226,7 +4227,7 @@
           sheet: ORION_SHEETS.dash,
           cols: 8,
           rows: 2,
-          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 15),
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 14),
           loop: false,
           next: "idle",
         },
@@ -4235,9 +4236,9 @@
           cols: 8,
           rows: 2,
           frames: [
-            ...framesFromIndices([0, 1, 2, 3, 4, 5], 8, 11),
-            ...framesFromIndices([6, 7, 8, 9, 10], 8, 9, { fx: "lightning" }),
-            ...framesFromIndices([11, 12, 13, 14, 15], 8, 10),
+            ...framesFromIndices([0, 1, 2, 3, 4, 5], 8, 13),
+            ...framesFromIndices([6, 7, 8, 9, 10], 8, 11, { fx: "lightning" }),
+            ...framesFromIndices([11, 12, 13, 14, 15], 8, 12),
           ],
           loop: false,
           next: "idle",
@@ -4262,14 +4263,15 @@
           sheet: VENUS_SHEETS.idle,
           cols: 8,
           rows: 2,
-          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 6),
+          // Pose estática limpa enquanto aguarda (sem efeito slideshow/tremido)
+          frames: [{ col: 0, row: 0, duration: 1000 }],
           loop: true,
         },
         runRight: {
           sheet: VENUS_SHEETS.run,
           cols: 8,
           rows: 2,
-          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 16),
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 12),
           loop: true,
         },
         stop: {
@@ -4284,7 +4286,7 @@
           sheet: VENUS_SHEETS.comum,
           cols: 8,
           rows: 2,
-          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 11),
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 8, 12),
           loop: false,
           next: "idle",
         },
@@ -4292,7 +4294,7 @@
           sheet: VENUS_SHEETS.nexus,
           cols: 8,
           rows: 2,
-          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7], 8, 10),
+          frames: framesFromIndices([0, 1, 2, 3, 4, 5, 6, 7], 8, 12),
           loop: false,
           holdLast: true,
         },
@@ -4300,7 +4302,7 @@
           sheet: VENUS_SHEETS.nexus,
           cols: 8,
           rows: 2,
-          frames: framesFromIndices([8, 9, 10, 11, 12, 13, 14, 15], 8, 10),
+          frames: framesFromIndices([8, 9, 10, 11, 12, 13, 14, 15], 8, 12),
           loop: false,
           next: "idle",
         },
@@ -4765,7 +4767,7 @@
     cancelStandeeWalk(el);
     const dir = toTile > fromTile ? 1 : -1;
     const dist = Math.abs(toTile - fromTile);
-    const stepMs = Math.max(85, Math.min(220, Math.round(1600 / Math.max(1, dist))));
+    const stepMs = Math.max(145, Math.min(260, Math.round(1800 / Math.max(1, dist))));
     let curTile = fromTile;
     let curX = parseFloat(el.style.left) || (TILES[fromTile]?.cx || 0);
 
