@@ -9498,10 +9498,12 @@
       });
     }
 
-    els.btnRollEventTop.addEventListener("click", async () => {
-      await sendCommand("table.activateRupturePoint", {});
-      openRuptureModal();
-    });
+    if (els.btnRollEventTop) {
+      els.btnRollEventTop.addEventListener("click", async () => {
+        await sendCommand("table.activateRupturePoint", {});
+        openRuptureModal();
+      });
+    }
 
     els.btnNextTurnSidebar.addEventListener("click", () => {
       sendCommand("table.nextTurn", {});
