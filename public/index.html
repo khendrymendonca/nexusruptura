@@ -662,40 +662,41 @@
         <canvas id="fx-layer" class="fx-layer" aria-hidden="true"></canvas>
         <!-- Barra superior enxuta para Ablon-13 (Meteoro + Canhão em Grid) e Overdrive (6 Peças), oculta nos outros universos -->
         <div id="universeTopHudBar" class="universe-top-hud-bar">
-          <div id="ablonHudGrid" class="ablon-hud-grid hidden">
-            <section id="bottomMeteorHud" class="meteor-card hidden" aria-label="Impacto do Meteoro">
-              <div class="ablon-card-header">
-                <div class="ablon-card-title-group">
-                  <span class="ablon-card-icon meteor-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M19 5L10.5 13.5"/>
-                      <path d="M14 4L9 9"/>
-                      <path d="M20 10L15 15"/>
-                      <circle cx="8" cy="16" r="5" fill="rgba(249,115,22,0.22)"/>
-                      <path d="M6.2 14.8l1.2 1.2M9.5 17.2l.8.8"/>
-                    </svg>
-                  </span>
-                  <h3 class="ablon-card-title">IMPACTO DO METEORO</h3>
-                </div>
-                <div class="meteor-header-controls">
-                  <span id="bottomMeteorVal" class="ablon-stat-badge meteor-badge">0 / 12</span>
-                  <div class="meteor-step-btns">
-                    <button id="btnBottomMeteorPrev" type="button" class="meteor-ctrl-btn" title="Recuar Meteoro">-1</button>
-                    <button id="btnBottomMeteorNext" type="button" class="meteor-ctrl-btn" title="Avançar Meteoro">+1</button>
+          <div id="ablonHudGrid" class="ablon-hud-grid ablon-hud-compact hidden">
+            <section id="bottomMeteorHud" class="meteor-card meteor-card-compact hidden" aria-label="Impacto do Meteoro">
+              <div class="meteor-compact-left">
+                <span class="meteor-compact-icon" aria-hidden="true">
+                  <svg viewBox="0 0 36 36" fill="none">
+                    <path d="M29 5L16 18M23 4L14 13M31 12L21 22" stroke="#f97316" stroke-width="2.4" stroke-linecap="round"/>
+                    <path d="M26 7C20 8 15 11 11 15L19 23C23 19 26 14 27 8Z" fill="#fb923c" fill-opacity="0.35"/>
+                    <circle cx="13" cy="23" r="8.2" fill="#7c2d12" stroke="#fdba74" stroke-width="2"/>
+                    <circle cx="10.5" cy="21" r="1.5" fill="#fed7aa" fill-opacity="0.8"/>
+                    <circle cx="15.5" cy="24.5" r="1.8" fill="#431407"/>
+                    <circle cx="12" cy="26.2" r="1.1" fill="#431407"/>
+                  </svg>
+                </span>
+                <div class="meteor-compact-info">
+                  <span class="meteor-compact-label">IMPACTO DO METEORO:</span>
+                  <div class="meteor-compact-counter-row">
+                    <strong id="bottomMeteorVal" class="meteor-compact-val">0 / 12</strong>
+                    <div class="meteor-step-btns meteor-compact-btns">
+                      <button id="btnBottomMeteorPrev" type="button" class="meteor-ctrl-btn" title="Recuar Meteoro">-1</button>
+                      <button id="btnBottomMeteorNext" type="button" class="meteor-ctrl-btn" title="Avançar Meteoro">+1</button>
+                    </div>
+                  </div>
+                  <div class="meteor-status-row">
+                    <span id="bottomMeteorSub" class="meteor-status-text">Nenhuma casa destruída</span>
+                    <div class="meteor-rule-badges">
+                      <span id="bottomMeteorBonusBadge" class="meteor-rule-badge hidden">+1 DADO</span>
+                      <span id="bottomMeteorRuptureBadge" class="meteor-rule-badge danger hidden">'?' OFF</span>
+                    </div>
                   </div>
                 </div>
               </div>
-              <div id="bottomMeteorSteps" class="meteor-steps-track" role="group" aria-label="Estágios do meteoro"></div>
-              <div class="meteor-status-row">
-                <span id="bottomMeteorSub" class="meteor-status-text">Nenhuma casa destruída</span>
-                <div class="meteor-rule-badges">
-                  <span id="bottomMeteorBonusBadge" class="meteor-rule-badge hidden">+1 DADO (RODADA 3+)</span>
-                  <span id="bottomMeteorRuptureBadge" class="meteor-rule-badge danger hidden">'?' OFF (30/79 ATIVAS)</span>
-                </div>
-              </div>
+              <div id="bottomMeteorSteps" class="hidden" aria-hidden="true"></div>
             </section>
 
-            <section id="piecesHud" class="cannon-card hidden" aria-label="Canhão de Antimatéria"></section>
+            <section id="piecesHud" class="cannon-card cannon-card-compact hidden" aria-label="Canhão de Antimatéria"></section>
           </div>
 
           <div id="overdriveHudGrid" class="overdrive-hud-grid hidden" aria-label="Painel tático Overdrive">

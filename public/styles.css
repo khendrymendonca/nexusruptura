@@ -15630,3 +15630,189 @@ body.vp-mobile-landscape .lobby-char-detail .lobby-big-art {
   0%   { transform: scale(0.92); opacity: 0.95; }
   100% { transform: scale(1.38); opacity: 0; }
 }
+
+/* ============================================================================
+   HUD COMPACTO ABLON-13 NO TOPO (CONTADOR METEORO + DADOS DO CANHÃO)
+   ============================================================================ */
+.ablon-hud-grid.ablon-hud-compact {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) !important;
+  gap: 10px !important;
+  align-items: stretch !important;
+  width: min(960px, 100%) !important;
+  margin: 0 auto !important;
+}
+
+.meteor-card.meteor-card-compact {
+  padding: 8px 14px !important;
+  display: flex !important;
+  align-items: center !important;
+  border-radius: 12px !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.55) !important;
+  background: linear-gradient(155deg, rgba(9, 18, 34, 0.94), rgba(5, 11, 22, 0.97)) !important;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.16), inset 0 0 14px rgba(56, 189, 248, 0.08) !important;
+}
+
+.meteor-compact-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.meteor-compact-icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 0 10px rgba(249, 115, 22, 0.65));
+}
+
+.meteor-compact-icon svg {
+  width: 44px;
+  height: 44px;
+}
+
+.meteor-compact-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.meteor-compact-label {
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #e2e8f0;
+  line-height: 1;
+}
+
+.meteor-compact-counter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.meteor-compact-val {
+  font-family: "Orbitron", "Rajdhani", sans-serif;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.05;
+  color: #fde68a;
+  text-shadow: 0 0 12px rgba(245, 158, 11, 0.45);
+}
+
+.meteor-compact-btns {
+  display: inline-flex;
+  gap: 4px;
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+.meteor-card.meteor-card-compact:hover .meteor-compact-btns {
+  opacity: 1;
+}
+
+.cannon-card.cannon-card-compact {
+  padding: 8px 14px !important;
+  border-radius: 12px !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.55) !important;
+  background: linear-gradient(155deg, rgba(9, 18, 34, 0.94), rgba(5, 11, 22, 0.97)) !important;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.16), inset 0 0 14px rgba(56, 189, 248, 0.08) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  gap: 6px !important;
+}
+
+.cannon-compact-title {
+  margin: 0;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f8fafc;
+}
+
+.cannon-compact-title span {
+  color: #7dd3fc;
+}
+
+.cannon-compact-title span.is-complete {
+  color: #4ade80;
+}
+
+.cannon-dice-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cannon-die-slot {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cannon-die-slot svg {
+  width: 38px;
+  height: 38px;
+}
+
+.cannon-die-slot .die-face {
+  fill: rgba(15, 23, 42, 0.88);
+  stroke: rgba(56, 189, 248, 0.35);
+  stroke-width: 1.8;
+}
+
+.cannon-die-slot .die-pips circle {
+  fill: rgba(148, 163, 184, 0.45);
+}
+
+.cannon-die-slot.on .die-face {
+  fill: rgba(14, 116, 144, 0.52);
+  stroke: #38bdf8;
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.8));
+}
+
+.cannon-die-slot.on .die-pips circle {
+  fill: #e0f2fe;
+}
+
+.cannon-die-slot.is-destroyed .die-face {
+  fill: rgba(153, 27, 27, 0.5);
+  stroke: #f87171;
+}
+
+.cannon-die-slot.is-destroyed .die-pips circle {
+  fill: #fecaca;
+}
+
+.cannon-die-slot.is-repaired .die-face {
+  fill: rgba(146, 64, 14, 0.5);
+  stroke: #fbbf24;
+}
+
+.cannon-die-slot.is-repaired .die-pips circle {
+  fill: #fef3c7;
+}
+
+.cannon-compact-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 780px) {
+  .ablon-hud-grid.ablon-hud-compact {
+    grid-template-columns: 1fr !important;
+  }
+}

@@ -5291,7 +5291,7 @@
         ablonGrid.appendChild(hud);
       }
       if (ablonGrid) ablonGrid.classList.remove("hidden");
-      hud.className = "cannon-card";
+      hud.className = "cannon-card cannon-card-compact";
       hud.classList.remove("hidden");
       const cannonSlots =
         Array.isArray(app.table.cannonSlots) && app.table.cannonSlots.length === 6
@@ -5304,6 +5304,15 @@
       const collectedCount = cannonSlots.filter((s) => s.status === "collected").length;
       const missing = Math.max(0, 6 - collectedCount);
       const intactTokens = activeTokens.filter((tk) => !tk.destroyed);
+
+      const pipCoords = {
+        1: [[18, 18]],
+        2: [[10.5, 10.5], [25.5, 25.5]],
+        3: [[10.5, 10.5], [18, 18], [25.5, 25.5]],
+        4: [[10.5, 10.5], [25.5, 10.5], [10.5, 25.5], [25.5, 25.5]],
+        5: [[10.5, 10.5], [25.5, 10.5], [18, 18], [10.5, 25.5], [25.5, 25.5]],
+        6: [[10.5, 9.5], [25.5, 9.5], [10.5, 18], [25.5, 18], [10.5, 26.5], [25.5, 26.5]],
+      };
 
       const slotsHtml = cannonSlots
         .map((slot) => {
@@ -5323,19 +5332,21 @@
                 ? `Peça #${slot.num} DANIFICADA pelo meteoro (tire ${slot.num} duas vezes: 1× conserta, 1× coleta)`
                 : st === "repaired"
                   ? `Peça #${slot.num} CONSERTADA (tire ${slot.num} mais 1× para coletar)`
-                  : `Peça #${slot.num} faltando (tire ${slot.num} nos dados do Canhão)`;
+                  : `Peça #${slot.num} faltando (tire ${slot.num} no dado)`;
           const miniTag =
             st === "destroyed"
               ? `<em class="cannon-slot-tag danger">2×</em>`
               : st === "repaired"
                 ? `<em class="cannon-slot-tag warn">1×</em>`
                 : "";
-          return `<span class="cannon-slot cannon-slot-numbered ${stClass}" title="${escapeHtml(tip)}">
-            <svg viewBox="0 0 36 32" aria-hidden="true">
-              <polygon class="slot-hex" points="9,2 27,2 34,16 27,30 9,30 2,16"/>
-              <polygon class="slot-core" points="18,9 24,16 18,23 12,16"/>
+          const pips = (pipCoords[slot.num] || pipCoords[1])
+            .map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="3.1" />`)
+            .join("");
+          return `<span class="cannon-die-slot ${stClass}" title="${escapeHtml(tip)}">
+            <svg viewBox="0 0 36 36" aria-hidden="true">
+              <rect class="die-face" x="2" y="2" width="32" height="32" rx="7"/>
+              <g class="die-pips">${pips}</g>
             </svg>
-            <b class="cannon-slot-num">${slot.num}</b>
             ${miniTag}
           </span>`;
         })
@@ -5352,24 +5363,14 @@
           : `<span class="cannon-chips-label">Sem fichas intactas no mapa</span>`;
 
       hud.innerHTML = `
-        <div class="ablon-card-header">
-          <div class="ablon-card-title-group">
-            <span class="ablon-card-icon cannon-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="12 2 20 7 20 17 12 22 4 17 4 7" fill="rgba(34,211,238,0.16)"/>
-                <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>
-                <path d="M12 5v2M12 17v2M5.5 8.5l1.7 1M16.8 14.5l1.7 1M18.5 8.5l-1.7 1M7.2 14.5l-1.7 1"/>
-              </svg>
-            </span>
-            <h3 class="ablon-card-title">CANHÃO DE ANTIMATÉRIA</h3>
-          </div>
-          <span class="ablon-stat-badge cannon-badge ${missing === 0 ? "complete" : ""}">${collectedCount} / 6 coletadas</span>
+        <div class="cannon-compact-head">
+          <h3 class="cannon-compact-title">CANHÃO DE ANTIMATÉRIA · <span class="${missing === 0 ? "is-complete" : ""}">${collectedCount} / 6 COLETADOS</span></h3>
         </div>
-        <div class="cannon-slots-row" role="group" aria-label="Slots do canhão 1 a 6">${slotsHtml}</div>
-        <div class="cannon-rule-hint">Ao passar por uma ficha, escolha 1 dos dois dados (1–6) para coletar ou consertar a peça correspondente.</div>
-        <div class="cannon-chips-row">
+        <div class="cannon-dice-row" role="group" aria-label="Dados do canhão 1 a 6">${slotsHtml}</div>
+        <div class="cannon-chips-row cannon-compact-footer">
           ${intactTokens.length ? `<span class="cannon-chips-label">Fichas no mapa:</span>` : ""}
           ${chipsHtml}
+          <span class="cannon-rule-hint">Escolha 1 dado (1–6) ao passar por uma ficha.</span>
         </div>`;
 
       hud.querySelectorAll(".piece-chip").forEach((chip) => {
